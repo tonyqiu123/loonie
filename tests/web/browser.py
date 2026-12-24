@@ -3,7 +3,7 @@
 
   browser.py SITE PICTURES      SITE is the folder that web/build.mjs wrote
 
-It needs GTK 3 and WebKitGTK with their Python bindings, and a display (xvfb-run).
+It needs GTK 3 and WebKitGTK with their Python bindings, Pillow, and a display (xvfb-run).
 """
 import functools
 import http.server
@@ -16,6 +16,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("WebKit2", "4.1")
 from gi.repository import GLib, Gtk, WebKit2  # noqa: E402
+from PIL import Image  # noqa: E402
 
 HERE = pathlib.Path(__file__).parent
 TIMEOUT_SECONDS = 120
@@ -32,6 +33,44 @@ PICTURES = [
     ("phone-stages", 390, 844, False, "", "document.querySelector('.explorer').scrollIntoView();"),
     ("phone-ir", 390, 844, True, "", "document.querySelector('[data-stage=ir]').click(); document.querySelector('.explorer').scrollIntoView();"),
 ]
+
+
+# The film for the README: one line of a program on its way through the compiler.
+FILM_PROGRAM = """\
+fn total(prices: [int]) -> int {
+  let sum = 0;
+  for i in 0..len(prices) {
+    sum += prices[i] * 100;
+  }
+  return sum;
+}
+
+let prices = [3, 1, 4, 1, 5];
+print("total", total(prices));
+"""
+FILM_LINE = 4
+# The stage, the version of it (part of the title of its button), and seconds on the screen.
+FILM = [("tokens", "", 2.2), ("tree", "Checked", 2.2), ("bytecode", "Compiled", 2.6),
+        ("bytecode", "peephole", 2.6), ("ir", "lower", 2.6), ("ir", "mem2reg", 2.6),
+        ("ir", "check-elimination", 2.6), ("ir", "LAST", 2.6), ("assembly", "arm64", 3),
+        ("assembly", "x86-64", 3)]
+FILM_STEP = """
+document.querySelector(`[data-stage=${stage}]`).click();
+const buttons = [...document.querySelectorAll("[data-version]")];
+const button = title === "LAST" ? buttons.at(-1) : buttons.find((b) => b.textContent.includes(title));
+if (title && !button) throw new Error(`${stage} has no version ${title}`);
+button?.click();
+const line = document.querySelector(".gutter").children[LINE - 1].getBoundingClientRect();
+document.querySelector("#editor textarea").dispatchEvent(new PointerEvent("pointermove",
+  { bubbles: true, pointerType: "mouse", clientX: line.right + 40, clientY: line.top + 5 }));
+const row = document.querySelector("#stage .row.on");
+if (!row) throw new Error(`nothing in ${stage} ${title} comes from line LINE`);
+row.scrollIntoView({ block: "center" });
+document.querySelector(".playground").scrollIntoView();
+scrollBy(0, -12);
+await new Promise((done) => setTimeout(done, 300));
+return "ready";
+"""
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -97,6 +136,29 @@ class Page:
         self.wait()
 
 
+def film(url, folder):
+    page = Page(1180, 640)
+    page.open(url)
+    page.run(READY.replace("SCRIPT", """
+        const input = document.querySelector("#editor textarea");
+        input.value = `PROGRAM`;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        await new Promise((done) => setTimeout(done, 1000));
+        document.querySelector("#run").click();
+        await new Promise((done) => setTimeout(done, 1000));""".replace("PROGRAM", FILM_PROGRAM)))
+    frames = []
+    for number, (stage, title, _) in enumerate(FILM):
+        script = f'const stage = "{stage}", title = "{title}";' + FILM_STEP.replace("LINE", str(FILM_LINE))
+        answer = page.run(script)
+        if answer != "ready":
+            return answer
+        page.picture(folder / f"film-{number}.png")
+        frames.append(Image.open(folder / f"film-{number}.png").convert("RGB").quantize(128, dither=0))
+    frames[0].save(folder / "explorer.gif", save_all=True, append_images=frames[1:], loop=0,
+                   duration=[int(seconds * 1000) for _, _, seconds in FILM])
+    return f"ok      the film has {len(frames)} pictures"
+
+
 READY = """
 while (!/^(All stages|Line)/.test(document.querySelector('#compile-time').textContent)
     || /^(Running|)$/.test(document.querySelector('#run-state').textContent)) {
@@ -119,7 +181,9 @@ def main():
         page.run(READY.replace("SCRIPT", script))
         page.picture(pictures / f"{name}.png")
 
-    failed = False
+    report = film(url, pictures)
+    print(report)
+    failed = "FAILED" in report
     for width, height in [(1440, 900), (390, 844)]:
         page = Page(width, height)
         page.open(url)

@@ -46,7 +46,7 @@ jobs:
       - uses: actions/download-artifact@v5
         with: { name: github-pages, path: artifact }
       - name: Install WebKit
-        run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends gir1.2-webkit2-4.1 python3-gi python3-gi-cairo xvfb
+        run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends gir1.2-webkit2-4.1 python3-gi python3-gi-cairo python3-pil xvfb
       - name: Use the page like a reader would
         run: |
           mkdir site && tar -xf artifact/artifact.tar -C site
