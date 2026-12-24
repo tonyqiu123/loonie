@@ -6,23 +6,6 @@
 
 namespace loonie {
 
-std::string RuntimeError::format() const {
-  std::string out = formatError("runtime error", what(), *trace[0].source, trace[0].loc);
-  out += "stack trace, most recent call first:\n";
-  constexpr size_t kEnds = 8;  // show this many from each end of a long trace
-  for (size_t i = 0; i < trace.size(); ++i) {
-    if (i == kEnds && trace.size() > 2 * kEnds) {
-      size_t hidden = trace.size() - 2 * kEnds;
-      out += std::format("  ... {} more calls ...\n", hidden);
-      i += hidden;
-    }
-    const Entry& entry = trace[i];
-    out += std::format("  at {} ({}:{}:{})\n", entry.function, entry.source->name, entry.loc.line,
-                       entry.loc.column);
-  }
-  return out;
-}
-
 VM::VM(const Program& program, std::ostream& out, Heap::Options heapOptions)
     : program_(program),
       out_(out),
@@ -81,10 +64,6 @@ inline const Instr* copyArgs(const Instr* pc, size_t count, const Value* from, V
     if (i + 2 < count) to[i + 2] = from[pc->c()];
   }
   return pc;
-}
-
-std::string indexMessage(int64_t index, size_t length, std::string_view what) {
-  return std::format("index {} is out of range for {} of length {}", index, what, length);
 }
 
 std::string concat(const std::string& left, const std::string& right) {
@@ -199,12 +178,12 @@ next:
   OP(SUB_I) : A = Value::ofInt(wrapSub(B.asInt(), C.asInt())); NEXT;
   OP(MUL_I) : A = Value::ofInt(wrapMul(B.asInt(), C.asInt())); NEXT;
   OP(DIV_I) : {
-    if (C.asInt() == 0) [[unlikely]] FAIL("division by zero");
+    if (C.asInt() == 0) [[unlikely]] FAIL(message::kDivisionByZero);
     A = Value::ofInt(wrapDiv(B.asInt(), C.asInt()));
     NEXT;
   }
   OP(MOD_I) : {
-    if (C.asInt() == 0) [[unlikely]] FAIL("division by zero");
+    if (C.asInt() == 0) [[unlikely]] FAIL(message::kDivisionByZero);
     A = Value::ofInt(wrapMod(B.asInt(), C.asInt()));
     NEXT;
   }
@@ -229,7 +208,7 @@ next:
     double value = B.asFloat();
     // Converting a float that does not fit is undefined in C++. NaN fails both tests.
     if (!(value >= -0x1p63 && value < 0x1p63)) [[unlikely]] {
-      FAIL(std::format("{} does not fit in an int", value));
+      FAIL(message::floatTooBig(value));
     }
     A = Value::ofInt(static_cast<int64_t>(value));
     NEXT;
@@ -261,7 +240,7 @@ next:
   enter : {
     Value* registers = r + frame->proto->registerCount;
     if (frameCount_ == kMaxFrames || registers + callee->registerCount > stackEnd) [[unlikely]] {
-      FAIL("stack overflow");
+      FAIL(message::kStackOverflow);
     }
     frame->pc = copyArgs(pc, callee->paramCount, r, registers);
     for (Reg reg : callee->clearOnEntry) registers[reg] = Value();
@@ -306,7 +285,7 @@ next:
   OP(NEW_ARRAY) : SAVE_PC(); A = Value::ofRef(heap_.newArray(in.b())); NEXT;
   OP(FILL) : {
     if (C.asInt() < 0) [[unlikely]] {
-      FAIL(std::format("an array cannot have length {}", C.asInt()));
+      FAIL(message::negativeLength(C.asInt()));
     }
     SAVE_PC();
     heap_.fill(A.as<ArrayObject>(), B, static_cast<size_t>(C.asInt()));
@@ -315,7 +294,7 @@ next:
   OP(PUSH) : SAVE_PC(); heap_.push(A.as<ArrayObject>(), B); NEXT;
   OP(POP) : {
     auto& items = B.as<ArrayObject>()->items;
-    if (items.empty()) [[unlikely]] FAIL("pop from an empty array");
+    if (items.empty()) [[unlikely]] FAIL(message::kPopFromEmpty);
     A = items.back();
     items.pop_back();
     NEXT;
@@ -326,7 +305,7 @@ next:
     const auto& items = B.as<ArrayObject>()->items;
     uint64_t index = C.bits();  // a negative index becomes a huge one and fails the same test
     if (index >= items.size()) [[unlikely]] {
-      FAIL(indexMessage(C.asInt(), items.size(), "an array"));
+      FAIL(message::badIndex(C.asInt(), items.size(), "an array"));
     }
     A = items[index];
     NEXT;
@@ -335,7 +314,7 @@ next:
     auto& items = A.as<ArrayObject>()->items;
     uint64_t index = B.bits();
     if (index >= items.size()) [[unlikely]] {
-      FAIL(indexMessage(B.asInt(), items.size(), "an array"));
+      FAIL(message::badIndex(B.asInt(), items.size(), "an array"));
     }
     items[index] = C;
     NEXT;
@@ -344,7 +323,7 @@ next:
     const std::string& text = B.as<StringObject>()->text;
     uint64_t index = C.bits();
     if (index >= text.size()) [[unlikely]] {
-      FAIL(indexMessage(C.asInt(), text.size(), "a string"));
+      FAIL(message::badIndex(C.asInt(), text.size(), "a string"));
     }
     SAVE_PC();
     A = Value::ofRef(heap_.newString(std::string(1, text[index])));
@@ -371,13 +350,13 @@ next:
   }
   OP(GET_FIELD) : {
     auto* object = B.as<StructObject>();
-    if (!object) [[unlikely]] FAIL("cannot read a field of nil");
+    if (!object) [[unlikely]] FAIL(message::kReadNil);
     A = object->fields()[in.c()];
     NEXT;
   }
   OP(SET_FIELD) : {
     auto* object = A.as<StructObject>();
-    if (!object) [[unlikely]] FAIL("cannot set a field of nil");
+    if (!object) [[unlikely]] FAIL(message::kWriteNil);
     object->fields()[in.b()] = C;
     NEXT;
   }

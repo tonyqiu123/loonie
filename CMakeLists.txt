@@ -23,7 +23,8 @@ endif()
 
 add_library(loonie_core STATIC
   src/ast.cpp src/bytecode.cpp src/checker.cpp src/compiler.cpp src/heap.cpp src/lexer.cpp
-  src/optimizer.cpp src/parser.cpp src/peephole.cpp src/session.cpp src/source.cpp src/types.cpp
+  src/optimizer.cpp src/parser.cpp src/peephole.cpp src/runtime_error.cpp src/session.cpp
+  src/source.cpp src/types.cpp src/value.cpp
   src/vm.cpp)
 target_include_directories(loonie_core PUBLIC src)
 if(LOONIE_SWITCH_DISPATCH)

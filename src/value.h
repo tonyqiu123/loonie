@@ -4,6 +4,7 @@
 
 #include <bit>
 #include <cstdint>
+#include <string>
 
 namespace loonie {
 
@@ -30,6 +31,9 @@ class Value {
   uint64_t bits_ = 0;
 };
 static_assert(sizeof(Value) == 8);
+
+// The way print shows a float.
+std::string floatToString(double value);
 
 // Integer arithmetic wraps around on overflow. Signed overflow is undefined in
 // C++, so the work is done on unsigned numbers. The constant folder and the VM

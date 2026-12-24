@@ -27,13 +27,6 @@ namespace {
 // Structs can contain themselves, so printing stops at this depth.
 constexpr int kMaxPrintDepth = 4;
 
-std::string floatToString(double value) {
-  std::string text = std::format("{}", value);  // the shortest text that reads back the same
-  // Keep a whole float recognizable: 2.0 and not 2.
-  if (text.find_first_not_of("-0123456789") == std::string::npos) text += ".0";
-  return text;
-}
-
 void append(std::string& out, Value value, const Type* type, bool quoted, int depth) {
   switch (type->kind) {
     case Type::Kind::Void: break;
