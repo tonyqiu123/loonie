@@ -80,6 +80,9 @@ button { cursor: pointer; }
 .bar .primary { min-width: 72px; background: var(--ink); border-color: var(--ink); color: var(--paper); font-weight: 700; }
 .bar button:active { translate: 0 1px; }
 
+.link-box { flex-wrap: wrap; border-top: 1px solid var(--edge); font-size: 15px; }
+.link-box input { flex: 1 1 12em; min-width: 0; padding: 6px 8px 4px; background: var(--paper); border: 1px solid var(--edge); border-radius: 4px; color: inherit; font: 400 14px var(--mono); }
+
 .status { flex: none; padding: 7px 12px 5px; border-top: 1px solid var(--edge); color: var(--slate); font-size: 14px; line-height: 1.4; min-height: 33px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .bad { color: var(--eye) !important; }
 

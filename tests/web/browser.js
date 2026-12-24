@@ -77,6 +77,18 @@ type("fn f(n: int) -> int { return f(n + 1); }\nprint(f(0));\n");
 find("#run").click();
 await until("a run-time error shows its stack trace", () => text("#output").includes("stack trace, most recent call first"));
 
+const setClipboard = (writeText) => Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+let copied = "";
+setClipboard(async (link) => { copied = link; });
+find("#share").click();
+await until("the link is copied and says so", () => copied === location.href && location.hash.startsWith("#code=") && text("#share") === "Link copied");
+setClipboard(async () => { throw new Error("refused"); });
+find("#share").click();
+await until("a refused copy shows the link, selected", () => {
+  const field = find("#link-box input");
+  return !find("#link-box").hidden && field.value === location.href && field.selectionEnd === field.value.length;
+});
+
 const picker = find("#example");
 picker.value = "mandelbrot";
 picker.dispatchEvent(new Event("change", { bubbles: true }));

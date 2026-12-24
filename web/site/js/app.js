@@ -19,6 +19,8 @@ const page = {
   runState: find("#run-state"),
   run: find("#run"),
   share: find("#share"),
+  linkBox: find("#link-box"),
+  link: find("#link-box input"),
   example: find("#example"),
 };
 
@@ -278,9 +280,21 @@ page.example.addEventListener("change", () => {
 page.share.addEventListener("click", async () => {
   const example = examples.find((e) => e.source === editor.text);
   history.replaceState(null, "", example ? `#${example.id}` : `#code=${await pack(editor.text)}`);
-  await navigator.clipboard.writeText(location.href);
-  page.share.textContent = "Link copied";
-  setTimeout(() => (page.share.textContent = "Copy link"), 1500);
+  try {
+    await navigator.clipboard.writeText(location.href);
+    page.linkBox.hidden = true;
+    page.share.textContent = "Link copied";
+    setTimeout(() => (page.share.textContent = "Copy link"), 1500);
+  } catch {
+    // The browser refused, or has no clipboard to offer. The reader can still copy it.
+    page.linkBox.hidden = false;
+    page.link.value = location.href;
+    page.link.select();
+  }
+});
+
+page.link.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") page.linkBox.hidden = true;
 });
 
 async function openFromLink() {
