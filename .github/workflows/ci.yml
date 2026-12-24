@@ -36,45 +36,44 @@ jobs:
           echo "$green green runs of $GITHUB_SHA"
           echo "green=$green" >> "$GITHUB_OUTPUT"
 
-  test:
+  linux:  # without a name, because GitHub shows its formula if the job is skipped
     needs: look
     if: >
       !cancelled() && (needs.look.outputs.green || '0') == '0' &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork)
-    name: Linux ${{ matrix.name }}${{ matrix.sanitize && ', sanitizers' || '' }}
-    runs-on: ${{ matrix.name == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    runs-on: ${{ matrix.target == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        name: [gcc, clang, arm64]
-        sanitize: [false, true]
+        target: [gcc, clang, arm64]
+        build: [release, sanitizers]
     env:
-      CXX: ${{ matrix.name == 'gcc' && 'g++' || 'clang++' }}
+      CXX: ${{ matrix.target == 'gcc' && 'g++' || 'clang++' }}
     steps:
       - uses: actions/checkout@v5
 
       - name: Release build and tests
-        if: ${{ !matrix.sanitize }}
+        if: matrix.build == 'release'
         run: |
           cmake -S . -B build
           cmake --build build -j4
           ctest --test-dir build -j4 --output-on-failure
 
       - name: Tests with switch dispatch
-        if: ${{ !matrix.sanitize }}
+        if: matrix.build == 'release'
         run: |
           cmake -S . -B build-switch -DLOONIE_SWITCH_DISPATCH=ON
           cmake --build build-switch -j4
           ctest --test-dir build-switch -j4 --output-on-failure
 
       - name: Tests under AddressSanitizer and UBSan
-        if: matrix.sanitize
+        if: matrix.build == 'sanitizers'
         run: |
           cmake -S . -B build-san -DLOONIE_SANITIZE=ON -DCMAKE_BUILD_TYPE=Debug
           cmake --build build-san -j4
           ctest --test-dir build-san -j4 --output-on-failure
 
       - name: Fuzz for 30 seconds
-        if: matrix.sanitize
+        if: matrix.build == 'sanitizers'
         run: python3 tests/fuzz/fuzz.py build-san/loonie --seconds 30 --seed ${{ github.run_number }}
