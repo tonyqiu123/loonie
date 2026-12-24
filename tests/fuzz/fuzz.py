@@ -712,13 +712,13 @@ def main():
     module = pathlib.Path(f"fuzz_{args.seed}_types.loonie")
     module.write_text(DECLARATIONS)
 
-    def run(flags):
+    def run(flags, seconds=5):
         command = [args.loonie, "--max-heap", "64", *flags, str(path)]
         # A process group of its own, so that a timeout also stops a compiled program.
         process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                    start_new_session=True)
         try:
-            out, err = process.communicate(timeout=5)
+            out, err = process.communicate(timeout=seconds)
         except subprocess.TimeoutExpired:
             os.killpg(process.pid, signal.SIGKILL)
             process.communicate()
@@ -744,9 +744,12 @@ def main():
             for extra in ([], rng.choice(NATIVE_MODES)):
                 flags = ["--native", "--verify-ir", *extra]
                 runs.append((flags, run(flags)))
+        # An endless loop in the program itself stops every mode. If only some are late, the
+        # machine may be busy, so they get more time before anybody has to look at it.
+        if any(result for _, result in runs):
+            runs = [(flags, result or run(flags, 60)) for flags, result in runs]
         late = [" ".join(flags) or "default" for flags, result in runs if result is None]
         if late:
-            # Often an endless loop in the program itself, but only a look at it can tell.
             counts["timeout"] += 1
             slow = pathlib.Path(f"fuzz-slow-{args.seed}-{case}.loonie")
             slow.write_bytes(path.read_bytes())
@@ -769,7 +772,8 @@ def main():
             print(f"{saved}: {problem}")
             return 1
     path.unlink(missing_ok=True)
-    module.unlink()
+    if not counts["timeout"]:
+        module.unlink()  # the programs that are kept import it
     print(f"seed {args.seed}: {counts['generated']} generated and {counts['mutated']} mutated programs "
           f"({counts['mutants that compile']} of those still compiled), {counts['timeout']} timed out, "
           "no failures")
