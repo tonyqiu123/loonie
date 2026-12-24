@@ -49,7 +49,8 @@ std::string_view codeNumber(Code code) {
 
 std::vector<Diagnostic> Diagnostics::take() {
   std::stable_sort(all_.begin(), all_.end(), [](const Diagnostic& a, const Diagnostic& b) {
-    return std::tie(a.loc.line, a.loc.column) < std::tie(b.loc.line, b.loc.column);
+    return std::tie(a.loc.file, a.loc.line, a.loc.column) <
+           std::tie(b.loc.file, b.loc.line, b.loc.column);
   });
   return std::exchange(all_, {});
 }
@@ -64,41 +65,63 @@ CompileError::CompileError(std::vector<Diagnostic> all)
 CompileError::CompileError(Code code, Loc loc, std::string message, std::string help)
     : CompileError(std::vector{Diagnostic{code, loc, std::move(message), std::move(help)}}) {}
 
-std::string formatSnippet(std::string_view title, const Source& source, Loc loc,
-                          std::string_view help, const std::vector<Diagnostic::Label>& labels) {
-  std::multimap<int, Marker> markers;  // by line
-  markers.insert({loc.line, {loc, '^', '~', ""}});
-  for (const auto& label : labels) {
-    markers.insert({label.loc.line, {label.loc, '-', '-', label.text}});
-  }
+namespace {
 
-  size_t width = std::to_string(markers.rbegin()->first).size();
+// `sourceOf` returns the source with a given file number.
+template <typename SourceOf>
+std::string snippet(std::string_view title, Loc loc, std::string_view help,
+                    const std::vector<Diagnostic::Label>& labels, SourceOf sourceOf) {
+  // By file and line. The file with the error itself comes first.
+  std::multimap<std::pair<int, int>, Marker> markers;
+  auto add = [&](const Marker& marker) {
+    int file = marker.loc.file == loc.file ? -1 : marker.loc.file;
+    markers.insert({{file, marker.loc.line}, marker});
+  };
+  add({loc, '^', '~', ""});
+  for (const auto& label : labels) add({label.loc, '-', '-', label.text});
+
+  int lastLine = 0;
+  for (const auto& [place, marker] : markers) lastLine = std::max(lastLine, marker.loc.line);
+  size_t width = std::to_string(lastLine).size();
   std::string gutter(width, ' ');
   std::string out = std::format("{}\n", title);
-  out += std::format("{}--> {}:{}:{}\n", gutter, source.name, loc.line, loc.column);
-  out += std::format("{} |\n", gutter);
-  int previous = 0;
-  for (const auto& [number, marker] : markers) {
-    if (previous && number > previous + 1) out += "...\n";
+  Loc previous{.line = 0, .file = -1};
+  for (const auto& [place, marker] : markers) {
+    const Source& source = sourceOf(marker.loc.file);
+    int number = marker.loc.line;
+    if (marker.loc.file != previous.file) {
+      Loc start = previous.file < 0 ? loc : marker.loc;
+      out += std::format("{}{} {}:{}:{}\n", gutter, previous.file < 0 ? "-->" : ":::",
+                         source.name, start.line, start.column);
+      out += std::format("{} |\n", gutter);
+      previous = {.line = 0, .file = marker.loc.file};
+    }
+    if (previous.line && number > previous.line + 1) out += "...\n";
     std::string_view line = source.line(number);
-    if (number != previous) out += std::format("{:>{}} | {}\n", number, width, line);
+    if (number != previous.line) out += std::format("{:>{}} | {}\n", number, width, line);
     out += std::format("{} | {}\n", gutter, underline(line, marker));
-    previous = number;
+    previous.line = number;
   }
   if (!help.empty()) out += std::format("{} = help: {}\n", gutter, help);
   return out;
 }
 
-std::string format(const Diagnostic& d, const Source& source) {
-  return formatSnippet(std::format("error[{}]: {}", codeNumber(d.code), d.message), source, d.loc,
-                       d.help, d.labels);
+}  // namespace
+
+std::string formatSnippet(std::string_view title, const Source& source, Loc loc) {
+  return snippet(title, loc, "", {}, [&](int) -> const Source& { return source; });
 }
 
-std::string format(const CompileError& error, const Source& source) {
+std::string format(const Diagnostic& d, const Sources& sources) {
+  return snippet(std::format("error[{}]: {}", codeNumber(d.code), d.message), d.loc, d.help,
+                 d.labels, [&](int file) -> const Source& { return *sources[file]; });
+}
+
+std::string format(const CompileError& error, const Sources& sources) {
   std::string out;
   size_t count = error.diagnostics.size();
   for (size_t i = 0; i < std::min(count, kMostShown); ++i) {
-    out += (i ? "\n" : "") + format(error.diagnostics[i], source);
+    out += (i ? "\n" : "") + format(error.diagnostics[i], sources);
   }
   if (count > kMostShown) out += std::format("\nand {} more errors\n", count - kMostShown);
   return out;

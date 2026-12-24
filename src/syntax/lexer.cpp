@@ -23,8 +23,8 @@ bool isLetter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') 
 
 class Lexer {
  public:
-  Lexer(std::string_view text, Diagnostics& diagnostics)
-      : text_(text), diagnostics_(diagnostics) {}
+  Lexer(const Source& source, Diagnostics& diagnostics)
+      : text_(source.text), file_(source.file), diagnostics_(diagnostics) {}
 
   std::vector<Token> run() {
     std::vector<Token> tokens;
@@ -44,7 +44,8 @@ class Lexer {
   }
 
   Loc here() const {
-    return {line_, static_cast<int>(start_ - lineStart_) + 1, static_cast<int>(pos_ - start_)};
+    int column = static_cast<int>(start_ - lineStart_) + 1;
+    return {line_, column, static_cast<int>(pos_ - start_), file_};
   }
 
   Token make(Tok kind) const { return {kind, text_.substr(start_, pos_ - start_), here()}; }
@@ -206,6 +207,7 @@ class Lexer {
   }
 
   std::string_view text_;
+  int file_;
   Diagnostics& diagnostics_;
   size_t pos_ = 0;
   size_t start_ = 0;      // first character of the current token
@@ -233,7 +235,7 @@ std::string describe(Tok kind) {
 }
 
 std::vector<Token> tokenize(const Source& source, Diagnostics& diagnostics) {
-  return Lexer(source.text, diagnostics).run();
+  return Lexer(source, diagnostics).run();
 }
 
 }  // namespace loonie

@@ -25,12 +25,15 @@ class Session {
  public:
   Session(Options options, std::ostream& out);
 
+  // The result goes into the functions below. It stays valid as long as the session.
+  const Source& add(std::string name, std::string text);
+
   // Lexer, parser, checker and tree optimizations. Throws CompileError.
   Block analyze(const Source& source);
   // Everything up to bytecode. Throws CompileError and then keeps no trace of it.
-  const Proto* compile(std::shared_ptr<const Source> source);
+  const Proto* compile(const Source& source);
   // Compiles and runs. Throws CompileError or RuntimeError.
-  void run(std::shared_ptr<const Source> source);
+  void run(const Source& source);
 
   const Program& program() const { return program_; }
   const Heap::Stats& heapStats() const { return vm_.heapStats(); }

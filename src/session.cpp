@@ -12,6 +12,10 @@ Session::Session(Options options, std::ostream& out)
       compiler_(program_, types_, {.peephole = options.peephole, .repl = options.repl}),
       vm_(program_, out, options.heap) {}
 
+const Source& Session::add(std::string name, std::string text) {
+  return *program_.sources.add(std::move(name), std::move(text));
+}
+
 Block Session::analyze(const Source& source) {
   Diagnostics diagnostics;
   std::vector<Token> tokens = tokenize(source, diagnostics);
@@ -26,11 +30,10 @@ Block Session::analyze(const Source& source) {
   return tree;
 }
 
-const Proto* Session::compile(std::shared_ptr<const Source> source) {
+const Proto* Session::compile(const Source& source) {
   Checker::Names names = checker_.names();
   try {
-    Block tree = analyze(*source);
-    return compiler_.compile(tree, std::move(source));
+    return compiler_.compile(analyze(source));
   } catch (const CompileError&) {
     // A REPL goes on after an error, so it must forget half-declared names.
     checker_.restore(std::move(names));
@@ -38,6 +41,6 @@ const Proto* Session::compile(std::shared_ptr<const Source> source) {
   }
 }
 
-void Session::run(std::shared_ptr<const Source> source) { vm_.run(*compile(std::move(source))); }
+void Session::run(const Source& source) { vm_.run(*compile(source)); }
 
 }  // namespace loonie

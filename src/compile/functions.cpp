@@ -10,8 +10,7 @@ namespace loonie {
 
 // --- Functions ---
 
-const Proto* Compiler::compile(const Block& script, std::shared_ptr<const Source> source) {
-  source_ = std::move(source);
+const Proto* Compiler::compile(const Block& script) {
   // Decide first where everything at the top level lives, because functions can
   // use names that are declared further down.
   for (const auto& stmt : script) {
@@ -51,7 +50,6 @@ int Compiler::addFunction(const std::string& name) {
   }
   auto proto = std::make_unique<Proto>();
   proto->name = name;
-  proto->source = source_;
   program_.functions.push_back(std::move(proto));
   return static_cast<int>(program_.functions.size()) - 1;
 }

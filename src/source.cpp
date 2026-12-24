@@ -12,4 +12,10 @@ std::string_view Source::line(int number) const {
   return rest.substr(0, rest.find('\n'));
 }
 
+std::shared_ptr<const Source> Sources::add(std::string name, std::string text) {
+  int file = static_cast<int>(all_.size());
+  Source source{std::move(name), std::move(text), file};
+  return all_.emplace_back(std::make_shared<const Source>(std::move(source)));
+}
+
 }  // namespace loonie

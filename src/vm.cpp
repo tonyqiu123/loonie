@@ -33,7 +33,8 @@ std::vector<RuntimeError::Entry> VM::stackTrace() const {
     const Frame& frame = frames_[i];
     // pc is already past the instruction that failed or made the call.
     size_t index = frame.pc - frame.proto->code.data() - 1;
-    trace.push_back({frame.proto->name, frame.proto->source, frame.proto->locs[index]});
+    Loc loc = frame.proto->locs[index];
+    trace.push_back({frame.proto->name, program_.sources[loc.file], loc});
   }
   return trace;
 }

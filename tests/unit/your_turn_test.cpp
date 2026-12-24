@@ -13,8 +13,7 @@ namespace {
 std::string compiled(const std::string& condition) {
   std::ostringstream out;
   Session session({}, out);
-  session.compile(std::make_shared<const Source>(
-      Source{"test", "fn f(n: int) { if " + condition + " { f(n); } }"}));
+  session.compile(session.add("test", "fn f(n: int) { if " + condition + " { f(n); } }"));
   return disassemble(*session.program().functions.at(0), session.program());
 }
 

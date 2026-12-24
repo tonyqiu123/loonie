@@ -167,7 +167,6 @@ struct Capture {
 // One compiled function.
 struct Proto {
   std::string name;
-  std::shared_ptr<const Source> source;
   int paramCount = 0;
   int registerCount = 0;
   std::vector<Instr> code;
@@ -196,6 +195,7 @@ struct GlobalInfo {
 
 // Everything the VM needs. A REPL keeps adding to one Program.
 struct Program {
+  Sources sources;
   std::vector<std::unique_ptr<Proto>> functions;
   std::vector<GlobalInfo> globals;
   std::vector<const Type*> types;  // structs to create and types to print

@@ -1,8 +1,10 @@
 // Source text and places in it.
 #pragma once
 
+#include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace loonie {
 
@@ -12,6 +14,7 @@ struct Loc {
   int line = 1;
   int column = 1;
   int length = 1;
+  int file = 0;  // the number of the file in Sources
 };
 
 struct Position {
@@ -29,8 +32,20 @@ struct Range {
 struct Source {
   std::string name;
   std::string text;
+  int file = 0;
 
   std::string_view line(int number) const;
+};
+
+// Every file of one program, or every input of one REPL. They are kept, because an
+// error can point to any of them at any time.
+class Sources {
+ public:
+  std::shared_ptr<const Source> add(std::string name, std::string text);
+  std::shared_ptr<const Source> operator[](int file) const { return all_.at(file); }
+
+ private:
+  std::vector<std::shared_ptr<const Source>> all_;
 };
 
 }  // namespace loonie

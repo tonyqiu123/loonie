@@ -79,7 +79,7 @@ class Diagnostics {
  public:
   void add(Diagnostic diagnostic) { all_.push_back(std::move(diagnostic)); }
   bool empty() const { return all_.empty(); }
-  // Sorted by their place in the source.
+  // Sorted by their place in the program.
   std::vector<Diagnostic> take();
 
   // Throws a CompileError with everything that was reported, if there is anything.
@@ -98,13 +98,11 @@ class CompileError : public std::runtime_error {
   std::vector<Diagnostic> diagnostics;
 };
 
-// Renders the title, the position, the source lines with a marker under each
-// place, and the help line.
-std::string formatSnippet(std::string_view title, const Source& source, Loc loc,
-                          std::string_view help = "",
-                          const std::vector<Diagnostic::Label>& labels = {});
-std::string format(const Diagnostic& diagnostic, const Source& source);
+// Renders the title, the position, and the source line with a marker under it.
+std::string formatSnippet(std::string_view title, const Source& source, Loc loc);
+// The same with all labels and the help line.
+std::string format(const Diagnostic& diagnostic, const Sources& sources);
 // All of them, up to a limit that keeps the first ones on the screen.
-std::string format(const CompileError& error, const Source& source);
+std::string format(const CompileError& error, const Sources& sources);
 
 }  // namespace loonie

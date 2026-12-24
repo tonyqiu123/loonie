@@ -255,7 +255,10 @@ std::string Parser::unescape(const Token& token, size_t from, size_t to, bool ha
   std::string value;
   std::string_view text = token.text.substr(0, to);
   auto place = [&](size_t offset, int length) {
-    return Loc{token.loc.line, token.loc.column + static_cast<int>(offset), length};
+    Loc loc = token.loc;
+    loc.column += static_cast<int>(offset);
+    loc.length = length;
+    return loc;
   };
   for (size_t i = from; i < to; ++i) {
     char c = text[i];

@@ -14,7 +14,7 @@ struct Repl {
   std::string enter(const std::string& code) {
     out.str("");
     try {
-      session.run(std::make_shared<const Source>(Source{"repl", code}));
+      session.run(session.add("repl", code));
     } catch (const std::runtime_error& error) {
       return out.str() + "error: " + error.what();
     }
@@ -52,8 +52,7 @@ TEST(vm_reports_the_whole_call_chain) {
   std::ostringstream out;
   Session session({}, out);
   try {
-    session.run(std::make_shared<const Source>(
-        Source{"test", "fn a() { b(1); }\nfn b(x: int) { print(x / 0); }\na();"}));
+    session.run(session.add("test", "fn a() { b(1); }\nfn b(x: int) { print(x / 0); }\na();"));
     CHECK(false);
   } catch (const RuntimeError& error) {
     CHECK_EQ(error.trace.size(), 3u);
@@ -70,8 +69,7 @@ TEST(vm_stops_at_the_heap_limit) {
   Session session({.heap = {.maxBytes = 1 << 20}}, out);
   std::string message;
   try {
-    session.run(std::make_shared<const Source>(
-        Source{"test", "let s = \"ab\"; while true { s = s + s; print(len(s)); }"}));
+    session.run(session.add("test", "let s = \"ab\"; while true { s = s + s; print(len(s)); }"));
   } catch (const RuntimeError& error) {
     message = error.what();
   }
@@ -82,8 +80,7 @@ TEST(vm_stops_at_the_heap_limit) {
 TEST(vm_collects_while_running) {
   std::ostringstream out;
   Session session({}, out);
-  session.run(std::make_shared<const Source>(Source{
-      "test", "let s = \"\"; for i in 0..100000 { s = str(i); } print(s);"}));
+  session.run(session.add("test", "let s = \"\"; for i in 0..100000 { s = str(i); } print(s);"));
   CHECK_EQ(out.str(), "99999\n");
   CHECK(session.heapStats().collections > 0);
   CHECK(session.heapStats().peakBytes < 4 << 20);

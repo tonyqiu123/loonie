@@ -4,6 +4,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <utility>
 
 #include "native/build.h"
 #include "native/toolchain.h"
@@ -42,9 +43,9 @@ Without a file, starts a REPL. `build` compiles to a program for this machine.
   --help            show this text
 )";
 
-void report(const CompileError& error, const Source& source) {
+void report(const CompileError& error, const Session& session) {
   std::cout.flush();
-  std::cerr << format(error, source);
+  std::cerr << format(error, session.program().sources);
 }
 
 void report(const RuntimeError& error) {
@@ -80,12 +81,11 @@ int repl(Options options) {
   while (std::cout << (text.empty() ? "> " : "| ") << std::flush, std::getline(std::cin, line)) {
     text += line + "\n";
     if (isIncomplete(text)) continue;
-    auto source = std::make_shared<const Source>(Source{"repl", std::move(text)});
-    text.clear();
+    const Source& source = session.add("repl", std::exchange(text, ""));
     try {
       session.run(source);
     } catch (const CompileError& error) {
-      report(error, *source);
+      report(error, session);
     } catch (const RuntimeError& error) {
       report(error);
     }
@@ -199,18 +199,17 @@ int main(int argc, char** argv) {
     return kNoInput;
   }
   std::string text{std::istreambuf_iterator<char>(file), {}};
-  auto source = std::make_shared<const Source>(
-      Source{path.substr(path.find_last_of('/') + 1), std::move(text)});
 
   Session session(options, std::cout);
+  const Source& source = session.add(path.substr(path.find_last_of('/') + 1), std::move(text));
   try {
     if (useNative) {
       job.options.foldConstants = options.foldConstants;
       job.options.removeDeadCode = options.removeDeadCode;
-      return runNative(source, job, options);
+      return runNative(session.program().sources[source.file], job, options);
     }
     if (showTree) {
-      std::cout << dumpTree(session.analyze(*source));
+      std::cout << dumpTree(session.analyze(source));
     } else if (showBytecode) {
       session.compile(source);
       for (const auto& function : session.program().functions) {
@@ -220,7 +219,7 @@ int main(int argc, char** argv) {
       session.run(source);
     }
   } catch (const CompileError& error) {
-    report(error, *source);
+    report(error, session);
     return kCompileError;
   } catch (const RuntimeError& error) {
     report(error);

@@ -14,7 +14,7 @@ struct Compiled {
   explicit Compiled(const std::string& code, bool peephole = false) {
     session = std::make_unique<Session>(
         Options{.foldConstants = false, .removeDeadCode = false, .peephole = peephole}, out);
-    session->compile(std::make_shared<const Source>(Source{"test", code}));
+    session->compile(session->add("test", code));
   }
 
   const Proto& function(size_t i) const { return *session->program().functions.at(i); }

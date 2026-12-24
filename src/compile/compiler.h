@@ -21,7 +21,7 @@ class Compiler {
       : program_(program), types_(types), options_(options) {}
 
   // Returns the function that runs the script's top-level statements.
-  const Proto* compile(const Block& script, std::shared_ptr<const Source> source);
+  const Proto* compile(const Block& script);
 
  private:
   // A jump target that may not be known yet.
@@ -129,7 +129,6 @@ class Compiler {
   Program& program_;
   const TypeTable& types_;
   CompilerOptions options_;
-  std::shared_ptr<const Source> source_;
   FunctionState* fn_ = nullptr;
   std::unordered_map<std::string, StringObject*> strings_;
 };
