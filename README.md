@@ -134,7 +134,10 @@ build/loonie build examples/tour.loonie -o tour   # compile to a program
 | `loonie explain FILE` | prints what every stage makes of a program, as JSON |
 
 `loonie --help` lists the options, such as `--dump-ir`, `--dump-asm`, `--no-opt` and `--gc-stress`.
-There is an [extension for VS Code](editors/vscode/README.md).
+
+The [extension for VS Code](editors/vscode/README.md) shows errors while you type, says what a
+name is, completes it, and renames it in every file of the program. It asks the compiler for all
+of that, so the two never disagree.
 
 A test is a function whose name starts with `test`, in a file that ends in `_test.loonie`:
 
