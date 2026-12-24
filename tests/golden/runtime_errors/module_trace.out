@@ -1,11 +1,11 @@
 4
 runtime error: index 2 is out of range for an array of length 2
- --> lib/failing.loonie:5:15
+ --> lib/failing.loonie:4:15
   |
-5 |   return items[2];
+4 |   return items[2];
   |               ^
 stack trace, most recent call first:
-  at third (lib/failing.loonie:5:15)
+  at third (lib/failing.loonie:4:15)
   at sum (module_trace.loonie:3:57)
   at script (module_trace.loonie:6:7)
 exit code 70

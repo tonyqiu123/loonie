@@ -47,7 +47,7 @@ class Walker {
                   std::is_same_v<Leaf, FloatLit> || std::is_same_v<Leaf, BoolLit> ||
                   std::is_same_v<Leaf, CharLit> || std::is_same_v<Leaf, StringLit> ||
                   std::is_same_v<Leaf, Name> || std::is_same_v<Leaf, StructStmt> ||
-                  std::is_same_v<Leaf, EnumStmt>);
+                  std::is_same_v<Leaf, EnumStmt> || std::is_same_v<Leaf, ImportStmt>);
   }
   void children(const Interpolation& n) { visit(n.values); }
   void children(const Unary& n) { visit(n.operand); }

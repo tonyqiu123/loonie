@@ -183,8 +183,8 @@ function renderFunction(fn, previous) {
   const title = `${escapeHtml(fn.name)}<small>${escapeHtml(fn.note ?? "")}</small>`;
   const listing = `<div class="listing${ssa ? " ssa" : ""}">${head}${html.join("")}</div>`;
   // Nobody wrote these functions here, so they stay folded until somebody asks.
-  if (fn.prelude) {
-    return `<details class="function"><summary>${title} <small>from the standard prelude</small></summary>${listing}</details>`;
+  if (fn.imported) {
+    return `<details class="function"><summary>${title} <small>from the standard library</small></summary>${listing}</details>`;
   }
   return `<section class="function"><h3>${title}</h3>${listing}</section>`;
 }

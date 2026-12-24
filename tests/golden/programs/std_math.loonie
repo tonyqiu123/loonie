@@ -4,10 +4,17 @@ import std.math as m { PI, sin, round };
 fn near(a: float, b: float) -> bool { return a - b < 0.000001 && b - a < 0.000001; }
 
 assert(near(sin(PI / 6.0), 0.5) && near(m.cos(PI), -1.0) && near(m.tan(PI / 4.0), 1.0));
-assert(near(m.asin(1.0), PI / 2.0) && near(m.acos(1.0), 0.0) && near(m.atan2(1.0, -1.0), 0.75 * PI));
+assert(
+  near(m.asin(1.0), PI / 2.0) && near(m.acos(1.0), 0.0) && near(m.atan2(1.0, -1.0), 0.75 * PI)
+);
 assert(near(m.exp(1.0), m.E) && near(m.log(m.E * m.E), 2.0) && near(m.pow(2.0, 0.5), sqrt(2.0)));
 print(math.floor(-1.5), math.ceil(-1.5), int(-1.5), round(2.5), round(-0.4));
-print(math.gcd(12, 18), math.gcd(-12, 18), math.gcd(7, 0), math.LARGEST_INT + 1 == math.SMALLEST_INT);
+print(
+  math.gcd(12, 18),
+  math.gcd(-12, 18),
+  math.gcd(7, 0),
+  math.LARGEST_INT + 1 == math.SMALLEST_INT,
+);
 let wave: [float] = [];
 for x in 0..4 { push(wave, round(100.0 * sin(float(x) * PI / 2.0))); }
 print(wave);

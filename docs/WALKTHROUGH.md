@@ -660,7 +660,7 @@ its breaks become new lines ([`bool fits` tools/doc.cpp:108](../tools/doc.cpp#L1
 **43. How do you know that the formatter never changes a program?**
 It checks itself on every run. It reads its own output again, and if the tokens or the
 comments are not the same as before, it stops and writes nothing ([`std::string essence`
-tools/format.cpp:585](../tools/format.cpp#L585)). The tests also format programs whose line
+tools/format.cpp:590](../tools/format.cpp#L590)). The tests also format programs whose line
 breaks and comments were scattered at random, and format the result again, which must not
 change it.
 
@@ -687,4 +687,4 @@ Linux and macOS. A fuzzer writes random programs that must pass the checker, dam
 existing ones, and compares the modes with each other; more than 40,000 programs gave no
 failure. To test the tests, four bugs were put in on purpose: three were caught, and the
 fourth showed that one root of the collector is redundant today, which a comment at
-[`VM::markRoots` src/vm.cpp:46](../src/vm.cpp#L46) now says.
+[`VM::markRoots` src/vm.cpp:47](../src/vm.cpp#L47) now says.

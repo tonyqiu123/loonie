@@ -9,10 +9,14 @@ impl Length {
 }
 
 interface Sized { fn size(self) -> int; }
-impl<T> [T] { fn size(self) -> int { return len(self); } }
+impl<T> [T] {
+  fn size(self) -> int { return len(self); }
+}
 
 fn largest<T: Ordered>(items: [T]) -> T {
   let best = items[0];
-  for item in items { if item > best { best = item; } }
+  for item in items {
+    if item > best { best = item; }
+  }
   return best;
 }

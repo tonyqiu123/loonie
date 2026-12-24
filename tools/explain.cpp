@@ -80,7 +80,7 @@ Json functionRows(const Program& program) {
                    {"registers", proto->registerCount},
                    {"references", registers(proto->refRegisters)},
                    {"rows", std::move(rows)}},
-                  isInPrelude(proto->locs[0]));
+                  isImported(proto->locs[0]));
   }
   return std::move(functions).take();
 }
@@ -98,7 +98,7 @@ Options withoutPasses() {
 
 void addTrees(Stage& stage, const Source& source) {
   Session session(withoutPasses(), std::cout);
-  Block tree = session.analyze(session.add(source.name, source.text));
+  Block tree = session.analyze(session.add(source.name, source.text, source.directory));
   auto add = [&](std::string title, std::string note) {
     Json rows = treeRows(tree);
     size_t count = rows.asArray().size();
@@ -118,7 +118,7 @@ void addBytecode(Stage& stage, const Source& source) {
     Options options;
     options.peephole = peephole;
     Session session(options, std::cout);
-    session.compile(session.add(source.name, source.text));
+    session.compile(session.add(source.name, source.text, source.directory));
     const Program& bytecode = session.program();
     size_t count = 0;
     for (const auto& function : bytecode.functions) count += function->code.size();

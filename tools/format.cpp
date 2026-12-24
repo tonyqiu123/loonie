@@ -257,7 +257,12 @@ class Formatter {
     if (startsBlockStatement()) {
       blockStatement(parts);
     } else {
+      bool isImport = at(Tok::Import);
       expression(parts);
+      if (isImport && at(Tok::LeftBrace)) {  // the names that it brings in
+        gap(parts, Gap::Space);
+        list(parts);
+      }
       if (at(Tok::Semicolon)) {
         gap(parts, Gap::None);
         token(parts);

@@ -11,23 +11,23 @@ namespace loonie {
 
 Json place(Loc loc);
 
-// Whether `loc` is in the text that is explained. Code that the compiler made up is nowhere,
-// and the prelude is file 0 of every program.
+// Whether `loc` is in the text that is explained, or in the prelude or a file that it
+// imports. Code that the compiler made up is in neither.
 bool isInProgram(Loc loc);
-bool isInPrelude(Loc loc);
+bool isImported(Loc loc);
 
 std::string plural(size_t count, std::string_view noun);
 
-// The functions of one version. Those of the prelude come last: nobody wrote them here, but
-// the program calls them.
+// The functions of one version. Those from other files come last: nobody wrote them here,
+// but the program calls them.
 class FunctionList {
  public:
   // `function` has "name", "note" and "rows".
-  void add(Json::Object function, bool isPrelude);
+  void add(Json::Object function, bool isImported);
   Json::Array take() &&;
 
  private:
-  Json::Array program_, prelude_;
+  Json::Array program_, imported_;
 };
 
 class Stage {

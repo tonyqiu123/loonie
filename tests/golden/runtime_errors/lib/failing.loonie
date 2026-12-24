@@ -1,6 +1,5 @@
 // Imported by the run-time error tests.
 
-
 fn third(items: [int]) -> int {
   return items[2];
 }
