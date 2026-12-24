@@ -201,18 +201,19 @@ add_test(NAME match.oracle COMMAND Python3::Interpreter
   ${PROJECT_SOURCE_DIR}/tests/match_oracle.py $<TARGET_FILE:loonie> --programs 100)
 
 # The compiler that is written in Loonie, compared with the one in C++. Two modes take every
-# file of the repository, which is about a minute each, and the others a part of them. With the
-# sanitizers the stress modes would take 20 minutes.
+# file of the repository, which is about a minute each, and the others a part of them. The
+# sanitizers look at the VM, which has seen most after a few files, and make it many times
+# slower.
 foreach(mode default no-opt gc-stress ${native_modes})
   set(port_files --every 4 --damaged 50)
   if(mode MATCHES "^(default|native)$")
     set(port_files --damaged 200)
   endif()
   if(LOONIE_SANITIZE)
-    if(mode MATCHES "gc-stress")
+    if(mode MATCHES "gc-stress|no-opt")
       continue()
     endif()
-    set(port_files --every 8 --damaged 25)
+    set(port_files --every 24 --damaged 10)
   endif()
   mode_flags(${mode} flags)
   add_test(NAME selfhost.${mode} COMMAND Python3::Interpreter

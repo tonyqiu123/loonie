@@ -43,7 +43,7 @@ jobs:
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork)
     name: Linux ${{ matrix.name }}${{ matrix.sanitize && ', sanitizers' || '' }}
     runs-on: ${{ matrix.name == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
