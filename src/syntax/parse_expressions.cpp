@@ -245,7 +245,8 @@ int64_t Parser::intValue(const Token& token, bool isNegative) {
   const char* end = text.data() + text.size();
   uint64_t value = 0;
   auto result = std::from_chars(start, end, value, base);
-  if (start == end || (result.ec == std::errc() && result.ptr != end)) {
+  if (result.ec == std::errc::invalid_argument ||
+      (result.ec == std::errc() && result.ptr != end)) {
     report({Code::BadNumber, token.loc,
             std::format("this is not a number in base {}", base)});
     return 0;
@@ -254,6 +255,7 @@ int64_t Parser::intValue(const Token& token, bool isNegative) {
   uint64_t largest = base != 10 ? UINT64_MAX : uint64_t{INT64_MAX} + isNegative;
   if (result.ec != std::errc() || value > largest) {
     report({Code::NumberTooBig, token.loc, "this number does not fit in a 64-bit int"});
+    return 0;
   }
   return static_cast<int64_t>(isNegative ? 0 - value : value);
 }

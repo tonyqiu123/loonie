@@ -4,3 +4,4 @@ print(0b);
 print(0x1ffffffffffffffff);
 print(1__0);
 print(-9223372036854775809);
+print(0b7);
