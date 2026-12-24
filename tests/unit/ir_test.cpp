@@ -253,6 +253,20 @@ TEST(sccp_leaves_checks_that_fail) {
 }
 
 namespace {
+// The function f before it gets real registers.
+native::MFunction selected(const std::string& text, const native::Target& target) {
+  Compiled compiled(text);
+  for (const auto& function : compiled.module->functions) {
+    if (function->name != "f") continue;
+    native::MFunction out = native::select(*function, target);
+    out.source = nullptr;  // it is gone after this
+    return out;
+  }
+  throw std::runtime_error("there is no function f");
+}
+}  // namespace
+
+namespace {
 constexpr const char* kPoints = R"(
 struct Point { x: int, y: int }
 fn add(a: Point, b: Point) -> Point { return Point(a.x + b.x, a.y + b.y); }
@@ -451,6 +465,25 @@ TEST(strings_built_in_a_loop) {
                       " if i % 9 == 0 { push(out, t); t = \"\"; } else { t += str(i); } } }"));
 }
 
+// The length before and after an append are never needed at the same time, so no round has to
+// copy one to the other.
+TEST(strings_append_without_a_copy) {
+  for (const native::Target* target : {&native::arm64(native::Target::System::Linux),
+                                       &native::x64(native::Target::System::Linux)}) {
+    native::MFunction f = selected("fn f(n: int) -> string { let t = \"\"; for i in 0..n {"
+                                   " t += \"a\"; } return t; } print(f(3)); print(f(4));",
+                                   *target);
+    native::allocateRegisters(f, *target);
+    size_t inLoop = 0;
+    for (const auto& block : f.blocks) {
+      if (block.loopDepth == 0) continue;
+      ++inLoop;
+      for (const native::MInstr& instr : block.instrs) CHECK(instr.op != native::MOp::Move);
+    }
+    CHECK(inLoop > 0u);
+  }
+}
+
 // Somebody could see that the bytes change, or a string is needed in every round anyway.
 TEST(strings_that_are_made_every_time) {
   CHECK(makesStrings("fn f(n: int) -> string { let t = \"\"; let u = t; for i in 0..n { u = t;"
@@ -571,21 +604,6 @@ TEST(debug_information_changes_no_code) {
     }
   }
 }
-
-// for (i = 0; ...; i = i + 1), with a call in the loop, before registers are chosen.
-namespace {
-// The function f before it gets real registers.
-native::MFunction selected(const std::string& text, const native::Target& target) {
-  Compiled compiled(text);
-  for (const auto& function : compiled.module->functions) {
-    if (function->name != "f") continue;
-    native::MFunction out = native::select(*function, target);
-    out.source = nullptr;  // it is gone after this
-    return out;
-  }
-  throw std::runtime_error("there is no function f");
-}
-}  // namespace
 
 // Growing the array, and the error, are not in the way of the loop.
 TEST(layout_rare_code_comes_last) {
