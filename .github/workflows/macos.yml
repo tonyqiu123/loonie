@@ -26,3 +26,9 @@ jobs:
           && cmake --build build -j3
       - name: Test
         run: ctest --test-dir build -j3 --output-on-failure
+      # It runs after a failed test too, as machines are rare and it answers another question.
+      # If macOS asks for a permission here, nobody answers, and lldb would wait forever.
+      - name: Stop a program in lldb and show its variables
+        if: ${{ !cancelled() && !matrix.sanitize }}
+        timeout-minutes: 5
+        run: python3 tests/debug_info.py build/loonie --lldb
