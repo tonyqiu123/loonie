@@ -2,7 +2,7 @@
   "name": "loonie",
   "displayName": "Loonie",
   "description": "The Loonie language: errors while you type, types, navigation and formatting",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "publisher": "tonyqiu123",
   "repository": { "type": "git", "url": "https://github.com/tonyqiu123/loonie.git" },
   "categories": ["Programming Languages", "Formatters"],
