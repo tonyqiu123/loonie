@@ -354,7 +354,7 @@ as CPython on the six benchmarks. It is also what the native code is compared wi
 
 **3. How is an instruction encoded?**
 One 32-bit word: 8 bits of opcode and then three 8-bit operands, or one 8-bit and one
-16-bit operand, or a 24-bit jump distance ([`class Instr` src/bytecode.h:129](../src/bytecode.h#L129)). Every
+16-bit operand, or a 24-bit jump distance ([`class Instr` src/bytecode.h:131](../src/bytecode.h#L131)). Every
 word can be decoded without looking at the ones before it, which keeps the disassembler
 and the peephole pass simple. The cost is a limit of 255 registers per function, and the
 compiler reports an error when a function needs more.
@@ -406,7 +406,7 @@ always have the same type, so the type picks the instruction
 
 **10. How can the checker go on after an error without inventing new ones?**
 A wrong expression gets a special type that fits everywhere
-([`enum class Kind` src/types.h:46](../src/types.h#L46)). `let a = missing + 1;` reports `missing`,
+([`enum class Kind` src/types.h:53](../src/types.h#L53)). `let a = missing + 1;` reports `missing`,
 and then `a` has that type too, so nothing that uses `a` is reported. A function type with an
 unknown parameter counts as wrong as a whole. The stages also run one after the other: if the
 syntax has errors, the checker does not start.
@@ -492,7 +492,7 @@ boxing, which leaves only about 50 bits for an int.
 **20. Without tags, how does the collector find the pointers?**
 From the static types. Each register holds one kind for the whole function, reference or
 not, and the compiler lists the reference registers
-([`refRegisters` src/bytecode.h:186](../src/bytecode.h#L186)). Struct types list their
+([`refRegisters` src/bytecode.h:188](../src/bytecode.h#L188)). Struct types list their
 reference fields, and arrays, cells and captures have a flag. So the collector is precise:
 an int that happens to look like an address is never followed.
 
@@ -508,7 +508,7 @@ Reference counting makes every copy of a reference more expensive, and it needs 
 work for cycles, such as a list whose tail points at its head. A copying collector makes
 allocation very cheap, but it moves objects, so every pointer in the C++ code would have
 to be updated. Mark-sweep handles cycles and never moves anything; the price is a pause
-that grows with the heap ([`Heap::collect` src/heap.cpp:448](../src/heap.cpp#L448)).
+that grows with the heap ([`Heap::collect` src/heap.cpp:450](../src/heap.cpp#L450)).
 
 Allocation is still cheap. Small objects are cells in blocks of 64 KB, each block with cells
 of one size, and the heap keeps one run of free cells per size
@@ -525,7 +525,7 @@ needed. `--gc-stress` collects at every chance and would expose a mistake here.
 
 **24. Why does marking use a work list?**
 Recursion would use one C++ stack frame per object in a chain, so a linked list with a
-million nodes could crash the VM. The work list ([`pending_` src/heap.h:222](../src/heap.h#L222))
+million nodes could crash the VM. The work list ([`pending_` src/heap.h:247](../src/heap.h#L247))
 is on the heap and can grow. A unit test marks a chain of 300,000 cells.
 
 ## Closures and calls
@@ -541,13 +541,13 @@ time, while here the checker decides everything before the program starts.
 **26. How can a local function call itself, when the closure does not exist yet?**
 The function gets its register before its body is compiled, and `CLOSURE` stores the new
 closure in that register before it copies the captures
-([`OP(CLOSURE)` src/vm.cpp:293](../src/vm.cpp#L293)). So the closure finds itself in the register it
+([`OP(CLOSURE)` src/vm.cpp:300](../src/vm.cpp#L300)). So the closure finds itself in the register it
 captures from.
 
 **27. What happens in a call?**
 The new frame's registers start right after the caller's. The `ARGS` words name up to
 three argument registers each, and the VM copies those values to registers 0, 1, 2 and so
-on ([`enter : {` src/vm.cpp:256](../src/vm.cpp#L256)). It sets the other reference registers to null, so the
+on ([`enter : {` src/vm.cpp:263](../src/vm.cpp#L263)). It sets the other reference registers to null, so the
 collector never sees leftovers, and pushes a frame with the function, the return address
 and the register for the result. A call to a top-level function names it directly and
 creates no closure.

@@ -74,8 +74,11 @@ void Compiler::compile(const AssignStmt& n, Loc loc) {
   } else if (const auto* index = std::get_if<Index>(&n.target->node)) {
     Reg array = value(*index->object);
     Reg position = value(*index->index);
-    Reg source = assignedValue(n, Instr::abc(Op::GET_INDEX, 0, array, position));
-    emit(Instr::abc(Op::SET_INDEX, array, position, source), n.target->loc);
+    bool isByte = index->object->type->element->itemKind() == ItemKind::Byte;
+    Op get = isByte ? Op::GET_INDEX_BYTE : Op::GET_INDEX;
+    Op set = isByte ? Op::SET_INDEX_BYTE : Op::SET_INDEX;
+    Reg source = assignedValue(n, Instr::abc(get, 0, array, position));
+    emit(Instr::abc(set, array, position, source), n.target->loc);
   } else {
     const auto& field = std::get<Field>(n.target->node);
     Reg object = value(*field.object);

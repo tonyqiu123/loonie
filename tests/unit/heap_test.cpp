@@ -41,7 +41,7 @@ TEST(heap_frees_what_no_root_reaches) {
 
 TEST(heap_follows_references) {
   Fixture f;
-  ArrayObject* array = f.heap.newArray(true);
+  ArrayObject* array = f.heap.newArray(ItemKind::Ref);
   f.roots.push_back(array);
   f.heap.push(array, Value::ofRef(f.heap.newString("item")));
   CellObject* cell = f.heap.newCell(Value::ofRef(f.heap.newString("in a cell")), true);
@@ -52,7 +52,7 @@ TEST(heap_follows_references) {
 
 TEST(heap_does_not_mistake_numbers_for_references) {
   Fixture f;
-  ArrayObject* numbers = f.heap.newArray(false);
+  ArrayObject* numbers = f.heap.newArray(ItemKind::Word);
   f.roots.push_back(numbers);
   // The number has the same bits as a pointer to an object that is garbage.
   StringObject* garbage = f.heap.newString("garbage");
@@ -92,7 +92,7 @@ TEST(heap_marks_long_lists_without_recursion) {
 
 TEST(heap_counts_array_growth) {
   Fixture f;
-  ArrayObject* array = f.heap.newArray(false);
+  ArrayObject* array = f.heap.newArray(ItemKind::Word);
   f.roots.push_back(array);
   size_t before = f.heap.stats().bytes;
   for (int i = 0; i < 1000; ++i) f.heap.push(array, Value::ofInt(i));
@@ -202,7 +202,7 @@ TEST(heap_never_appends_into_the_text_behind_a_slice) {
 
 TEST(heap_copies_a_slice_of_an_array) {
   Fixture f;
-  ArrayObject* array = f.heap.newArray(false);
+  ArrayObject* array = f.heap.newArray(ItemKind::Word);
   f.roots.push_back(array);
   for (int i = 0; i < 10; ++i) f.heap.push(array, Value::ofInt(i));
   ArrayObject* slice = f.heap.newSlice(array, 2, 5);
@@ -296,7 +296,7 @@ TEST(heap_uses_freed_cells_again) {
 
 TEST(heap_gives_large_objects_memory_of_their_own) {
   Fixture f;
-  ArrayObject* array = f.heap.newArray(false);
+  ArrayObject* array = f.heap.newArray(ItemKind::Word);
   f.roots.push_back(array);
   for (int i = 0; i < 100000; ++i) f.heap.push(array, Value::ofInt(i));
   f.heap.collect();

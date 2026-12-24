@@ -448,22 +448,21 @@ class Selector {
         emit({.op = MOp::Add, .def = define(&instr), .a = strings, .b = offset});
         return;
       }
-      case Op::StringByte:
-        emit({.op = MOp::LoadByte, .def = define(&instr), .a = reg(instr.args[1]),
-              .b = reg(instr.args[2]), .keepAlive = {reg(instr.args[0])}});
-        return;
       case Op::ArrayLen: return load(instr, layout::kArraySize);
       case Op::ArrayCapacity: return load(instr, layout::kArrayCapacity);
       case Op::ArrayData: return load(instr, layout::kArrayItems);
       case Op::ArraySetLen: return store(reg(instr.args[0]), layout::kArraySize, instr.args[1]);
+      case Op::StringByte:
       case Op::ItemGet: {
-        MInstr out{.op = MOp::Load, .def = define(&instr)};
+        bool isByte = instr.op == Op::StringByte || instr.type->itemKind() == ItemKind::Byte;
+        MInstr out{.op = isByte ? MOp::LoadByte : MOp::Load, .def = define(&instr)};
         item(out, instr);
         emit(std::move(out));
         return;
       }
       case Op::ItemSet: {
-        MInstr out{.op = MOp::Store};
+        bool isByte = instr.type->itemKind() == ItemKind::Byte;
+        MInstr out{.op = isByte ? MOp::StoreByte : MOp::Store};
         item(out, instr);
         content(out, instr.args[3]);
         emit(std::move(out));
@@ -660,8 +659,8 @@ class Selector {
     Reg object = reg(instr.args[0]);
     emit({.op = MOp::Load, .def = define(&instr), .a = object, .imm = offset});
   }
-  void store(Reg object, int64_t offset, const Instr* value) {
-    MInstr out{.op = MOp::Store, .a = object, .imm = offset};
+  void store(Reg object, int64_t offset, const Instr* value, MOp op = MOp::Store) {
+    MInstr out{.op = op, .a = object, .imm = offset};
     content(out, value);
     emit(std::move(out));
   }
@@ -674,13 +673,15 @@ class Selector {
     }
   }
 
-  // The address of an array item, from the operands (array, data, index).
+  // The address of an item, from the operands (array or string, data, index).
   void item(MInstr& out, const Instr& instr) {
     const Instr* index = instr.args[2];
+    bool isByte = out.op == MOp::LoadByte || out.op == MOp::StoreByte;
+    int64_t size = isByte ? 1 : layout::kWord;
     out.a = reg(instr.args[1]);
     if (index->isConst() && index->imm < (1 << 20) &&
-        target_.fitsImmediate(out.op, index->imm * layout::kWord)) {
-      out.imm = index->imm * layout::kWord;
+        target_.fitsImmediate(out.op, index->imm * size)) {
+      out.imm = index->imm * size;
     } else {
       out.b = reg(index);
     }
@@ -712,18 +713,19 @@ class Selector {
   }
 
   void newCell(const Instr& instr) {
-    int64_t flags = instr.args[0]->ty == Ty::Ref ? layout::kItemsAreRefs : 0;
+    int64_t flags = instr.args[0]->ty == Ty::Ref ? layout::kItemIsRef : 0;
     fill(allocate(instr, layout::kCellValue, layout::kCellHeader | flags), layout::kCellValue,
          instr.args);
   }
 
   void newArray(const Instr& instr) {
     Reg object = newObject(instr, Fn::NewArray, static_cast<int64_t>(instr.args.size()),
-                           instr.type->element->isRef());
+                           static_cast<int64_t>(instr.type->element->itemKind()));
     if (instr.args.empty()) return;
     Reg items = out_.newRegister(false);
     emit({.op = MOp::Load, .def = items, .a = object, .imm = layout::kArrayItems});
-    fill(items, 0, instr.args);
+    bool isByte = instr.type->element->itemKind() == ItemKind::Byte;
+    fill(items, 0, instr.args, isByte ? MOp::StoreByte : MOp::Store);
   }
 
   // An object with `offset` bytes of its own and one word for each argument.
@@ -754,14 +756,15 @@ class Selector {
     emit({.op = MOp::Store, .a = object, .c = address, .imm = offset});
   }
 
-  void fill(Reg object, int64_t offset, const std::vector<Instr*>& values) {
+  void fill(Reg object, int64_t offset, const std::vector<Instr*>& values,
+            MOp op = MOp::Store) {
+    int64_t size = op == MOp::StoreByte ? 1 : layout::kWord;
     for (size_t i = 0; i < values.size(); ++i) {
-      int64_t at = offset + static_cast<int64_t>(i) * layout::kWord;
-      if (target_.fitsImmediate(MOp::Store, at)) {
-        store(object, at, values[i]);
+      int64_t at = offset + static_cast<int64_t>(i) * size;
+      if (target_.fitsImmediate(op, at)) {
+        store(object, at, values[i], op);
       } else {  // a very long array literal or closure
-        emit({.op = MOp::Store, .a = object, .b = number(at / layout::kWord),
-              .c = reg(values[i])});
+        emit({.op = op, .a = object, .b = number(at / size), .c = reg(values[i])});
       }
     }
   }

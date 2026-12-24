@@ -72,3 +72,8 @@ print(odd.remove(3), odd.remove(3), odd);
 for item in odd { print(item); }
 odd.clear();
 print(odd.size(), [Set.of(["a"])], Some(Map.of([("k", Set.of([1]))])));
+
+// Keys and values that take one byte each in their arrays.
+let doubled: Map<char, bool> = Map.new();
+for c in "hello" { doubled[c] = c == 'l'; }
+print(doubled);

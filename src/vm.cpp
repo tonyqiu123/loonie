@@ -113,6 +113,13 @@ double secondsNow() {
     SAVE_PC();                           \
     throw std::runtime_error(message);   \
   } while (0)
+// A negative index becomes a huge one and fails the same test.
+#define CHECK_INDEX(array, index)                                            \
+  do {                                                                       \
+    if ((index).bits() >= static_cast<uint64_t>((array)->size)) [[unlikely]] { \
+      FAIL(message::badIndex((index).asInt(), (array)->size, "an array"));   \
+    }                                                                        \
+  } while (0)
 
 // For the instructions that decide whether the JUMP in the next word runs.
 #define JUMP_WHEN(condition)               \
@@ -305,7 +312,7 @@ next:
     NEXT;
   }
 
-  OP(NEW_ARRAY) : SAVE_PC(); A = Value::ofRef(heap_.newArray(in.b())); NEXT;
+  OP(NEW_ARRAY) : SAVE_PC(); A = Value::ofRef(heap_.newArray(static_cast<ItemKind>(in.b()))); NEXT;
   OP(FILL) : {
     if (C.asInt() < 0) [[unlikely]] {
       FAIL(message::negativeLength(C.asInt()));
@@ -318,27 +325,29 @@ next:
   OP(POP) : {
     auto* array = B.as<ArrayObject>();
     if (array->size == 0) [[unlikely]] FAIL(message::kPopFromEmpty);
-    A = array->items[--array->size];
+    A = array->get(--array->size);
     NEXT;
   }
   OP(LEN_ARRAY) : A = Value::ofInt(B.as<ArrayObject>()->size); NEXT;
   OP(LEN_STRING) : A = Value::ofInt(B.as<StringObject>()->length); NEXT;
   OP(GET_INDEX) : {
-    const auto* array = B.as<ArrayObject>();
-    uint64_t index = C.bits();  // a negative index becomes a huge one and fails the same test
-    if (index >= static_cast<uint64_t>(array->size)) [[unlikely]] {
-      FAIL(message::badIndex(C.asInt(), array->size, "an array"));
-    }
-    A = array->items[index];
+    CHECK_INDEX(B.as<ArrayObject>(), C);
+    A = B.as<ArrayObject>()->items[C.bits()];
     NEXT;
   }
   OP(SET_INDEX) : {
-    auto* array = A.as<ArrayObject>();
-    uint64_t index = B.bits();
-    if (index >= static_cast<uint64_t>(array->size)) [[unlikely]] {
-      FAIL(message::badIndex(B.asInt(), array->size, "an array"));
-    }
-    array->items[index] = C;
+    CHECK_INDEX(A.as<ArrayObject>(), B);
+    A.as<ArrayObject>()->items[B.bits()] = C;
+    NEXT;
+  }
+  OP(GET_INDEX_BYTE) : {
+    CHECK_INDEX(B.as<ArrayObject>(), C);
+    A = Value::ofInt(B.as<ArrayObject>()->bytes()[C.bits()]);
+    NEXT;
+  }
+  OP(SET_INDEX_BYTE) : {
+    CHECK_INDEX(A.as<ArrayObject>(), B);
+    A.as<ArrayObject>()->bytes()[B.bits()] = static_cast<uint8_t>(C.bits());
     NEXT;
   }
   OP(CHAR_AT) : {

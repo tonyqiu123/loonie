@@ -23,3 +23,4 @@ true false {1, 5}
 1
 5
 0 [{"a"}] Some({"k": {1}})
+{'h': false, 'e': false, 'l': true, 'o': false}

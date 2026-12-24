@@ -25,11 +25,11 @@ constexpr int64_t kClosureCaptures = 24;
 
 constexpr int64_t kCellValue = 8;
 
-// Object::kind, place and itemsAreRefs as one word.
+// Object::kind, place and itemKind as one word.
 constexpr int64_t kStructHeader = 0x000004;
 constexpr int64_t kClosureHeader = 0x000005;
 constexpr int64_t kCellHeader = 0x000006;
-constexpr int64_t kItemsAreRefs = 0x010000;
+constexpr int64_t kItemIsRef = 0x010000;  // ItemKind::Ref
 constexpr int64_t kConstant = 0x000200;  // for objects in the data section
 constexpr int64_t kStringHeader = 0x000000;
 

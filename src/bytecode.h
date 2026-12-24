@@ -93,7 +93,7 @@ namespace loonie {
   X(RETURN_VOID, "")                                                           \
   X(CLOSURE, "wF")                                                             \
   /* Arrays, strings and structs */                                            \
-  X(NEW_ARRAY, "wu") /* b: the items are references */                         \
+  X(NEW_ARRAY, "wu") /* b: the ItemKind */                                     \
   X(FILL, "rrr") /* append c copies of b to a */                               \
   X(PUSH, "rr")                                                                \
   X(POP, "wr")                                                                 \
@@ -101,6 +101,8 @@ namespace loonie {
   X(LEN_STRING, "wr")                                                          \
   X(GET_INDEX, "wrr")                                                          \
   X(SET_INDEX, "rrr")                                                          \
+  X(GET_INDEX_BYTE, "wrr") /* for [bool] and [char] */                         \
+  X(SET_INDEX_BYTE, "rrr")                                                     \
   X(CHAR_AT, "wrr")                                                            \
   X(SLICE_ARRAY, "wrr") /* b[c..d], where d is in the ARGS word that follows */\
   X(SLICE_STRING, "wrr")                                                       \

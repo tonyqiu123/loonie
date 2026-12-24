@@ -181,7 +181,6 @@ The tests reach 96.0% of the lines and 91.1% of the branches of the compiler (me
 - A function can use at most 255 registers. An array literal or a long expression is fine;
   about 250 variables alive at once are not.
 - Strings are bytes, not Unicode characters.
-- Every array item takes 8 bytes, also a `bool`.
 - The collector stops the program while it runs, and it can keep an object alive a little
   longer than needed, because a register keeps its last value until it is used again.
 - Reading a global before its `let` has run is found at run time and not by the checker.

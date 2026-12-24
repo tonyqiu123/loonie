@@ -1,6 +1,7 @@
 // Heap objects and the mark-sweep garbage collector.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -28,7 +29,7 @@ struct alignas(8) Object {
 
   Kind kind;
   Place place = Place::Cell;
-  bool itemsAreRefs = false;  // for arrays and cells: whether the collector looks inside
+  ItemKind itemKind = ItemKind::Word;  // for arrays, and for cells, which hold one item
 };
 
 // Text that never changes. The bytes are in one of three places: right behind the
@@ -75,8 +76,30 @@ struct ItemsObject : Object {
 };
 
 struct ArrayObject : Object {
-  explicit ArrayObject(bool refs) : Object(Kind::Array) { itemsAreRefs = refs; }
-  Value* items = nullptr;  // in an ItemsObject, or null
+  explicit ArrayObject(ItemKind kind) : Object(Kind::Array) { itemKind = kind; }
+
+  size_t itemSize() const { return itemKind == ItemKind::Byte ? 1 : sizeof(Value); }
+  uint8_t* bytes() const { return reinterpret_cast<uint8_t*>(items); }
+  Value get(int64_t i) const {
+    return itemKind == ItemKind::Byte ? Value::ofInt(bytes()[i]) : items[i];
+  }
+  void set(int64_t i, Value value) {
+    if (itemKind == ItemKind::Byte) {
+      bytes()[i] = static_cast<uint8_t>(value.bits());
+    } else {
+      items[i] = value;
+    }
+  }
+
+  void setAll(Value value) {
+    if (itemKind == ItemKind::Byte) {
+      std::fill_n(bytes(), size, static_cast<uint8_t>(value.bits()));
+    } else {
+      std::fill_n(items, size, value);
+    }
+  }
+
+  Value* items = nullptr;  // in an ItemsObject, or null. See itemKind
   int64_t size = 0;
   int64_t capacity = 0;
 };
@@ -106,7 +129,9 @@ struct alignas(Value) ClosureObject : Object {
 
 // Holds one variable that a function and its closures share and change.
 struct CellObject : Object {
-  CellObject(Value value, bool isRef) : Object(Kind::Cell), value(value) { itemsAreRefs = isRef; }
+  CellObject(Value value, bool isRef) : Object(Kind::Cell), value(value) {
+    if (isRef) itemKind = ItemKind::Ref;
+  }
   Value value;
 };
 
@@ -155,7 +180,7 @@ class Heap {
   // `whole`[from..to], which must be inside. A long slice shares the bytes.
   StringObject* newSlice(StringObject* whole, int64_t from, int64_t to);
   // The caller must set all items of a new array before anything else is allocated.
-  ArrayObject* newArray(bool itemsAreRefs, uint64_t length = 0);
+  ArrayObject* newArray(ItemKind kind, uint64_t length = 0);
   // A new array with a copy of the items whole[from..to].
   ArrayObject* newSlice(ArrayObject* whole, int64_t from, int64_t to);
   StructObject* newStruct(const Type* type);
@@ -164,7 +189,7 @@ class Heap {
 
   // Array growth goes through the heap so that its bytes are counted.
   void push(ArrayObject* array, Value value);
-  void fill(ArrayObject* array, Value value, uint64_t count);
+  void fill(ArrayObject* array, Value value, uint64_t count);  // the array is empty
   void grow(ArrayObject* array);  // makes room for at least one more item
 
   void mark(Object* object);

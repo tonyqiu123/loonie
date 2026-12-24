@@ -1,0 +1,10 @@
+[true, true]
+runtime error: index -1 is out of range for an array of length 2
+ --> byte_index.loonie:3:27
+  |
+3 | fn set(index: int) { flags[index] = true; }
+  |                           ^
+stack trace, most recent call first:
+  at set (byte_index.loonie:3:27)
+  at script (byte_index.loonie:6:1)
+exit code 70
