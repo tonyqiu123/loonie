@@ -15,6 +15,8 @@ struct Loc {
   int column = 1;
   int length = 1;
   int file = 0;  // the number of the file in Sources
+
+  bool operator==(const Loc&) const = default;
 };
 
 // For what is not in any source text, such as code that the compiler made up.

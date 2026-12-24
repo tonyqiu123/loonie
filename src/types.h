@@ -93,6 +93,9 @@ struct Type {
     return kind >= Kind::String && !(kind == Kind::Enum && form == EnumForm::Index);
   }
 
+  // Struct: fills refFields, once it is known how the types of the fields are stored.
+  void findRefFields();
+
   // For an array of values of this type.
   ItemKind itemKind() const {
     if (kind == Kind::Bool || kind == Kind::Char) return ItemKind::Byte;

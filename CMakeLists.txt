@@ -58,7 +58,7 @@ add_library(loonie_core STATIC
   src/check/operators.cpp src/check/branches.cpp src/check/privacy.cpp
   src/check/imports.cpp src/modules.cpp ${CMAKE_CURRENT_BINARY_DIR}/standard_library.cpp
   src/types.cpp src/tree.cpp src/optimizer.cpp
-  src/bytecode.cpp src/compile/functions.cpp src/compile/statements.cpp
+  src/bytecode.cpp src/bytecode_file.cpp src/compile/functions.cpp src/compile/statements.cpp
   src/compile/expressions.cpp src/peephole.cpp
   src/blocks.cpp src/heap.cpp src/library.cpp src/library_io.cpp src/vm.cpp src/session.cpp
   src/ir/dominators.cpp src/ir/ir.cpp src/ir/loops.cpp src/ir/lower.cpp src/ir/print.cpp
@@ -131,12 +131,14 @@ add_executable(unit_tests
   tests/unit/main.cpp tests/unit/diagnostics_test.cpp tests/unit/lexer_test.cpp
   tests/unit/parser_test.cpp
   tests/unit/checker_test.cpp tests/unit/optimizer_test.cpp tests/unit/compiler_test.cpp
+  tests/unit/bytecode_test.cpp
   tests/unit/heap_test.cpp tests/unit/ir_test.cpp tests/unit/vm_test.cpp
   tests/unit/your_turn_test.cpp
   tests/unit/json_test.cpp tests/unit/explain_test.cpp tests/unit/format_test.cpp
   tests/unit/lsp_test.cpp tests/unit/library_test.cpp)
 target_link_libraries(unit_tests PRIVATE loonie_tools)
-foreach(stage diagnostics lexer parser checker optimizer instr compiler peephole heap library vm
+foreach(stage diagnostics lexer parser checker optimizer instr compiler peephole bytecode heap
+        library vm
         ir json explain registers format lsp)
   add_test(NAME unit.${stage} COMMAND unit_tests ${stage}_)
 endforeach()
@@ -187,7 +189,7 @@ endif()
 file(GLOB running CONFIGURE_DEPENDS
   tests/golden/programs/*.loonie tests/golden/runtime_errors/*.loonie examples/*.loonie)
 foreach(program ${running})
-  add_golden_test(${program} default no-opt gc-stress ${native_modes})
+  add_golden_test(${program} default no-opt gc-stress saved ${native_modes})
 endforeach()
 file(GLOB rejected CONFIGURE_DEPENDS tests/golden/compile_errors/*.loonie)
 foreach(program ${rejected})

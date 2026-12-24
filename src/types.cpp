@@ -14,6 +14,12 @@ void addPart(Type& whole, const Type* part) {
 
 }  // namespace
 
+void Type::findRefFields() {
+  for (size_t i = 0; i < fields.size(); ++i) {
+    if (fields[i].type->isRef()) refFields.push_back(static_cast<uint8_t>(i));
+  }
+}
+
 Type* TypeTable::add(Type type) {
   types_.push_back(std::make_unique<Type>(std::move(type)));
   return types_.back().get();
@@ -78,12 +84,7 @@ void TypeTable::finish() {
       variant.layout = add(std::move(layout));
     }
   }
-  for (size_t i = first; i < types_.size(); ++i) {
-    Type& type = *types_[i];
-    for (size_t field = 0; field < type.fields.size(); ++field) {
-      if (type.fields[field].type->isRef()) type.refFields.push_back(static_cast<uint8_t>(field));
-    }
-  }
+  for (size_t i = first; i < types_.size(); ++i) types_[i]->findRefFields();
   finished_ = types_.size();
 }
 

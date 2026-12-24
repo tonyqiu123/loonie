@@ -94,12 +94,9 @@ void Compiler::compile(const BoolLit& n, const Expr& e, Reg dst) {
 }
 
 void Compiler::compile(const StringLit& n, const Expr& e, Reg dst) {
-  StringObject*& constant = strings_[n.value];
-  if (!constant) {
-    const std::string& text = program_.texts.emplace_back(n.value);
-    constant = &program_.strings.emplace_back(StringObject::constant(text));
-  }
-  loadConstant(dst, Value::ofRef(constant), e.type, e.loc);
+  auto [constant, isNew] = strings_.try_emplace(n.value);
+  if (isNew) constant->second = program_.addString(n.value);
+  loadConstant(dst, constant->second, e.type, e.loc);
 }
 
 void Compiler::compile(const EnumLit& n, const Expr& e, Reg dst) {
@@ -114,13 +111,9 @@ void Compiler::compile(const EnumLit& n, const Expr& e, Reg dst) {
   }
   const Type* layout = e.type->variants[n.variant].layout;
   if (n.args.empty()) {
-    StructObject*& constant = emptyVariants_[layout];
-    if (!constant) {
-      Value number = Value::ofInt(n.variant);
-      constant = &program_.emptyVariants.emplace_back(StructObject(layout), number).object;
-      constant->place = Object::Place::Constant;  // as for a string constant
-    }
-    return loadConstant(dst, Value::ofRef(constant), e.type, e.loc);
+    auto [constant, isNew] = emptyVariants_.try_emplace(layout);
+    if (isNew) constant->second = program_.addEmptyVariant(layout, n.variant);
+    return loadConstant(dst, constant->second, e.type, e.loc);
   }
   std::vector<Reg> fields{takeTemporary(types_.intType)};
   emit(Instr::abx(Op::LOAD_INT, fields[0], n.variant), e.loc);

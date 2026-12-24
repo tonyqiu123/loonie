@@ -1,6 +1,9 @@
 #include "bytecode.h"
 
+#include <algorithm>
 #include <format>
+#include <iterator>
+#include <utility>
 
 #include "library.h"
 
@@ -22,6 +25,25 @@ std::string_view opOperands(Op op) {
 #undef X
   };
   return operands[static_cast<int>(op)];
+}
+
+void Proto::setReferences(std::vector<Reg> registers) {
+  refRegisters = std::move(registers);
+  std::ranges::copy_if(refRegisters, std::back_inserter(clearOnEntry),
+                       [this](Reg reg) { return reg >= paramCount; });
+  closureShape = {static_cast<int64_t>(captures.size()), captureIsRef.data()};
+}
+
+Value Program::addString(std::string text) {
+  const std::string& kept = texts.emplace_back(std::move(text));
+  return Value::ofRef(&strings.emplace_back(StringObject::constant(kept)));
+}
+
+Value Program::addEmptyVariant(const Type* layout, int number) {
+  StructObject& object =
+      emptyVariants.emplace_back(StructObject(layout), Value::ofInt(number)).object;
+  object.place = Object::Place::Constant;
+  return Value::ofRef(&object);
 }
 
 InstrText describe(const Proto& proto, size_t index, const Program& program) {

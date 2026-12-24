@@ -192,6 +192,9 @@ struct Proto {
   // Registers that only ever hold unnamed intermediate results. The instruction
   // that uses such a result is its last reader. The peephole pass relies on it.
   std::vector<bool> isTemporary;
+
+  // For a function that is complete except for refRegisters and what follows from them.
+  void setReferences(std::vector<Reg> registers);
 };
 
 struct GlobalInfo {
@@ -216,6 +219,9 @@ struct Program {
     Value number;
   };
   std::deque<EmptyVariant> emptyVariants;
+
+  Value addString(std::string text);
+  Value addEmptyVariant(const Type* layout, int number);
 };
 static_assert(sizeof(Program::EmptyVariant) == sizeof(StructObject) + sizeof(Value));
 

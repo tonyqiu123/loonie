@@ -79,13 +79,11 @@ void Compiler::finish(FunctionState& fn) {
   // In a function with a return type this is never reached, but it gives a jump
   // to the end of the body somewhere to land.
   emit(Instr::abc(Op::RETURN_VOID), fn.loc);
+  std::vector<Reg> references;
   for (int reg = 0; reg < fn.proto->registerCount; ++reg) {
-    if (!fn.isRef[reg]) continue;
-    fn.proto->refRegisters.push_back(static_cast<Reg>(reg));
-    if (reg >= fn.proto->paramCount) fn.proto->clearOnEntry.push_back(static_cast<Reg>(reg));
+    if (fn.isRef[reg]) references.push_back(static_cast<Reg>(reg));
   }
-  fn.proto->closureShape = {static_cast<int64_t>(fn.proto->captures.size()),
-                            fn.proto->captureIsRef.data()};
+  fn.proto->setReferences(std::move(references));
   if (options_.peephole) runPeephole(*fn.proto);
 }
 

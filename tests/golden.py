@@ -12,6 +12,8 @@ With --native the program is compiled to machine code first. Programs in
 tests/native/unsupported.txt need something that the native back end cannot do yet.
 They must be refused with a clear message, and the list must not name programs that
 work.
+
+With --saved the program is compiled to a file with bytecode, and then that file runs.
 """
 import difflib
 import pathlib
@@ -26,8 +28,12 @@ def run(loonie, program, flags):
     given, words = program.with_suffix(".in"), program.with_suffix(".args")
     text = given.read_bytes() if given.exists() else b""
     arguments = words.read_text().split() if words.exists() else []
-    command = [pathlib.Path(loonie).resolve(), *flags, program, *arguments]
-    with tempfile.TemporaryDirectory() as folder:
+    loonie = pathlib.Path(loonie).resolve()
+    with tempfile.TemporaryDirectory() as folder, tempfile.NamedTemporaryFile() as saved:
+        if "--saved" in flags:
+            subprocess.run([loonie, "--save-bytecode", program], stdout=saved, check=True)
+            flags, program = ["--run-bytecode"], saved.name
+        command = [loonie, *flags, program, *arguments]
         result = subprocess.run(command, input=text, capture_output=True, timeout=300, cwd=folder)
     output = (result.stdout + result.stderr).decode("utf-8", "replace")
     if result.returncode != 0:

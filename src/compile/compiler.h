@@ -138,8 +138,8 @@ class Compiler {
   const TypeTable& types_;
   CompilerOptions options_;
   FunctionState* fn_ = nullptr;
-  std::unordered_map<std::string, StringObject*> strings_;
-  std::unordered_map<const Type*, StructObject*> emptyVariants_;  // by layout
+  std::unordered_map<std::string, Value> strings_;
+  std::unordered_map<const Type*, Value> emptyVariants_;  // by layout
 };
 
 }  // namespace loonie

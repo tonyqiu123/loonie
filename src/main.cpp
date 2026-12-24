@@ -4,6 +4,7 @@
 #include <iostream>
 #include <utility>
 
+#include "bytecode_file.h"
 #include "commands.h"
 #include "native/build.h"
 #include "native/toolchain.h"
@@ -30,6 +31,8 @@ Without a file, starts a REPL. `build` compiles to a program for this machine.
   --dump-syntax     print the syntax tree, with the places in the source, do not run
   --dump-ast        print the checked and optimized tree, do not run
   --dump-bytecode   print the bytecode, do not run
+  --save-bytecode   print the compiled program in a form that --run-bytecode reads
+  --run-bytecode    run a file that --save-bytecode made, and only one you trust
   --native          compile to machine code and run that
   --dump-ir         print the IR of the native back end after each pass, do not run
   --dump-asm        print the assembly, do not run
@@ -142,6 +145,8 @@ int start(int argc, char** argv) {
   bool showSyntax = false;
   bool showTree = false;
   bool showBytecode = false;
+  bool saveBytecode = false;
+  bool runBytecode = false;
   bool gcStats = false;
   NativeJob job;
   bool build = argc > 1 && std::string_view(argv[1]) == "build";
@@ -156,6 +161,10 @@ int start(int argc, char** argv) {
       showTree = true;
     } else if (arg == "--dump-bytecode") {
       showBytecode = true;
+    } else if (arg == "--save-bytecode") {
+      saveBytecode = true;
+    } else if (arg == "--run-bytecode") {
+      runBytecode = true;
     } else if (arg == "--native") {
       useNative = true;
     } else if (arg == "--dump-ir") {
@@ -206,6 +215,7 @@ int start(int argc, char** argv) {
   std::optional<Source> file = readSource(path);
   if (!file) return kNoInput;
 
+  Heap::Stats stats;
   Session session(options, std::cout);
   const Source& source = session.add(file->name, file->text, file->directory);
   try {
@@ -221,11 +231,22 @@ int start(int argc, char** argv) {
       for (const auto& function : session.program().functions) {
         std::cout << disassemble(*function, session.program()) << "\n";
       }
+    } else if (saveBytecode) {
+      std::cout << writeBytecode(session.program(), *session.compile(source));
+    } else if (runBytecode) {
+      LoadedProgram loaded = readBytecode(source.text);
+      VM vm(loaded.program, std::cout, options.heap, options.arguments);
+      vm.run(*loaded.script);
+      stats = vm.heapStats();
     } else {
       session.run(source);
+      stats = session.heapStats();
     }
   } catch (const CompileError& error) {
     report(error, session);
+    return kCompileError;
+  } catch (const BadBytecode& error) {
+    std::cerr << "error: " << error.what() << "\n";
     return kCompileError;
   } catch (const RuntimeError& error) {
     report(error);
@@ -236,7 +257,6 @@ int start(int argc, char** argv) {
   }
   std::cout.flush();
   if (gcStats) {
-    const auto& stats = session.heapStats();
     std::cerr << std::format("gc: {} collections, {} objects freed, {} bytes in use, {} at peak\n",
                              stats.collections, stats.objectsFreed, stats.bytes, stats.peakBytes);
   }
