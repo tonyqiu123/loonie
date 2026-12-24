@@ -728,6 +728,32 @@ TEST(early_exit_makes_no_frame) {
   }
 }
 
+TEST(select_multiplies_with_an_addition) {
+  auto instructions = [](const std::string& result, const native::Target& target) {
+    Session session({}, std::cout);
+    std::string text = "fn f(x: int, y: int) -> int { return " + result + "; } print(f(1, 2));";
+    native::BuildOptions options;
+    options.passes.disabled = {"inline"};
+    native::Listing listing =
+        native::compileToAssembly(session, session.add("test", text), options, target);
+    std::string out;
+    for (const auto& part : listing.functions) {
+      if (part.name != "f") continue;
+      for (const ir::Line& line : part.lines) {
+        bool isInstruction = line.text.starts_with("  ") && !line.text.starts_with("  .");
+        if (isInstruction) out += line.text.substr(2) + "\n";
+      }
+    }
+    return out;
+  };
+  const native::Target& arm = native::arm64(native::Target::System::Linux);
+  CHECK_EQ(instructions("x * 17", arm), "add x0, x0, x0, lsl #4\nret\n");
+  CHECK_EQ(instructions("y - x * 3", arm), "add x0, x0, x0, lsl #1\nsub x0, x1, x0\nret\n");
+  const native::Target& intel = native::x64(native::Target::System::Linux);
+  CHECK_EQ(instructions("x * 9", intel), "lea rax, [rdi + rdi*8]\nret\n");
+  CHECK_EQ(instructions("x + y * 4", intel), "lea rax, [rdi + rsi*4]\nret\n");
+}
+
 TEST(coalesce_loop_variable) {
   using native::MOp;
   native::MFunction f;

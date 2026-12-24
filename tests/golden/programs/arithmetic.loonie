@@ -9,3 +9,30 @@ print(1 < 2, 2 <= 2, 3 > 4, 4 >= 5, 1 == 1, 1 != 1);
 let a = 300;
 let b = a - 128;
 print(b, a + 127, a - 127, a - 129, 1 + a, 1 - a);
+
+// Multiplications that are a shift and an addition, alone and inside of others.
+fn scaled(x: int, y: int) -> [int] {
+  return [
+    x * 2,
+    x * 3,
+    x * 5,
+    x * 9,
+    x * 17,
+    x * 33,
+    x * 7,
+    x * -3,
+    x + y * 8,
+    x * 4 + y,
+    y - x * 8,
+    x * 3 + y,
+    y - x * 5,
+    x * 9 + 1,
+    (x * 3) * 5,
+    x * 3 + x * 3,
+    x + y * 16,
+    x + (y << 63),
+  ];
+}
+print(scaled(10, 1));
+print(scaled(-7, 100));
+print(scaled(4611686018427387905, -9223372036854775807));

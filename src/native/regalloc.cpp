@@ -63,8 +63,10 @@ class Allocator {
         for (Reg arg : phi.args) link(phi.def, arg);
       }
       for (const MInstr& instr : block.instrs) {
+        // With a shifted operand it is a `lea`, whose result can be anywhere.
         bool same = instr.op == MOp::Move ||
                     (target_.resultIsFirstOperand && instr.op != MOp::Select &&
+                     !instr.bIsShifted &&
                      instr.def != kNoReg && instr.a != kNoReg &&
                      function_.floatRegister(instr.def) == function_.floatRegister(instr.a));
         if (same) link(instr.def, instr.a);

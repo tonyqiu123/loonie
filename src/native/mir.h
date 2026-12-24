@@ -87,8 +87,8 @@ struct MInstr {
   Reg d = kNoReg;  // Select only
   int64_t imm = 0;
   int64_t constant = 0;
-  // b is first shifted to the left by `imm`. Only on arm64, and only for Add, Sub, And,
-  // Or and Xor.
+  // b is first shifted to the left by `imm`. Only for Add, and on arm64 also for Sub, And, Or
+  // and Xor.
   bool bIsShifted = false;
   // Works on two floats at a time: calculations, Load, Store, Move and the slots. The other
   // one is in the next word.

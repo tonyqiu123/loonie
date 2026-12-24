@@ -279,18 +279,20 @@ class Selector {
   }
 
   // arm64 can multiply or shift one operand of an addition and similar instructions on
-  // the way. Returns that operand, if nothing else needs its value. Shifts to the left by
-  // up to 4 cost nothing there, but others make the instruction slower.
+  // the way, and x86-64 can shift one of an addition. Returns that operand, if nothing else
+  // needs its value.
   const Instr* innerOperand(const Instr& instr) const {
-    bool isSum = instr.op == Op::Add || instr.op == Op::Sub;
+    bool isArm = target_.arch == Target::Arch::Arm64;
+    bool isSum = instr.op == Op::Add || (isArm && instr.op == Op::Sub);
     bool isBitwise = instr.op == Op::And || instr.op == Op::Or || instr.op == Op::Xor;
-    if (target_.arch != Target::Arch::Arm64 || !(isSum || isBitwise)) return nullptr;
+    if (!isSum && !(isArm && isBitwise)) return nullptr;
     for (int i : {1, 0}) {
       const Instr* operand = instr.args[i];
       if (i == 0 && instr.op == Op::Sub) break;
       if (instr.args[1 - i]->isConst() || operand->block != instr.block) continue;
       if (users_[operand->id].size() != 1) continue;
-      if (isSmallShift(*operand) || (operand->op == Op::Mul && isSum)) return operand;
+      if (isSmallShift(*operand)) return operand;
+      if (isArm && isSum && operand->op == Op::Mul && !scaleOf(*operand)) return operand;
     }
     return nullptr;
   }
@@ -326,8 +328,23 @@ class Selector {
           .isPair = true, .bIsSingle = true});
   }
 
-  static bool isSmallShift(const Instr& instr) {
-    return instr.op == Op::Shl && instr.args[1]->isConst() && (instr.args[1]->imm & 63) <= 4;
+  // Shifts to the left by up to 4 cost nothing on arm64, but others make the instruction
+  // slower. On x86-64 no others are possible.
+  int mostShifted() const { return target_.arch == Target::Arch::Arm64 ? 4 : 3; }
+
+  bool isSmallShift(const Instr& instr) const {
+    return instr.op == Op::Shl && instr.args[1]->isConst() &&
+           (instr.args[1]->imm & 63) <= mostShifted();
+  }
+
+  // x * 9 is x + (x << 3), which is one instruction, too, and a faster one.
+  // Returns the 3, or 0 if this is no such multiplication.
+  int scaleOf(const Instr& instr) const {
+    if (instr.op != Op::Mul || !instr.args[1]->isConst()) return 0;
+    for (int shift = 1; shift <= mostShifted(); ++shift) {
+      if (instr.args[1]->imm == (1 << shift) + 1) return shift;
+    }
+    return 0;
   }
 
   static MOp shiftOp(Op op) {
@@ -477,7 +494,14 @@ class Selector {
         return;
       case Op::Add: return binary(MOp::Add, instr);
       case Op::Sub: return binary(MOp::Sub, instr);
-      case Op::Mul: return binary(MOp::Mul, instr);
+      case Op::Mul:
+        if (int shift = scaleOf(instr)) {
+          Reg x = reg(instr.args[0]);
+          emit({.op = MOp::Add, .def = define(&instr), .a = x, .b = x, .imm = shift,
+                .bIsShifted = true});
+          return;
+        }
+        return binary(MOp::Mul, instr);
       case Op::Div: return wide(MOp::Div, instr);
       case Op::Mod: return wide(MOp::Mod, instr);
       case Op::MulHigh: return wide(MOp::MulHigh, instr);

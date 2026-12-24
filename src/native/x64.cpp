@@ -202,6 +202,10 @@ class X64Emitter : public Emitter {
   }
 
   void add(const MInstr& instr) {
+    if (instr.bIsShifted) {
+      return line("lea {}, [{} + {}*{}]", name(instr.def), name(instr.a), name(instr.b),
+                  1 << instr.imm);
+    }
     if (instr.def == instr.a || instr.def == instr.b) return two("add", instr, true);
     if (instr.b != kNoReg) {
       return line("lea {}, [{} + {}]", name(instr.def), name(instr.a), name(instr.b));
