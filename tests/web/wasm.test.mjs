@@ -3,8 +3,8 @@
 //
 //   LOONIE_WASM=build-web node --test tests/web/
 import assert from "node:assert/strict";
-import { globSync, readFileSync } from "node:fs";
-import { basename } from "node:path";
+import { existsSync, globSync, readFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -14,14 +14,21 @@ const kDefaultHeapMegabytes = 1024; // of the command line; one error message sh
 const directory = process.env.LOONIE_WASM;
 const root = fileURLToPath(new URL("../..", import.meta.url));
 
+const read = (name) => readFileSync(join(root, name), "utf8");
+
+// The page has one file, so a program cannot import others from its folder there.
+function importsFiles(program) {
+  const folders = [...read(program).matchAll(/^import (\w+)\./gm)].map((match) => match[1]);
+  return folders.some((folder) => existsSync(join(root, dirname(program), folder)));
+}
+
 if (!directory) {
   test("the WebAssembly build", { skip: "LOONIE_WASM is not set" }, () => {});
 } else {
   const compiler = await wasmCompiler(directory);
 
   for (const program of globSync(["tests/golden/*/*.loonie", "examples/*.loonie"], { cwd: root }).sort()) {
-    test(program, () => {
-      const read = (name) => readFileSync(new URL(`../../${name}`, import.meta.url), "utf8");
+    test(program, { skip: importsFiles(program) && "it has more than one file" }, () => {
       const { output, exitCode } = compiler.run(read(program), basename(program), kDefaultHeapMegabytes);
       const actual = output + (exitCode ? `exit code ${exitCode}\n` : "");
       assert.equal(actual, read(program.replace(/\.loonie$/, ".out")));
