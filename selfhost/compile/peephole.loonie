@@ -1,5 +1,6 @@
 // Improves bytecode by looking at two neighbours at a time.
 import bytecode { Instr, Op, Proto };
+import source { Loc };
 
 // What a rule did to a pair. It may also have rewritten the instructions.
 enum _Result { NoMatch, KeepBoth, DropFirst, DropSecond }
@@ -134,7 +135,7 @@ fn _compact(proto: Proto, drop: [bool]) {
   let newPlace = [0];
   for i, dropped in drop { push(newPlace, newPlace[i] + if dropped { 0 } else { 1 }); }
   let code: [Instr] = [];
-  let locs = [proto.locs[0]; 0];
+  let locs: [Loc] = [];
   for i, instr in proto.code {
     if drop[i] { continue; }
     if instr.isJump() {

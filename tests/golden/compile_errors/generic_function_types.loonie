@@ -17,3 +17,9 @@ let f = first;
 let k: float = first([1]);
 let n = 5;
 print(n<int>, len<int>([1]));
+
+// Maker(one) says what T is, although T is only in the result of a function type.
+struct Maker<T> { make: fn() -> T }
+let one = fn() => 1;
+let words: Maker<string> = Maker(fn() => "a");
+print(same(Maker(one), words));

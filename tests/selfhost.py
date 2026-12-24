@@ -1,12 +1,13 @@
 """Checks the compiler in selfhost/ against the one in C++.
 
-usage: selfhost.py LOONIE [--every N] [--damaged N] [--seed N] [compiler flags...]
+usage: selfhost.py LOONIE [--every N] [--damaged N] [--generated N] [--seed N] [compiler flags...]
 
 The flags are for the compiler in Loonie, which runs in every mode like any other program. With
 --native it is compiled once and then runs for each file. Both print the syntax tree, the typed
-tree and the bytecode of every Loonie file in this repository, and of N damaged ones. Only
-tests/your_turn is left out, because that syntax is an exercise for the C++ compiler. The
-places, the errors and the exit codes have to be the same, too.
+tree and the bytecode of every Loonie file in this repository, of N damaged ones, and of N from
+the generator in tests/fuzz. Only tests/your_turn is left out, because that syntax is an
+exercise for the C++ compiler. The places, the errors and the exit codes have to be the same,
+too.
 """
 import argparse
 import concurrent.futures
@@ -89,6 +90,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("loonie", type=lambda path: pathlib.Path(path).resolve())
     parser.add_argument("--damaged", type=int, default=0)
+    parser.add_argument("--generated", type=int, default=0)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--every", type=int, default=1, help="take only every Nth file")
     args, flags = parser.parse_known_args()
@@ -109,23 +111,29 @@ def main():
     corpus = [path.read_text(errors="surrogateescape") for path in files]
     with tempfile.TemporaryDirectory() as folder:
         command, options = port(args.loonie, flags, folder)
-        damaged = []
+        folder, made = pathlib.Path(folder), []
         for number in range(args.damaged):
-            path = pathlib.Path(folder) / f"damaged{number}.loonie"
+            path = folder / f"damaged{number}.loonie"
             text = rng.choice(corpus)
             text = confuse(rng, text) if number % 2 else fuzz.mutate(rng, text, corpus)
             path.write_text(text, errors="surrogateescape")
-            damaged.append(path)
-        with concurrent.futures.ThreadPoolExecutor(3) as pool:
+            made.append(path)
+        (folder / "fuzz_types.loonie").write_text(fuzz.DECLARATIONS)
+        for number in range(args.generated):
+            path = folder / f"generated{number}.loonie"
+            path.write_text(fuzz.Generator(rng, "fuzz_types").program(), encoding="latin-1")
+            made.append(path)
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
             compare = lambda path: (path, difference(args.loonie, command, options, path,
                                                      stages(path)))
-            results = pool.map(compare, files + damaged)
+            results = pool.map(compare, files + made)
             problems = [(path, problem) for path, problem in results if problem]
         for path, problem in problems[:10]:
             print(problem)
-            if path in damaged:
+            if path in made:
                 print(f"--- the program\n{path.read_text(errors='replace')}")
-    print(f"{len(files)} files and {len(damaged)} damaged ones, {len(problems)} differences")
+    print(f"{len(files)} files, {args.damaged} damaged and {args.generated} generated ones, "
+          f"{len(problems)} differences")
     return 1 if problems else 0
 
 

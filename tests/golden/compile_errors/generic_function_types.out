@@ -82,4 +82,10 @@ error[E312]: 'len' takes no type arguments
    |
 19 | print(n<int>, len<int>([1]));
    |               ^~~
+
+error[E301]: argument 2 of 'same' must be Maker<int>, but this is Maker<string>
+  --> generic_function_types.loonie:25:24
+   |
+25 | print(same(Maker(one), words));
+   |                        ^~~~~
 exit code 65

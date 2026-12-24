@@ -207,13 +207,15 @@ add_test(NAME match.oracle COMMAND Python3::Interpreter
 foreach(mode default no-opt gc-stress ${native_modes})
   set(port_files --every 4 --damaged 50)
   if(mode MATCHES "^(default|native)$")
-    set(port_files --damaged 200)
+    set(port_files --damaged 200 --generated 50)
+  elseif(NOT mode MATCHES "gc-stress")  # generated programs are too long for a stress mode
+    list(APPEND port_files --generated 10)
   endif()
   if(LOONIE_SANITIZE)
     if(mode MATCHES "gc-stress|no-opt|few-registers")
       continue()
     endif()
-    set(port_files --every 24 --damaged 10)
+    set(port_files --every 24 --damaged 10 --generated 5)
   endif()
   mode_flags(${mode} flags)
   add_test(NAME selfhost.${mode} COMMAND Python3::Interpreter
