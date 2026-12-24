@@ -19,8 +19,8 @@ constexpr const char* kUsage = R"(usage: loonie test [--filter TEXT] PATH...
 
 Runs every top-level function without parameters whose name starts with "test". Each
 one gets a fresh start: the statements outside of functions run again before it. A
-test fails when it stops with a run-time error. In folders, only the files that end
-in _test.loonie count.
+test fails when it stops with a run-time error, such as a failed assert. In folders,
+only the files that end in _test.loonie count.
 
   --filter TEXT   only run tests with TEXT in their name
 )";
@@ -67,6 +67,7 @@ std::string indented(const std::string& text) {
 bool runTest(const Source& source, const std::string& name) {
   std::string program = source.text;
   if (!program.ends_with('\n')) program += '\n';
+  auto addedLine = std::ranges::count(program, '\n') + 1;
   program += name + "();\n";
 
   std::ostringstream printed;
@@ -75,7 +76,9 @@ bool runTest(const Source& source, const std::string& name) {
   try {
     Session session({}, printed);
     session.run(session.add(source.name, std::move(program), source.directory));
-  } catch (const RuntimeError& e) {
+  } catch (RuntimeError& e) {
+    // Nobody can find the added line in the file.
+    if (e.trace.back().loc.line == addedLine) e.trace.pop_back();
     error = e.format();
   } catch (const ProgramExit& exit) {
     error = std::format("the test ended the program with exit({})\n", exit.code);

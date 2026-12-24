@@ -125,13 +125,29 @@ build/loonie build examples/tour.loonie -o tour   # compile to a program
 `loonie --help` lists the options, such as `--dump-ir`, `--dump-asm`, `--no-opt` and `--gc-stress`.
 There is an [extension for VS Code](editors/vscode/README.md).
 
-A test is a function whose name starts with `test`, in a file that ends in `_test.loonie`. It fails
-if it stops with a run-time error:
+A test is a function whose name starts with `test`, in a file that ends in `_test.loonie`:
 
 ```loonie
-fn testSum() {
-  assert(1 + 2 == 3);
+fn testHalf() {
+  assert(7 / 2 == 4, "rounds up");
 }
+```
+
+It fails if it stops with a run-time error. A failed `assert` shows both values:
+
+```
+half_test.loonie
+  FAILED  testHalf (1.3 ms)
+    runtime error: assertion failed: rounds up
+      left:  3
+      right: 4
+     --> half_test.loonie:2:3
+      |
+    2 |   assert(7 / 2 == 4, "rounds up");
+      |   ^~~~~~
+    stack trace, most recent call first:
+      at testHalf (half_test.loonie:2:3)
+0 passed, 1 failed
 ```
 
 ## How it works

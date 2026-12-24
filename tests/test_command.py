@@ -42,6 +42,8 @@ DIR/stack_test.loonie
   FAILED  testPops (T ms)
     popped 2
     runtime error: assertion failed
+      left:  1
+      right: 2
 """
 
 TYPE_ERROR = """\
@@ -73,6 +75,7 @@ def main():
         expect(code == 1 and output.startswith(FOLDER) and TYPE_ERROR in output, output)
         expect(output.endswith("3 passed, 2 failed\n") and "other" not in output, output)
         expect("assert(len(items) == 2);" in output and "at testPops (" in output, output)
+        expect("at script" not in output, output)
 
         code, output = run(loonie, folder, "--filter", "Push", f"{folder}/stack_test.loonie")
         expect(code == 0 and output.endswith("1 passed, 0 failed\n"), output)
