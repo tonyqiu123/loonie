@@ -3,7 +3,11 @@ name: Benchmarks
 # Started by hand, with `gh workflow run bench.yml`. The runners are virtual machines
 # that share their hardware, so compare the columns with each other and not with numbers
 # from another machine.
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      before:
+        description: An older commit to compare with, on the same machine
 
 jobs:
   bench:
@@ -18,6 +22,7 @@ jobs:
           - { arch: arm64, os: ubuntu-24.04-arm }
     steps:
       - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
       - uses: actions/setup-go@v6
         with: { go-version: stable, cache: false }
       - uses: actions/setup-node@v5
@@ -32,9 +37,22 @@ jobs:
           cmake -S . -B build
           cmake --build build -j4
 
+      - name: Build the older commit
+        if: inputs.before
+        env:
+          CXX: clang++
+          BEFORE: ${{ inputs.before }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/before" "$BEFORE"
+          cmake -S "$RUNNER_TEMP/before" -B build-before
+          cmake --build build-before -j4 --target loonie
+
       - name: Run
         shell: bash  # with pipefail, so that a failure in front of the pipe counts
-        run: python3 bench/run.py --json bench-${{ matrix.arch }}.json | tee -a "$GITHUB_STEP_SUMMARY"
+        run: >
+          python3 bench/run.py --json bench-${{ matrix.arch }}.json
+          ${{ inputs.before && '--before build-before/loonie' || '' }}
+          | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v5
         with:

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Times every benchmark and prints a table of medians.
 
-  bench/run.py [--runs 11] [--only fib,sieve] [--json FILE] [--column NAME=COMMAND ...]
+  bench/run.py [--runs 11] [--only fib,sieve] [--json FILE] [--before PATH]
+               [--column NAME=COMMAND ...]
 
 By default it compares seven ways to run the same algorithm on the same input:
 
@@ -15,6 +16,9 @@ By default it compares seven ways to run the same algorithm on the same input:
 
 A tool that is not installed loses its column. All versions of a program must print
 exactly the same, digit for digit, or the run stops.
+
+--before adds native code from another compiler, such as one that was built from an older
+commit. Two runs on two machines would not tell what a change has done.
 
 --column compares other commands instead; the .loonie file is added at the end of each.
 
@@ -98,6 +102,13 @@ def measure(command):
     return usage.ru_utime + usage.ru_stime, wall, output
 
 
+# arm64 Linux gives only the number of the processor.
+ARM_PROCESSORS = {
+    "0xd0c": "Neoverse N1", "0xd49": "Neoverse N2", "0xd8e": "Neoverse N3",
+    "0xd40": "Neoverse V1", "0xd4f": "Neoverse V2", "0xd84": "Neoverse V3",
+}
+
+
 def machine():
     if platform.system() == "Darwin":
         cpu = text_of(["sysctl", "-n", "machdep.cpu.brand_string"])
@@ -105,8 +116,12 @@ def machine():
     cpu = platform.processor() or platform.machine()
     if os.path.exists("/proc/cpuinfo"):
         for line in open("/proc/cpuinfo"):
-            if line.startswith("model name"):
-                cpu = line.split(":", 1)[1].strip()
+            key, _, value = (part.strip() for part in line.partition(":"))
+            if key == "model name":
+                cpu = value
+                break
+            if key == "CPU part":
+                cpu = ARM_PROCESSORS.get(value, f"{cpu} {value}")
                 break
     return f"{cpu}, {platform.system()} {platform.release()}"
 
@@ -141,10 +156,15 @@ def main():
     parser.add_argument("--only", default=",".join(PROGRAMS), metavar="NAMES")
     parser.add_argument("--json", metavar="FILE")
     parser.add_argument("--loonie", default=HERE.parent / "build" / "loonie", metavar="PATH")
+    parser.add_argument("--before", metavar="PATH", type=pathlib.Path)
     parser.add_argument("--column", action="append", default=[], metavar="NAME=COMMAND")
     args = parser.parse_args()
 
-    columns = [column_from(text) for text in args.column] or COLUMNS
+    columns = [column_from(text) for text in args.column] or list(COLUMNS)
+    if args.before:
+        compiler = str(args.before.resolve())
+        columns.append(dataclasses.replace(COLUMNS[0], id="before", name="Loonie before",
+                                           build=[compiler, *COLUMNS[0].build[1:]]))
     for column in columns:
         if column.tool() != "{loonie}" and not shutil.which(column.tool()):
             print(f"{column.name} is left out: there is no {column.tool()}", file=sys.stderr)
