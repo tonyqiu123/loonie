@@ -287,9 +287,7 @@ footer p, .about > p { max-width: 46em; }
 
 @media (max-width: 860px) {
   .top, .intro, .playground, .about, .documents, footer { padding-inline: 12px; }
-  .top { position: relative; flex-wrap: wrap; }
-  .top nav { gap: 6px 16px; flex-wrap: wrap; font-size: 15px; white-space: nowrap; }
-  .top nav a:last-child { position: absolute; top: 17px; right: 12px; }
+  .top nav { gap: 6px 16px; font-size: 15px; white-space: nowrap; }
   .documents { grid-template-columns: minmax(0, 1fr); padding-top: 18px; }
   .contents ul { position: static; display: flex; flex-wrap: wrap; gap: 4px 16px; max-height: none; }
   .document { padding: 20px 16px 28px; }
@@ -314,6 +312,13 @@ footer p, .about > p { max-width: 46em; }
   .passes { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -12px; padding-inline: 12px; }
   .passes button { flex: none; }
   .pipeline button { padding-left: 36px; }
+}
+
+/* The pages go below the name, and the way to GitHub stays next to it. */
+@media (max-width: 600px) {
+  .top { position: relative; flex-wrap: wrap; }
+  .top nav { flex-wrap: wrap; width: 100%; }
+  .top nav a:last-child { position: absolute; top: 17px; right: 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

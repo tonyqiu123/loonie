@@ -174,8 +174,9 @@ function renderFunction(fn, previous) {
       `${row.label ? `<span class="pc">${row.label}</span>` : ""}${chart}` +
       `<span class="instr">${result}<span class="op">${escapeHtml(row.text)}</span>${operands}${note}</span></div>`;
   });
+  // Two digits are as wide as a lane, so every second one stays empty.
   const names = Array.from({ length: fn.registers ?? 0 }, (_, i) =>
-    `<text x="${(i + 0.5) * kLaneWidth}" y="15">${i}</text>`);
+    i < 10 || i % 2 === 0 ? `<text x="${(i + 0.5) * kLaneWidth}" y="15">${i}</text>` : "");
   const head = fn.registers
     ? `<div class="row lanes-head"><span class="ln"></span><span class="pc"></span>${lanes(fn.registers, names.join(""))}<span class="instr">registers</span></div>`
     : "";

@@ -34,6 +34,21 @@ PICTURES = [
     ("phone-ir", 390, 844, True, "", "document.querySelector('[data-stage=ir]').click(); document.querySelector('.explorer').scrollIntoView();"),
 ]
 
+# The menu has three layouts, and these widths are on both sides of every change.
+HEADER_WIDTHS = [1440, 861, 859, 601, 599, 390, 320]
+HEADER = """
+const links = [...document.querySelectorAll(".top a")];
+const boxes = links.map((link) => link.getBoundingClientRect());
+for (let i = 0; i < links.length; ++i) {
+  for (let j = i + 1; j < links.length; ++j) {
+    const [a, b] = [boxes[i], boxes[j]];
+    const apart = a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+    if (!apart) return `FAILED  "${links[i].textContent}" covers "${links[j].textContent}"`;
+  }
+}
+if (document.documentElement.scrollWidth > innerWidth) return "FAILED  the page is too wide";
+return "ok      every link of the menu has its own place";
+"""
 
 # The film for the README: one line of a program on its way through the compiler.
 FILM_PROGRAM = """\
@@ -184,6 +199,12 @@ def main():
     report = film(url, pictures)
     print(report)
     failed = "FAILED" in report
+    for width in HEADER_WIDTHS:
+        page = Page(width, 844)
+        page.open(url)
+        report = page.run(HEADER)
+        print(f"{width} wide: {report}")
+        failed |= "FAILED" in report
     for width, height in [(1440, 900), (390, 844)]:
         page = Page(width, height)
         page.open(url)
