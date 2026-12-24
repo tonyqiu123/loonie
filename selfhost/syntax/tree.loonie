@@ -6,7 +6,7 @@ struct Ident { loc: Loc, text: string }
 
 // The name of something at the top level of a file: Point, or geometry.Point if it comes from
 // a file that `import geometry;` has brought in. Without a module, that is "".
-struct Path { loc: Loc, module: string, text: string, moduleLoc: Loc }
+struct Path { loc: Loc, module: string, text: string }
 
 // The T: Ordered + Printable in fn largest<T: Ordered + Printable>(...)
 struct TypeParam { loc: Loc, text: string, bounds: [Path] }

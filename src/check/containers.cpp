@@ -20,7 +20,7 @@ bool Checker::usesMethods(const Type* type) const {
 
 // The number of the method with that many parameters, or -1.
 int Checker::itemMethod(const Type* type, const std::string& name, size_t params) {
-  int method = methodOf(type, name);
+  int method = plainMethodOf(type, name);
   if (method < 0 || signatureFor(method, type)->params.size() != params) return -1;
   return method;
 }

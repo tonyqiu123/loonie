@@ -64,14 +64,14 @@ class Dumper {
     });
   }
 
-  static std::string pathTo(const std::string& module, Loc moduleLoc, const std::string& name) {
-    return module.empty() ? name : std::format("{}{} . {}", module, at(moduleLoc), name);
+  static std::string pathTo(const std::string& owner, const std::string& name) {
+    return owner.empty() ? name : owner + "." + name;
   }
 
   void type(const Type& t) {
     constexpr std::string_view kinds[] = {"Named", "Array", "Tuple", "Function"};
     std::string kind(kinds[static_cast<int>(t.kind)]);
-    std::string name = t.name.empty() ? "" : " " + pathTo(t.module, t.moduleLoc, t.name);
+    std::string name = t.name.empty() ? "" : " " + pathTo(t.module, t.name);
     line("Type " + kind + name + at(t.loc), [&] {
       for (const Type& arg : t.args) type(arg);
       for (const Type& result : t.returns) line("Returns", [&] { type(result); });
@@ -84,7 +84,7 @@ class Dumper {
     for (const TypeParam& param : params) {
       line("TypeParam " + param.text + at(param.loc), [&] {
         for (const Path& bound : param.bounds) {
-          line("Bound " + pathTo(bound.module, bound.moduleLoc, bound.text) + at(bound.loc));
+          line("Bound " + pathTo(bound.module, bound.text) + at(bound.loc));
         }
       });
     }
@@ -110,7 +110,7 @@ class Dumper {
                                           "OneOf"};
     std::string text(kinds[static_cast<int>(p.kind)]);
     if (p.kind == Pattern::Kind::Variable || p.kind == Pattern::Kind::Variant) {
-      text += " " + pathTo(p.owner, p.ownerLoc, p.name) + (p.hasParts ? " ()" : "");
+      text += " " + pathTo(p.owner, p.name) + (p.hasParts ? " ()" : "");
     }
     line("Pattern " + text + at(p.loc), [&] {
       if (p.literal) expr(p.literal);
@@ -134,7 +134,7 @@ class Dumper {
     });
   }
   void print(const Name& n) {
-    node("Name " + pathTo(n.module, n.moduleLoc, n.name), [&] {
+    node("Name " + pathTo(n.module, n.name), [&] {
       for (const Type& arg : n.typeArgs) type(arg);
     });
   }

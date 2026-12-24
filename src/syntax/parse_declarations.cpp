@@ -34,7 +34,7 @@ Path Parser::path(std::string_view where) {
   if (!imported_.contains(text) || !accept(Tok::Dot)) return {loc, "", std::move(text)};
   std::string module = std::move(text);
   auto [nameLoc, name] = identifier(std::format("after '{}.'", module));
-  return {nameLoc, std::move(module), std::move(name), loc};
+  return {nameLoc, std::move(module), std::move(name)};
 }
 
 StmtPtr Parser::functionStatement() {

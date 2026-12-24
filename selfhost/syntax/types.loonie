@@ -136,7 +136,7 @@ impl Parser {
     while self.at(Question) {
       self.deeper()?;
       let loc = self.advance().loc;
-      type = Type(loc, Named(Path(loc, "", "Option", loc), [type]));
+      type = Type(loc, Named(Path(loc, "", "Option"), [type]));
     }
     self.nesting = nesting;
     return Some(type);

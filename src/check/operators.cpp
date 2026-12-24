@@ -129,7 +129,7 @@ const Type* Checker::binaryType(BinaryOp op, const Type* left, const Type* right
 int Checker::comparisonMethod(BinaryOp op, const Type* type) {
   bool isDeclared = type->is(Kind::Struct) || type->is(Kind::Enum);
   if (!isComparison(op) || (supports(op, type) && !isDeclared)) return -1;
-  int method = methodOf(type, isEquality(op) ? "equals" : "compare");
+  int method = plainMethodOf(type, isEquality(op) ? "equals" : "compare");
   if (method < 0) return -1;
   bool isPlain = type->is(Kind::Enum) && supports(op, type);
   if (isPlain && isPrelude(declarations_[method].loc)) return -1;

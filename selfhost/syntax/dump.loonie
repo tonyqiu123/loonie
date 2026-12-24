@@ -26,8 +26,7 @@ fn dump(program: [Stmt]) -> string {
 fn place(loc: Loc, range: Range) -> string { return f" {loc.show()} {range.show()}"; }
 
 fn pathTo(path: Path) -> string {
-  if path.module == "" { return path.text; }
-  return f"{path.module} {path.moduleLoc.show()} . {path.text}";
+  return if path.module == "" { path.text } else { path.module + "." + path.text };
 }
 
 impl Dumper {

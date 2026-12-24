@@ -67,10 +67,10 @@ impl Parser {
   fn path(self, where: string) -> Path? {
     let name = self.identifier(where)?;
     if !self.imported.has(name.text) || !self.accept(Dot) {
-      return Some(Path(name.loc, "", name.text, name.loc));
+      return Some(Path(name.loc, "", name.text));
     }
     let inside = self.identifier(f"after '{name.text}.'")?;
-    return Some(Path(inside.loc, name.text, inside.text, name.loc));
+    return Some(Path(inside.loc, name.text, inside.text));
   }
 
   // The ';' at the end of a statement. Gives the place behind it. A missing one is reported

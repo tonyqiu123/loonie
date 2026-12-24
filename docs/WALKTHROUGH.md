@@ -449,7 +449,7 @@ second one, a crash on alternatives such as `_ | 1`.
 
 **15. An interface has methods. Why is there no table of functions?**
 Because an interface is only a condition on a type parameter
-([`Checker::missingFor` src/check/interfaces.cpp:103](../src/check/interfaces.cpp#L103)). Every copy
+([`Checker::missingFor` src/check/interfaces.cpp:102](../src/check/interfaces.cpp#L102)). Every copy
 of a generic function knows its real types, so `shape.area()` in it is a direct call that the
 native back end can also inline. Rust does the same for `T: Shape`. The price is that there is
 no array of different shapes; an enum does that job, and its `match` says when a case is missing.

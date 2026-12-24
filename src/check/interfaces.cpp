@@ -52,7 +52,7 @@ void Checker::declareInterfaceFunctions() {
 }
 
 void Checker::declareBounds(const syntax::TypeParam& param, const Type* type) {
-  for (const auto& [loc, module, name, _] : param.bounds) {
+  for (const auto& [loc, module, name] : param.bounds) {
     const Names& names = namesIn(module);
     auto found = names.interfaces.find(name);
     if (found != names.interfaces.end()) {
@@ -71,8 +71,7 @@ void Checker::declareBounds(const syntax::TypeParam& param, const Type* type) {
   }
 }
 
-// The function type that a method has for this object. A type parameter of its own stays
-// unknown, so that such a method never equals one of an interface.
+// The function type that a method without type parameters of its own has for this object.
 const Type* Checker::signatureFor(int method, const Type* self) {
   const Declaration& decl = declarations_[method];
   Types args(decl.params.size());
@@ -102,7 +101,7 @@ bool Checker::isPlainEnum(const Type* type) const {
 // The first function of the interface that the type does not have, or -1.
 int Checker::missingFor(const Type* type, const Interface& interface) {
   for (int wanted : interface.functions) {
-    int method = methodOf(type, declarations_[wanted].name);
+    int method = plainMethodOf(type, declarations_[wanted].name);
     if (method < 0 || signatureFor(method, type) != signatureFor(wanted, type)) return wanted;
   }
   return -1;

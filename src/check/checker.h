@@ -213,6 +213,7 @@ class Checker {
   void declareMethods(const syntax::ImplStmt& impl);
   bool canDeclareMethod(const syntax::Function& fn, const Type* self);
   int methodOf(const Type* self, const std::string& name);
+  int plainMethodOf(const Type* self, const std::string& name);
   // A call that the program does not write out. The object is the first argument.
   ExprPtr callMethod(int number, std::vector<ExprPtr> args, const syntax::Expr& e);
   std::optional<Callee> functionOf(const syntax::Name& type, const syntax::Ident& name);

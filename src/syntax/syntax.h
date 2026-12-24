@@ -38,7 +38,6 @@ struct Path {
   Loc loc;  // of the name
   std::string module;  // or ""
   std::string text;
-  Loc moduleLoc = kNoLoc;
 };
 
 // The T: Ordered + Printable in fn largest<T: Ordered + Printable>(...)
@@ -63,7 +62,6 @@ struct Name {
   std::string name;
   std::vector<Type> typeArgs;
   std::string module;  // see Path
-  Loc moduleLoc = kNoLoc;
 };
 struct Unary { UnaryOp op; ExprPtr operand; };
 struct Binary { BinaryOp op; ExprPtr left, right; };
@@ -104,7 +102,6 @@ struct Type {
   Kind kind = Kind::Named;
   std::string name;           // Named, and see Path for the module
   std::string module;
-  Loc moduleLoc = kNoLoc;
   // Named: what is between < and >. Array: the element. Tuple: the items. Function: the
   // parameters.
   std::vector<Type> args;

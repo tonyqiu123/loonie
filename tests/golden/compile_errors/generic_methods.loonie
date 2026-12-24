@@ -1,0 +1,18 @@
+// Operators, loops and interfaces have no place for a type argument, so they take no
+// method that has a type parameter of its own.
+interface Named { fn name(self) -> string; }
+struct Bag { count: int }
+impl Bag {
+  fn size<U>(self) -> int { return self.count; }
+  fn at<U>(self, i: int) -> int { return i; }
+  fn iterate<U>(self) -> fn() -> int? { return fn() -> int? { return None; }; }
+  fn equals<U>(self, other: Bag) -> bool { return true; }
+  fn name<U>(self) -> string { return "bag"; }
+}
+fn show<T: Named>(x: T) { print(x.name()); }
+let bag = Bag(1);
+print(len(bag));
+print(bag[2]);
+for x in bag { print(x); }
+print(bag == bag);
+show(bag);

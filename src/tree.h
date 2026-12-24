@@ -142,7 +142,7 @@ struct AssignStmt {
 struct ExprStmt { ExprPtr expr; };
 struct IfStmt { ExprPtr condition; Block thenBlock, elseBlock; };
 // Runs the arm that lists the variant of the subject, or else `otherwise`. All patterns
-// come down to this and to IfStmt: see src/check/patterns.h.
+// come down to this and to IfStmt: see src/check/lower_match.h.
 struct MatchStmt {
   struct Arm {
     std::vector<int> variants;

@@ -110,6 +110,15 @@ int Checker::methodOf(const Type* self, const std::string& name) {
   return found < 0 && visible_ != &names_ ? search(names_) : found;
 }
 
+// The method that an operator, a loop or an interface can use, or -1. It has no type
+// parameters of its own, because there is no place to say what they are.
+int Checker::plainMethodOf(const Type* self, const std::string& name) {
+  int method = methodOf(self, name);
+  if (method < 0) return -1;
+  const Declaration& decl = declarations_[method];
+  return decl.params.size() == decl.selfParams ? method : -1;
+}
+
 ExprPtr Checker::callMethod(int number, std::vector<ExprPtr> args, const syntax::Expr& e) {
   const Declaration& decl = declarations_[number];
   Types typeArgs(decl.params.size());

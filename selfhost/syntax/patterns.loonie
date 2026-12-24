@@ -156,7 +156,7 @@ impl Parser {
   fn variantPattern(self, path: Path) -> Pattern? {
     if self.accept(Dot) {
       let name = self.identifier("after '.'")?;
-      path = Path(name.loc, path.text, name.text, path.loc);
+      path = Path(name.loc, path.text, name.text);
     }
     let parts = if self.accept(LeftParen) { Some(self.patterns()?) } else { None };
     return Some(Pattern(path.loc, Variant(path, parts)));
@@ -173,7 +173,7 @@ impl Parser {
   fn namedPattern(self, name: Ident) -> Pattern {
     if name.text == "_" { return Pattern(name.loc, Any); }
     if !startsWithCapital(name.text) { return Pattern(name.loc, Variable(name.text)); }
-    return Pattern(name.loc, Variant(Path(name.loc, "", name.text, name.loc), None));
+    return Pattern(name.loc, Variant(Path(name.loc, "", name.text), None));
   }
 
   // let (a, b) = ..., let Some(x) = ..., let Shape.Circle(r) = ...
