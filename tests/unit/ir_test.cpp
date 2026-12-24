@@ -8,6 +8,7 @@
 #include "ir/loops.h"
 #include "native/build.h"
 #include "native/coalesce.h"
+#include "native/dead_moves.h"
 #include "native/regalloc.h"
 #include "native/select.h"
 #include "opt/pipeline.h"
@@ -658,6 +659,13 @@ TEST(layout_rare_code_comes_last) {
   for (size_t call : calls) CHECK(call > end);
 }
 
+namespace {
+size_t countOf(const native::MBlock& block, native::MOp op) {
+  return std::ranges::count_if(block.instrs,
+                               [&](const native::MInstr& instr) { return instr.op == op; });
+}
+}  // namespace
+
 // Twelve numbers live on when the array grows, more than there are registers that a call keeps.
 // They go to the stack there and not in every round.
 TEST(layout_loop_stores_nothing) {
@@ -676,14 +684,80 @@ TEST(layout_loop_stores_nothing) {
     native::allocateRegisters(f, *target);
     size_t inLoop = 0, elsewhere = 0;
     for (const auto& block : f.blocks) {
-      size_t stores = std::ranges::count_if(block.instrs, [](const native::MInstr& instr) {
-        return instr.op == native::MOp::StoreSlot;
-      });
-      (block.loopDepth > 0 ? inLoop : elsewhere) += stores;
+      (block.loopDepth > 0 ? inLoop : elsewhere) += countOf(block, native::MOp::StoreSlot);
     }
     CHECK_EQ(inLoop, 0u);
     CHECK(elsewhere > 0u);
   }
+}
+
+// Computing the address of a text again costs no more than loading it from the stack. So a
+// function that compares with 40 texts needs no more stack than one with 20.
+TEST(constants_need_no_stack) {
+  auto stackOf = [](int count, const native::Target& target) {
+    std::string tests;
+    for (int i = 0; i < count; ++i) {
+      std::string number = std::to_string(i);
+      tests += "if w == \"text " + number + "\" { n += " + number + "; }\n";
+    }
+    std::string start = "fn f(words: [string]) -> int { let n = 0; for w in words {\n";
+    std::string end = "} return n; } print(f([])); print(f([\"a\"]));";
+    native::MFunction f = selected(start + tests + end, target);
+    native::allocateRegisters(f, target);
+    size_t loads = 0, stores = 0;
+    for (const auto& block : f.blocks) {
+      loads += countOf(block, native::MOp::LoadSlot);
+      stores += countOf(block, native::MOp::StoreSlot);
+    }
+    return std::format("{} slots, {} loads, {} stores", f.slotCount, loads, stores);
+  };
+  for (const native::Target* target : {&native::arm64(native::Target::System::Linux),
+                                       &native::x64(native::Target::System::Linux)}) {
+    CHECK_EQ(stackOf(40, *target), stackOf(20, *target));
+  }
+}
+
+// In the machine code, the return is in the middle of the loop. What comes behind it is still
+// in the loop, and no place for something that is needed in every round.
+TEST(constants_stay_in_front_of_a_loop) {
+  const native::Target& target = native::arm64(native::Target::System::Linux);
+  native::MFunction f = selected(
+      "fn f(words: [string], n: int) -> int { for i, w in words {\n"
+      "if len(w) == n { return i; } if w == \"text\" { n -= 1; } } return n; }"
+      " print(f([], 1)); print(f([\"a\"], 2));", target);
+  native::allocateRegisters(f, target);
+  size_t inLoop = 0, elsewhere = 0;
+  for (const auto& block : f.blocks) {
+    (block.loopDepth > 0 ? inLoop : elsewhere) += countOf(block, native::MOp::Address);
+  }
+  CHECK_EQ(inLoop, 0u);
+  CHECK(elsewhere > 0u);
+}
+
+TEST(dead_moves_are_removed) {
+  using native::MOp;
+  native::MFunction f;
+  f.blocks.resize(3);
+  f.blocks[0] = {.instrs = {{.op = MOp::MoveImm, .def = 1, .imm = 5},  // only for register 3
+                            {.op = MOp::MoveImm, .def = 2, .imm = 7},
+                            {.op = MOp::Move, .def = 3, .a = 1},       // overwritten in the loop
+                            {.op = MOp::LoadSlot, .def = 4},           // read behind the loop
+                            {.op = MOp::Jump, .target = 1}},
+                 .succs = {1}};
+  f.blocks[1] = {.instrs = {{.op = MOp::Add, .def = 3, .a = 2, .imm = 1},
+                            {.op = MOp::Move, .def = 2, .a = 3},       // read in the next round
+                            {.op = MOp::Branch, .a = 3, .imm = 9, .target = 1, .otherwise = 2}},
+                 .preds = {0, 1},
+                 .succs = {1, 2}};
+  f.blocks[2] = {.instrs = {{.op = MOp::Move, .def = 0, .a = 4},
+                            {.op = MOp::Return, .uses = native::maskOf(0)}},
+                 .preds = {1}};
+  native::removeDeadMoves(f);
+  std::string left;
+  for (const native::MInstr& instr : f.blocks[0].instrs) left += std::format("{} ", instr.def);
+  CHECK_EQ(left, "2 4 -1 ");
+  CHECK_EQ(f.blocks[1].instrs.size(), 3u);
+  CHECK_EQ(f.blocks[2].instrs.size(), 2u);
 }
 
 // arm64 has one instruction for `r + 1 if a < b, else r`.
@@ -694,10 +768,7 @@ TEST(layout_counting_takes_one_instruction) {
                                    " for v in xs { " + body + " } return r; }"
                                    " print(f([1], 2)); print(f([2], 1));", target);
     size_t out = 0;
-    for (const auto& block : f.blocks) {
-      out += std::ranges::count_if(block.instrs,
-                                   [&](const native::MInstr& instr) { return instr.op == op; });
-    }
+    for (const auto& block : f.blocks) out += countOf(block, op);
     return out;
   };
   const native::Target& arm64 = native::arm64(native::Target::System::Linux);

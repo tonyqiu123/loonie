@@ -139,7 +139,8 @@ listed program that starts to work fails the test too, so the list can only shri
 | Select | `native/select.cpp` | Chooses machine operations with any number of registers. |
 | Separate early exits | `native/early_exit.cpp` | Finds the blocks in front of the first call from which the function can return. They run before it makes its stack frame. A short return that they share with the rest is copied for them. |
 | Coalesce | `native/coalesce.cpp` | Gives the values that a phi merges one register if they are never needed at the same time, so that nothing has to be copied. |
-| Allocate registers | `native/regalloc.cpp` | Linear scan that splits lifetimes. Also makes the stack maps. |
+| Allocate registers | `native/regalloc.cpp` | Linear scan that splits lifetimes. Also makes the stack maps. Constants are computed again instead of being stored. |
+| Remove dead moves | `native/dead_moves.cpp` | Drops moves into registers that nothing reads anymore. The allocator makes some where it connects the pieces of a split value. |
 | Emit | `native/arm64.cpp`, `native/x64.cpp` | Writes assembly. The assembler and linker of the system do the rest. |
 
 | Pass | What it does |
