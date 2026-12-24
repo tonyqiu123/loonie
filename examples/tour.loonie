@@ -1,4 +1,4 @@
-struct Order { id: int, price: float, next: Order }
+struct Order { id: int, price: float, next: Order? }
 
 // Functions are values, and closures keep the variables they use.
 fn vwap() -> fn(float, int) -> float {
@@ -11,20 +11,20 @@ fn vwap() -> fn(float, int) -> float {
   };
 }
 
-fn countAbove(book: Order, price: float) -> int {
+fn countAbove(book: Order?, price: float) -> int {
   let count = 0;
-  while book != nil {
-    if book.price > price { count += 1; }
-    book = book.next;
+  while let Some(order) = book {
+    if order.price > price { count += 1; }
+    book = order.next;
   }
   return count;
 }
 
 let prices = [101.5, 99.0, 100.25];  // the type is inferred: [float]
 let trade = vwap();
-let book: Order = nil;
+let book: Order? = None;
 for i, price in prices {
-  book = Order(i, price, book);
+  book = Some(Order(i, price, book));
   print(f"trade {i} vwap {trade(price, 10 * (i + 1))}");
 }
 print("above 100:", countAbove(book, 100.0));

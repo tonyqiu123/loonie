@@ -136,7 +136,6 @@ bool Checker::needsExpectedType(const syntax::Expr& e) {
     return std::ranges::any_of(params, [](const auto& param) { return !param.type; });
   }
   if (const auto* array = std::get_if<syntax::ArrayLit>(&e.node)) return array->items.empty();
-  if (std::holds_alternative<syntax::NilLit>(e.node)) return true;
 
   if (const auto* tuple = std::get_if<syntax::TupleLit>(&e.node)) {
     return std::ranges::any_of(tuple->items,
@@ -258,7 +257,7 @@ ExprPtr Checker::callOf(Callee callee, const syntax::Expr& name,
                         const Type* expected, ExprPtr self) {
   if (callee.declaration < 0) {
     for (const auto& arg : argSyntax) infer(*arg, types_.errorType);
-    return makeExpr(e, types_.errorType, NilLit{});
+    return placeholder(e, types_.errorType);
   }
   const Declaration& decl = declarations_[callee.declaration];
   size_t takes = decl.takes[callee.variant].size() - (self ? 1 : 0);
@@ -283,7 +282,7 @@ ExprPtr Checker::callOf(Callee callee, const syntax::Expr& name,
   Types known = written ? *written : Types(decl.params.size(), types_.errorType);
   // What the surroundings expect is only a hint. The arguments have the last word.
   Types hints = known;
-  if (expected && !match(decl.gives, expected, decl, hints)) hints = known;
+  if (expected && !match(decl.gives, expected, decl, hints, true)) hints = known;
   if (expected && expected->hasError) {
     hints = combined(known, Types(known.size(), types_.errorType));
   }
@@ -292,15 +291,18 @@ ExprPtr Checker::callOf(Callee callee, const syntax::Expr& name,
   isWrong |= !checkArguments(callee, argSyntax, hints, known, args);
   if (isWrong) {
     const Type* type = decl.params.empty() ? decl.gives : types_.errorType;
-    return makeExpr(e, type, NilLit{});
+    return placeholder(e, type);
+  }
+  for (const Type*& hint : hints) {
+    if (hint && hint->hasUnknown) hint = nullptr;
   }
   known = combined(known, hints);
   if (contains(known, nullptr)) return unclear(callee, known, e);
-  if (!checkBounds(decl, known, name.loc)) return makeExpr(e, types_.errorType, NilLit{});
+  if (!checkBounds(decl, known, name.loc)) return placeholder(e, types_.errorType);
 
   if (decl.function) {
     Symbol* copy = functionCopy(callee.declaration, known, e.loc);
-    if (!copy) return makeExpr(e, types_.errorType, NilLit{});
+    if (!copy) return placeholder(e, types_.errorType);
     ExprPtr function = makeExpr(name, copy->type, Name{copy});
     return makeExpr(e, copy->type->returnType,
                     Call{Call::Target::TopLevelFunction, std::move(function), std::move(args)});
@@ -312,7 +314,7 @@ ExprPtr Checker::callOf(Callee callee, const syntax::Expr& name,
 
 // The callee without a call: a variant such as None, or a function such as first<int>.
 ExprPtr Checker::valueOf(Callee callee, const syntax::Expr& e, const Type* expected) {
-  if (callee.declaration < 0) return makeExpr(e, types_.errorType, NilLit{});
+  if (callee.declaration < 0) return placeholder(e, types_.errorType);
   const Declaration& decl = declarations_[callee.declaration];
   const Types& takes = decl.takes[callee.variant];
   if (decl.structure) return undefined(e, std::get<syntax::Name>(e.node));
@@ -324,12 +326,12 @@ ExprPtr Checker::valueOf(Callee callee, const syntax::Expr& e, const Type* expec
                     std::format("write {}(...)", nameOf(callee))});
   }
   std::optional<Types> args = writtenArguments(decl, e);
-  if (!args) return makeExpr(e, types_.errorType, NilLit{});
+  if (!args) return placeholder(e, types_.errorType);
   if (expected) match(types_.function(takes, decl.gives), expected, decl, *args);
   if (contains(*args, nullptr)) return unclear(callee, *args, e);
-  if (!checkBounds(decl, *args, e.loc)) return makeExpr(e, types_.errorType, NilLit{});
+  if (!checkBounds(decl, *args, e.loc)) return placeholder(e, types_.errorType);
   Symbol* copy = functionCopy(callee.declaration, *args, e.loc);
-  if (!copy) return makeExpr(e, types_.errorType, NilLit{});
+  if (!copy) return placeholder(e, types_.errorType);
   return makeExpr(e, copy->type, Name{copy});
 }
 

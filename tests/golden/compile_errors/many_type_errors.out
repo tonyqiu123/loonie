@@ -57,14 +57,15 @@ error[E301]: the pushed value must be int, but this is string
 error[E301]: the index must be int, but this is bool
   --> many_type_errors.loonie:13:9
    |
-13 | numbers[true] = nil;
+13 | numbers[true] = None;
    |         ^~~~
 
-error[E308]: only structs can be nil, but int is expected here
+error[E306]: cannot tell what 'T' is for this use of 'None'
   --> many_type_errors.loonie:13:17
    |
-13 | numbers[true] = nil;
-   |                 ^~~
+13 | numbers[true] = None;
+   |                 ^~~~
+   = help: write it out, as in Option<...>.None
 
 error[E303]: 'Point' takes 2 arguments, but got 3
   --> many_type_errors.loonie:14:9
@@ -115,12 +116,12 @@ error[E307]: this call does not return a value
 error[E201]: undefined name 'unknown'
   --> many_type_errors.loonie:22:1
    |
-22 | unknown("arguments are checked too", 1 + "a", nil, []);
+22 | unknown("arguments are checked too", 1 + "a", None, []);
    | ^~~~~~~
 
 error[E302]: operator '+' cannot combine int and string
   --> many_type_errors.loonie:22:40
    |
-22 | unknown("arguments are checked too", 1 + "a", nil, []);
+22 | unknown("arguments are checked too", 1 + "a", None, []);
    |                                        ^
 exit code 65

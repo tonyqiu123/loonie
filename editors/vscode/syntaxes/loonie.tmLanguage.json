@@ -83,7 +83,7 @@
     },
     "word": {
       "patterns": [
-        { "name": "constant.language.loonie", "match": "\\b(true|false|nil)\\b" },
+        { "name": "constant.language.loonie", "match": "\\b(true|false)\\b" },
         {
           "name": "keyword.control.loonie",
           "match": "\\b(if|else|while|for|in|match|break|continue|return)\\b"

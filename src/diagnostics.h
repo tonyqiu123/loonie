@@ -46,7 +46,6 @@ namespace loonie {
   X(NotIndexable, "E305")         \
   X(UnclearType, "E306")          \
   X(NoValue, "E307")              \
-  X(UnexpectedNil, "E308")        \
   X(CannotChange, "E309")         \
   X(NotConstant, "E310")          \
   X(EndlessTypes, "E311")         \
@@ -54,6 +53,7 @@ namespace loonie {
   X(CannotPropagate, "E313")      \
   X(WrongImpl, "E314")            \
   X(DoesNotFit, "E315")           \
+  X(CannotExist, "E316")          \
   X(MissingReturn, "E401")        \
   X(MisplacedReturn, "E402")      \
   X(NotInALoop, "E403")           \

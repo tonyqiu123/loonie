@@ -1,12 +1,12 @@
 // Makes far more garbage than it keeps, in every kind of object.
-struct Tree { left: Tree, right: Tree, name: string }
-fn build(depth: int) -> Tree {
-  if depth == 0 { return nil; }
-  return Tree(build(depth - 1), build(depth - 1), "d" + str(depth));
+struct Tree { left: Tree?, right: Tree?, name: string }
+fn build(depth: int) -> Tree? {
+  if depth == 0 { return None; }
+  return Some(Tree(build(depth - 1), build(depth - 1), "d" + str(depth)));
 }
-fn size(tree: Tree) -> int {
-  if tree == nil { return 0; }
-  return 1 + size(tree.left) + size(tree.right);
+fn size(tree: Tree?) -> int {
+  let Some(node) = tree else { return 0; };
+  return 1 + size(node.left) + size(node.right);
 }
 let kept = build(6);
 let makers: [fn() -> string] = [];
@@ -21,4 +21,4 @@ for i in 0..40 {
   if size(build(4)) != 15 { print("lost a tree"); }
 }
 for i in 0..len(makers) { print(makers[i]()); }
-print(size(kept), kept.left.right.name);
+if let Some(Tree(Some(Tree(_, Some(inner), _)), _, _)) = kept { print(size(kept), inner.name); }

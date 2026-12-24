@@ -1,9 +1,0 @@
-runtime error: cannot set a field of nil
- --> nil_write.loonie:2:27
-  |
-2 | fn set(node: Node) { node.value = 1; }
-  |                           ^~~~~
-stack trace, most recent call first:
-  at set (nil_write.loonie:2:27)
-  at script (nil_write.loonie:3:1)
-exit code 70

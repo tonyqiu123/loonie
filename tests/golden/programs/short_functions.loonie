@@ -13,8 +13,7 @@ print(log);
 // Nested, and with a result type of its own.
 let adder = fn(a: int) => fn(b: int) => a + b;
 print(adder(1)(2));
-struct Node { next: Node }
-let end = fn() -> Node => nil;
+let end = fn() -> int? => None;
 print(end());
 let pick: fn(bool) -> [int] = fn(some) => [];
 print(pick(true));

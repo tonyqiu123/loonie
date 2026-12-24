@@ -1,6 +1,6 @@
-struct Pair { left: [int], right: Pair }
-print(Pair([1], Pair([2], nil)));
-print(Pair([1], Pair([2], Pair([3], Pair([4], Pair([5], nil))))));
+struct Pair { left: [int], right: Pair? }
+print(Pair([1], Some(Pair([2], None))));
+print(Pair([1], Some(Pair([2], Some(Pair([3], Some(Pair([4], None))))))));
 print([[[[[[1]]]]]]);
 print([1.0, 2.5], [true, false], [nothing], 1);
 fn nothing() {}

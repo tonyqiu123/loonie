@@ -102,14 +102,16 @@ void appendVariant(std::string& out, Value value, const Type* type, int depth) {
   const Variant& variant = variants[number];
   out += variant.name;
   if (variant.payload.empty()) return;
-  if (depth == kMaxPrintDepth) {
+  // Only an object of its own counts for the depth, and Some(node) is none.
+  bool isObject = type->form == EnumForm::Object;
+  if (isObject && depth == kMaxPrintDepth) {
     out += "(...)";
     return;
   }
   out += "(";
   for (size_t i = 0; i < variant.payload.size(); ++i) {
     if (i) out += ", ";
-    append(out, payload[i], variant.payload[i], true, depth + 1);
+    append(out, payload[i], variant.payload[i], true, depth + (isObject ? 1 : 0));
   }
   out += ")";
 }
@@ -148,10 +150,6 @@ void append(std::string& out, Value value, const Type* type, bool quoted, int de
       break;
     }
     case Type::Kind::Struct: {
-      if (!value.asRef()) {
-        out += "nil";
-        break;
-      }
       std::string name = type->shortName();
       if (depth == kMaxPrintDepth) {
         out += name + "(...)";

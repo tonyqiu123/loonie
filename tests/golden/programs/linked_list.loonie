@@ -1,24 +1,31 @@
-// Structs may refer to themselves and may be nil.
-struct Node { value: int, next: Node }
-fn append(list: Node, value: int) -> Node {
-  if list == nil { return Node(value, nil); }
-  list.next = append(list.next, value);
+// Structs may contain themselves, behind an Option.
+struct Node { value: int, next: Node? }
+fn append(list: Node?, value: int) -> Node? {
+  let Some(node) = list else { return Some(Node(value, None)); };
+  node.next = append(node.next, value);
   return list;
 }
-fn reverse(list: Node) -> Node {
-  let result: Node = nil;
-  while list != nil {
-    let next = list.next;
-    list.next = result;
-    result = list;
-    list = next;
+fn reverse(list: Node?) -> Node? {
+  let result: Node? = None;
+  while let Some(node) = list {
+    list = node.next;
+    node.next = result;
+    result = Some(node);
   }
   return result;
 }
-let list: Node = nil;
+let list: Node? = None;
 for i in 0..3 { list = append(list, i * i); }
 print(list);
 list = reverse(list);
-print(list, nil == list, nil != list.next);
-list.next.next.next = list;
+print(list);
+
+// == asks whether two structs are the same one.
+fn last(node: Node) -> Node {
+  return match node.next { Some(next) => last(next), None => node };
+}
+if let Some(node) = list {
+  print(node == node, last(node) == node, last(node) == last(node));
+  last(node).next = list;
+}
 print(list);

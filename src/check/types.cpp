@@ -1,6 +1,7 @@
 // Types: what a written type means, and the copies of structs and enums.
 #include <algorithm>
 #include <format>
+#include <functional>
 #include <utility>
 
 #include "check/checker.h"
@@ -140,6 +141,24 @@ void Checker::completeType(Declaration& decl, int number) {
     decl.takes.push_back(std::move(fields));
   }
   for (const Variant& variant : decl.gives->variants) decl.takes.push_back(variant.payload);
+}
+
+// Whether a program can make a value of this type without having one already. `asking` has
+// the types that lead to this question.
+bool Checker::canExist(const Type* type, Types& asking) {
+  if (contains(asking, type)) return false;
+  auto all = [&](const auto& parts, auto typeOf) {
+    asking.push_back(type);
+    bool result = std::ranges::all_of(
+        parts, [&](const auto& part) { return canExist(std::invoke(typeOf, part), asking); });
+    asking.pop_back();
+    return result;
+  };
+  if (type->is(Kind::Struct)) return all(type->fields, &FieldInfo::type);
+  if (!type->is(Kind::Enum) || type->variants.empty()) return true;
+  return std::ranges::any_of(type->variants, [&](const Variant& variant) {
+    return all(variant.payload, std::identity{});
+  });
 }
 
 // The declaration of (T0, T1), as if somebody had written struct <T0, T1> { 0: T0, 1: T1 }.

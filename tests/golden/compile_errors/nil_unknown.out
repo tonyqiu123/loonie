@@ -1,7 +1,0 @@
-error[E306]: cannot tell which struct this nil stands for
- --> nil_unknown.loonie:1:9
-  |
-1 | let x = nil;
-  |         ^~~
-  = help: write the type, as in let node: Node = nil;
-exit code 65

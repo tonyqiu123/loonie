@@ -39,6 +39,7 @@ ENUMS = {
     "int?": [("Some", ["int"]), ("None", [])],
     "string?": [("Some", ["string"]), ("None", [])],
     "Shape?": [("Some", ["Shape"]), ("None", [])],
+    "Pair?": [("Some", ["Pair"]), ("None", [])],
     "Result<int, string>": [("Ok", ["int"]), ("Err", ["string"])],
 }
 
@@ -46,12 +47,12 @@ TUPLES = {"(int, string)": ["int", "string"], "(char, Color)": ["char", "Color"]
 
 # What every generated program can use.
 DECLARATIONS = """\
-struct Pair { a: int, b: string, next: Pair }
+struct Pair { a: int, b: string, next: Pair? }
 struct Two<A, B> { first: A, second: B }
 enum Color { Red, Green, Blue }
 enum Shape { Circle(float), Rect(int, Color), Empty }
 enum Tree { Leaf, Node(Tree, int, Tree) }
-impl Pair { fn plus(self, n: int) -> Pair { return Pair(self.a + n, self.b, self); } }
+impl Pair { fn plus(self, n: int) -> Pair { return Pair(self.a + n, self.b, Some(self)); } }
 impl Color {
   fn number(self) -> int { return match self { Red => 1, Green => 2, Blue => 3 }; }
   fn compare(self, other: Color) -> int { return self.number() - other.number(); }
@@ -135,7 +136,7 @@ class Generator:
         if type_ == "[string]":
             return "[" + ", ".join(self.literal("string") for _ in range(r.randint(1, 3))) + "]"
         if type_ == "Pair":
-            return f'Pair({self.literal("int")}, {self.literal("string")}, nil)'
+            return f'Pair({self.literal("int")}, {self.literal("string")}, None)'
         if type_ == "Cells":
             return f'Cells([{self.literal("int")}, {self.literal("int")}])'
         if type_ in TUPLES:
@@ -288,7 +289,7 @@ class Generator:
                 lambda: f"({e('bool')} {r.choice(['&&', '||', '==', '!='])} {e('bool')})",
                 lambda: f"!{e('bool')}",
                 lambda: f"({e('string')} {r.choice(['==', '!='])} {e('string')})",
-                lambda: f"({e('Pair')}.next {r.choice(['==', '!='])} nil)",
+                lambda: f"({e('Pair')} {r.choice(['==', '!='])} {e('Pair')})",
                 lambda: f"({e('Color')} {r.choice(['==', '!='])} {e('Color')})",
             ])()
         if type_ == "char":
@@ -314,7 +315,7 @@ class Generator:
         if type_ == "[string]":
             return f"[{e('string')}, {e('string')}]"
         if type_ == "Pair":
-            return f"Pair({e('int')}, {e('string')}, {r.choice(['nil', e('Pair')])})"
+            return f"Pair({e('int')}, {e('string')}, {e('Pair?')})"
         return self.lambda_()
 
     def generic(self, type_, depth):
@@ -424,7 +425,7 @@ class Generator:
         if kind == "item" and (name := self.pick("[int]")):
             return f"{name}[0] = {self.expr('int', depth)};"
         if kind == "field" and (name := self.pick("Pair")):
-            return f"{name}.next = {self.expr('Pair', 1)};"
+            return f"{name}.next = {self.expr('Pair?', 1)};"
         if kind == "block":
             return f"{{ {self.block(1, 3)} }}"
         if kind == "match":
@@ -593,7 +594,7 @@ def mutate(rng, text, others):
         elif action == 3:
             tokens[i] = rng.choice(re.findall(r"\w+|[^\w\s]+", rng.choice(others)))
         elif action == 4:
-            tokens[i] = rng.choice(["0", "-1", "nil", "true", "1.5", '"s"', "'c'", 'f"{', "[]", "9223372036854775807", "fn", "{", "}"])
+            tokens[i] = rng.choice(["0", "-1", "None", "true", "1.5", '"s"', "'c'", 'f"{', "[]", "9223372036854775807", "fn", "{", "}"])
         else:
             tokens[i] = "".join(chr(rng.randrange(1, 256)) for _ in range(3))
         if not tokens:

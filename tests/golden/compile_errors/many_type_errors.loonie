@@ -6,11 +6,11 @@ fn show(p: Pointt) -> string { return "at " + p.x; }
 let size = area(1, true) + area(2);
 let wrong = missing + 1;
 print(wrong * 2, -wrong, wrong.field, wrong[0], wrong(1));
-print(missing, missing == nil);
+print(missing, missing == 1);
 
 let numbers = [1, 2, "three", 4.0];
 push(numbers, "five");
-numbers[true] = nil;
+numbers[true] = None;
 let p = Point(1, 2.0, 3);
 p.z = 5;
 p.y += 1;
@@ -19,4 +19,4 @@ let size = 4;
 fn noResult() { return size; }
 let nothing = noResult();
 nothing += 1;
-unknown("arguments are checked too", 1 + "a", nil, []);
+unknown("arguments are checked too", 1 + "a", None, []);

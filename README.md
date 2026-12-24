@@ -61,7 +61,7 @@ the largest is 6.0
 ```
 
 - Types: `int` (64 bits, wraps around), `float`, `bool`, `char` (one byte), `string`, arrays
-  `[T]`, structs, and functions `fn(T) -> R`. A struct variable can be `nil`.
+  `[T]`, structs, and functions `fn(T) -> R`.
 - `let` infers its type, and `const` is known at compile time. Function parameters and return
   types are written out.
 - `if`, `while`, `for i in a..b`, `for x in items`, `break`, `continue`, `return`, blocks,

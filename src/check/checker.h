@@ -4,7 +4,7 @@
 // Inference is local. A `let` takes the type of its initializer, and types flow
 // up from the leaves of an expression. Function signatures are always written
 // out, so checking one body never depends on another. An expected type is passed
-// down only to give `nil` and `[]` a type.
+// down only to give `[]`, `None` and short functions a type.
 //
 // The body of a generic function is checked twice. The first time its type
 // parameters stand for themselves (Type::Kind::Parameter), which finds every error
@@ -165,6 +165,7 @@ class Checker {
   void declareFields(const std::vector<syntax::Param>& fields, Type& type);
   void declareVariants(const std::vector<syntax::EnumStmt::Variant>& variants, Type& type);
   void completeType(Declaration& decl, int number);
+  bool canExist(const Type* type, Types& asking);
   int tupleOf(size_t size, Loc loc);
   const Type* typeCopy(int number, const Types& args, Loc loc);
   const Type* resolve(const syntax::Type& syntax);
@@ -180,7 +181,8 @@ class Checker {
   bool acceptsTypeArguments(Declaration& decl, const Types& args, Loc loc);
   Symbol* functionCopy(int number, const Types& args, Loc loc);
   const Type* substitute(const Type* type, const Declaration& decl, const Types& args);
-  bool match(const Type* pattern, const Type* type, const Declaration& decl, Types& args);
+  bool match(const Type* pattern, const Type* type, const Declaration& decl, Types& args,
+             bool isHint = false);
 
   // Functions in impls (methods.cpp)
   void declareMethods(const syntax::ImplStmt& impl);
@@ -318,7 +320,6 @@ class Checker {
   ExprPtr infer(const syntax::CharLit& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::StringLit& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::Interpolation& n, const syntax::Expr& e, const Type* expected);
-  ExprPtr infer(const syntax::NilLit& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::Name& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::Unary& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::Binary& n, const syntax::Expr& e, const Type* expected);
@@ -409,6 +410,11 @@ std::vector<Symbol**> variablesOf(Pattern& pattern);
 
 inline ExprPtr makeExpr(const syntax::Expr& e, const Type* type, ExprNode node) {
   return std::make_unique<Expr>(Expr{e.loc, e.range, type, std::move(node)});
+}
+
+// Stands for an expression whose mistake has been reported. Nobody compiles it.
+inline ExprPtr placeholder(const syntax::Expr& e, const Type* type) {
+  return makeExpr(e, type, BlockExpr{});
 }
 
 // Whether `param` occurs in `type`, as T in [T].

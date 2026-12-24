@@ -47,7 +47,7 @@ so one run reports every mistake.
 ## 3. Checker: a second tree, with names and types
 
 The checker reads the syntax tree and builds the typed tree
-([`struct Symbol` src/tree.h:63](../src/tree.h#L63)). This is the part for lines 9 to 15
+([`struct Symbol` src/tree.h:62](../src/tree.h#L62)). This is the part for lines 9 to 15
 (`loonie --no-opt --dump-ast`):
 
 <!-- loonie --no-opt --dump-ast examples/walkthrough.loonie -->
@@ -370,7 +370,7 @@ different set of types each time.
 The set of node types is fixed, and there are many passes over it, which is the case a
 variant fits. A pass that forgets a node type does not compile. A pass can also replace a
 node in place, and that is all constant folding has to do
-([`using ExprNode` src/tree.h:115](../src/tree.h#L115)).
+([`using ExprNode` src/tree.h:114](../src/tree.h#L114)).
 
 ## Front end
 
@@ -389,11 +389,11 @@ functions, because parameters and return types must be written out. That keeps e
 close to their cause and lets each body be checked alone, with no unification as in
 Hindley-Milner.
 
-**8. Then how do `[]` and `nil` get a type?**
+**8. Then how do `[]` and `None` get a type?**
 They have none of their own, so the checker passes the expected type down to them: from a
 type annotation, a parameter, a field, a return type, or the other side of `==`
-([`Checker::infer(const syntax::NilLit` src/check/expressions.cpp:97](../src/check/expressions.cpp#L97)). If nothing is
-expected, as in `let x = nil;`, that is an error with a hint to add a type.
+([`Checker::infer(const syntax::ArrayLit` src/check/expressions.cpp:163](../src/check/expressions.cpp#L163)). If nothing is
+expected, as in `let x = [];`, that is an error with a hint to add a type.
 
 **9. Why are there no implicit conversions?**
 `1 + 2.5` is an error that suggests `float(...)`. A silent conversion can lose precision,
@@ -413,13 +413,23 @@ syntax has errors, the checker does not start.
 
 **11. How are generics compiled, and why not like in Java?**
 As copies: every set of type arguments in use gets a function of its own
-([`Checker::functionCopy` src/check/generics.cpp:77](../src/check/generics.cpp#L77)). Values have
+([`Checker::functionCopy` src/check/generics.cpp:79](../src/check/generics.cpp#L79)). Values have
 no tags and the collector finds pointers by static type, so code for "any type" could not
 know what it holds. Copies have real types and run as fast as code written by hand. The
 price is a larger program and more work for the compiler. The body is also checked once with
 `T` as a type of its own, so an error shows up at the declaration and not at some call.
 
-**12. How is `match` compiled?**
+**12. The first version had `nil`. Why is it gone?**
+Every struct variable could be `nil`, so every access to a field needed a check at run time, and
+the type said nothing about where it could fail. When enums came, `Option` could do the job
+better: a `Node` is always there, a `Node?` has to be matched first, and the VM and the native
+code lost their checks. It costs no memory, because an `Option` of a reference is stored as a
+pointer that can be null ([`TypeTable::decideForm` src/types.cpp:98](../src/types.cpp#L98)). The
+price is that a list needs `Some(...)` around its parts. It also made a new mistake possible to
+find: a struct that contains itself without an `Option` can never be made, and that is an error
+now ([`Checker::canExist` src/check/types.cpp:148](../src/check/types.cpp#L148)).
+
+**13. How is `match` compiled?**
 Into a decision tree ([`DecisionBuilder::decide` src/check/decision.cpp:68](../src/check/decision.cpp#L68)).
 The arms are the rows of a table, and the values to look at are its columns. The builder takes
 the first column that the first row asks about, switches on it, and goes on with the rows
@@ -430,14 +440,14 @@ price is that a tree can choose one arm in several places. Its body is not copie
 because that would make programs grow quickly: the tree only notes down the number of the
 arm, and the body runs behind it.
 
-**13. How do you know that the tree is right?**
+**14. How do you know that the tree is right?**
 `tests/match_oracle.py` makes random matches over small types, tries every value against every
 arm in the plainest way, and compares that with what the compiler does and reports. Its first
 run found a mistake that the handwritten tests had missed: a match on a struct read its subject
 once for each field, but the subject was only there for the first one. The fuzzer found the
 second one, a crash on alternatives such as `_ | 1`.
 
-**14. An interface has methods. Why is there no table of functions?**
+**15. An interface has methods. Why is there no table of functions?**
 Because an interface is only a condition on a type parameter
 ([`Checker::missingFor` src/check/interfaces.cpp:103](../src/check/interfaces.cpp#L103)). Every copy
 of a generic function knows its real types, so `shape.area()` in it is a direct call that the
@@ -446,7 +456,7 @@ no array of different shapes; an enum does that job, and its `match` says when a
 The generic body itself is checked against the interface, so a mistake in it never waits for
 the first call.
 
-**15. How do several files become one program?**
+**16. How do several files become one program?**
 Every file is parsed by itself, and the checker gets them in the order in which they need each
 other ([`Modules::load(const syntax::ImportStmt` src/modules.cpp:48](../src/modules.cpp#L48)). An
 imported file has declarations only, so nothing has to run before the main file does. Its
@@ -455,32 +465,32 @@ and it is compiled only if somebody calls it. That is why a program that imports
 one function has only that one inside. The prelude, where `Option` is declared, is such a file
 too. Nothing after the checker knows about files, except that a position says in which one it is.
 
-**16. Values carry no type at run time. How can that be safe?**
+**17. Values carry no type at run time. How can that be safe?**
 A `Value` is 64 raw bits ([`class Value` src/value.h:14](../src/value.h#L14)). The checker has proved the
 type of every expression, so the compiler picks `ADD_I` or `ADD_F` and the VM never has
 to ask. The alternatives were a tag next to each value, which doubles its size, or NaN
 boxing, which leaves only about 50 bits for an int.
 
-**17. Without tags, how does the collector find the pointers?**
+**18. Without tags, how does the collector find the pointers?**
 From the static types. Each register holds one kind for the whole function, reference or
 not, and the compiler lists the reference registers
 ([`refRegisters` src/bytecode.h:186](../src/bytecode.h#L186)). Struct types list their
 reference fields, and arrays, cells and captures have a flag. So the collector is precise:
 an int that happens to look like an address is never followed.
 
-**18. When does the collector run, and what are its roots?**
+**19. When does the collector run, and what are its roots?**
 Only right before memory is taken, when the heap would pass a threshold: twice what
 survived the last collection, but at least 1 MiB
-([`Heap::prepare` src/heap.cpp:190](../src/heap.cpp#L190)). The roots are the reference
+([`Heap::prepare` src/heap.cpp:188](../src/heap.cpp#L188)). The roots are the reference
 registers of all active calls, the closures they run, and the globals that hold
 references ([`VM::markRoots` src/vm.cpp:47](../src/vm.cpp#L47)).
 
-**19. Why mark-sweep and not reference counting or a copying collector?**
+**20. Why mark-sweep and not reference counting or a copying collector?**
 Reference counting makes every copy of a reference more expensive, and it needs extra
 work for cycles, such as a list whose tail points at its head. A copying collector makes
 allocation very cheap, but it moves objects, so every pointer in the C++ code would have
 to be updated. Mark-sweep handles cycles and never moves anything; the price is a pause
-that grows with the heap ([`Heap::collect` src/heap.cpp:422](../src/heap.cpp#L422)).
+that grows with the heap ([`Heap::collect` src/heap.cpp:420](../src/heap.cpp#L420)).
 
 Allocation is still cheap. Small objects are cells in blocks of 64 KB, each block with cells
 of one size, and the heap keeps one run of free cells per size
@@ -489,42 +499,42 @@ run forward, which compiled programs do without a call. The marks are in the blo
 in the objects, so nobody ever visits a dead object: a block without marks is empty, and in
 the others the gaps are looked for when they are needed.
 
-**20. What stops the collector from freeing an object that is still being built?**
+**21. What stops the collector from freeing an object that is still being built?**
 The order of steps. A collection can only start before the new object exists, and every
 operand of the instruction is still in a register at that moment. After that nothing can
 collect until the object is in a register itself, so no list of temporary roots is
 needed. `--gc-stress` collects at every chance and would expose a mistake here.
 
-**21. Why does marking use a work list?**
+**22. Why does marking use a work list?**
 Recursion would use one C++ stack frame per object in a chain, so a linked list with a
 million nodes could crash the VM. The work list ([`pending_` src/heap.h:222](../src/heap.h#L222))
 is on the heap and can grow. A unit test marks a chain of 300,000 cells.
 
 ## Closures and calls
 
-**22. How do closures capture variables?**
+**23. How do closures capture variables?**
 A variable that is never assigned after its declaration is copied into the closure, since
 nobody could notice the difference. A variable that is both captured and assigned lives in
 a heap cell, and the closure copies the pointer to the cell
-([`needsCell` src/tree.h:87](../src/tree.h#L87)). Lua instead leaves the variable on the stack and
+([`needsCell` src/tree.h:86](../src/tree.h#L86)). Lua instead leaves the variable on the stack and
 moves it to the heap when its function ends; that needs a list of open variables at run
 time, while here the checker decides everything before the program starts.
 
-**23. How can a local function call itself, when the closure does not exist yet?**
+**24. How can a local function call itself, when the closure does not exist yet?**
 The function gets its register before its body is compiled, and `CLOSURE` stores the new
 closure in that register before it copies the captures
 ([`OP(CLOSURE)` src/vm.cpp:289](../src/vm.cpp#L289)). So the closure finds itself in the register it
 captures from.
 
-**24. What happens in a call?**
+**25. What happens in a call?**
 The new frame's registers start right after the caller's. The `ARGS` words name up to
 three argument registers each, and the VM copies those values to registers 0, 1, 2 and so
-on ([`enter : {` src/vm.cpp:252](../src/vm.cpp#L252)). It sets the other reference registers to nil, so the
+on ([`enter : {` src/vm.cpp:252](../src/vm.cpp#L252)). It sets the other reference registers to null, so the
 collector never sees leftovers, and pushes a frame with the function, the return address
 and the register for the result. A call to a top-level function names it directly and
 creates no closure.
 
-**25. How are `&&` and `||` compiled?**
+**26. How are `&&` and `||` compiled?**
 As jumps. [`Compiler::jumpIf` src/compile/expressions.cpp:47](../src/compile/expressions.cpp#L47)
 means "go to this label if the expression equals this bool". For `a && b` that should jump
 when false, it emits two such jumps, one per side. `!` only flips the bool, so it costs
@@ -532,7 +542,7 @@ nothing at run time.
 
 ## Speed
 
-**26. What does computed goto buy?**
+**27. What does computed goto buy?**
 Every instruction ends with its own jump through a table of label addresses
 ([`#define NEXT` src/vm.cpp:97](../src/vm.cpp#L97)), so the branch predictor can learn what
 usually follows each opcode. With the `switch` build, clang produced one shared indirect
@@ -540,7 +550,7 @@ jump with a range check; with computed goto it produced 29. Measured on an M4, t
 `switch` build took 21% longer on fib, 18% on spectral_norm, 15% on nbody, and 3% or less
 on the other three.
 
-**27. What does the peephole pass do, and why is it safe?**
+**28. What does the peephole pass do, and why is it safe?**
 It looks at two neighbouring instructions and has three rules: add a small constant in one
 step, compare and jump in one step, and write a result straight to its final register
 ([`kRules` src/peephole.cpp:58](../src/peephole.cpp#L58)). Each rule removes a write to a temporary
@@ -548,33 +558,33 @@ register. The compiler guarantees that the instruction that uses a temporary is 
 reader, and the pass skips pairs where a jump lands on the second instruction. It also
 drops code that nothing can reach.
 
-**28. How can it delete instructions without breaking the jumps?**
+**29. How can it delete instructions without breaking the jumps?**
 Jumps store distances, so deleting anything between a jump and its target would break it.
 [`compact` src/peephole.cpp:94](../src/peephole.cpp#L94) first
 computes the new index of every instruction, then copies the kept ones and recomputes each
 distance. It copies the source positions in the same step, so errors still point at the
 right line.
 
-**29. Which optimizations mattered?**
+**30. Which optimizations mattered?**
 Only the peephole pass. Turning it off made fib take 1.61 times as long and sieve 1.52
 times. Turning off constant folding or dead code removal changed no benchmark by more than
 3%, which is within the noise, because these programs have few constants to fold. In an
 interpreter, removing dispatches is what pays.
 
-**30. Why does the folder leave `1 / 0` alone?**
+**31. Why does the folder leave `1 / 0` alone?**
 The program must fail when that line runs, not when it is compiled, and it may never run.
 Folding also has to give exactly the VM's answer, so both use the same functions for
 integer arithmetic ([`wrapAdd` src/value.h:42](../src/value.h#L42)). They
 wrap around on overflow through unsigned numbers, because signed overflow is undefined in
 C++.
 
-**31. Strings never change. How can adding to one be fast?**
+**32. Strings never change. How can adding to one be fast?**
 The first version copied the whole string for every character that was added, which is
 quadratic: 30 times slower than CPython at building a string of 200,000 characters. Now a
 string is a pointer, a length and an owner, and the bytes can sit in a buffer with room at
 the end. If a string ends exactly where the used part of its buffer ends, the new bytes go
 right behind it, and the result is a new, longer view of the same buffer
-([`Heap::newConcat` src/heap.cpp:301](../src/heap.cpp#L301)). The old string still sees
+([`Heap::newConcat` src/heap.cpp:299](../src/heap.cpp#L299)). The old string still sees
 only its own part, so nobody can notice. If two strings grow from the same start, the
 second one no longer ends at the used part, and it is copied. The price is memory: a short
 string can keep a long buffer alive.

@@ -1,4 +1,4 @@
-Pair(left: [1], right: Pair(left: [2], right: nil))
-Pair(left: [1], right: Pair(left: [2], right: Pair(left: [3], right: Pair(left: [...], right: Pair(...)))))
+Pair(left: [1], right: Some(Pair(left: [2], right: None)))
+Pair(left: [1], right: Some(Pair(left: [2], right: Some(Pair(left: [3], right: Some(Pair(left: [...], right: None)))))))
 [[[[[...]]]]]
 [1.0, 2.5] [true, false] [<fn()>] 1

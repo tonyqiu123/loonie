@@ -1,5 +1,5 @@
 // A run-time value: 64 bits with no type tag. The checker has already proved
-// what every value is, so the VM never asks. Bools are 0 or 1, nil is 0, and a char is
+// what every value is, so the VM never asks. Bools are 0 or 1, and a char is
 // its byte, 0 to 255.
 #pragma once
 

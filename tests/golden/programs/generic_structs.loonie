@@ -30,22 +30,22 @@ print(nested);
 print(take(take(take(nested))));
 
 // A struct can contain itself.
-struct Node<T> { value: T, next: Node<T> }
-fn length<T>(list: Node<T>) -> int {
+struct Node<T> { value: T, next: Node<T>? }
+fn length<T>(list: Node<T>?) -> int {
   let count = 0;
-  while list != nil {
+  while let Some(node) = list {
     count += 1;
-    list = list.next;
+    list = node.next;
   }
   return count;
 }
-let list = Node(1, Node(2, nil));
-print(list, length(list), length<bool>(nil));
+let list = Some(Node(1, Some(Node(2, None))));
+print(list, length(list), length<bool>(None));
 
 // Two structs that contain each other, with the parameters in another order.
-struct Left<A, B> { value: A, other: Right<B, A> }
-struct Right<A, B> { value: A, other: Left<B, A> }
-print(Left(1, Right("r", Left(2, nil))));
+struct Left<A, B> { value: A, other: Right<B, A>? }
+struct Right<A, B> { value: A, other: Left<B, A>? }
+print(Left(1, Some(Right("r", Some(Left(2, None))))));
 
 // The same type arguments always give the same type.
 let same: Pair<int, [string]> = Pair(3, ["s"]);

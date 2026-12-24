@@ -392,13 +392,11 @@ next:
   }
   OP(GET_FIELD) : {
     auto* object = B.as<StructObject>();
-    if (!object) [[unlikely]] FAIL(message::kReadNil);
     A = object->fields()[in.c()];
     NEXT;
   }
   OP(SET_FIELD) : {
     auto* object = A.as<StructObject>();
-    if (!object) [[unlikely]] FAIL(message::kWriteNil);
     object->fields()[in.b()] = C;
     NEXT;
   }

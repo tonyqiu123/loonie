@@ -116,7 +116,6 @@ class Compiler {
   void compile(const FloatLit& n, const Expr& e, Reg dst);
   void compile(const BoolLit& n, const Expr& e, Reg dst);
   void compile(const StringLit& n, const Expr& e, Reg dst);
-  void compile(const NilLit& n, const Expr& e, Reg dst);
   void compile(const EnumLit& n, const Expr& e, Reg dst);
   void compile(const Name& n, const Expr& e, Reg dst);
   void compile(const Unary& n, const Expr& e, Reg dst);

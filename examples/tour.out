@@ -2,4 +2,4 @@ trade 0 vwap 101.5
 trade 1 vwap 99.83333333333333
 trade 2 vwap 100.04166666666667
 above 100: 2
-Order(id: 2, price: 100.25, next: Order(id: 1, price: 99.0, next: Order(id: 0, price: 101.5, next: nil)))
+Some(Order(id: 2, price: 100.25, next: Some(Order(id: 1, price: 99.0, next: Some(Order(id: 0, price: 101.5, next: None))))))
