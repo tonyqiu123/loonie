@@ -1,10 +1,12 @@
 #include "lsp/analysis.h"
 
 #include <algorithm>
+#include <format>
 #include <iostream>
 #include <set>
 
 #include "session.h"
+#include "standard_library.h"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 
@@ -63,6 +65,16 @@ void addModules(Analysis& analysis, const syntax::Block& program, const std::vec
   }
 }
 
+// A program that has this file of the library, which cannot be one itself.
+Source programWith(const std::string& path) {
+  for (const StandardFile& file : standardFiles()) {
+    if (loonie::pathOf(file) == path && !isPrelude(file)) {
+      return {"", std::format("import std.{};", file.name)};
+    }
+  }
+  return {"", ""};
+}
+
 }  // namespace
 
 const Declared* Analysis::declarationOf(Place place) const {
@@ -79,20 +91,29 @@ Analysis analyzeFrom(const std::string& start, const std::string& path,
   Options options;
   options.uses = &result.uses;
   options.openFiles = &workspace.texts();
-  Session session(options, std::cerr);
-  Source first = workspace.read(start);
+  options.checkLibrary = isStandard(start);
+  Source first = isStandard(start) ? programWith(start) : workspace.read(start);
   try {
-    session.analyze(session.add(first.name, first.text, first.directory));
-  } catch (const CompileError& error) {
+    Session session(options, std::cerr);
+    try {
+      session.analyze(session.add(first.name, first.text, first.directory));
+    } catch (const CompileError& error) {
+      result.errors = error.diagnostics;
+    }
+    result.sources = session.program().sources;
+  } catch (const CompileError& error) {  // in the part of the library that every program has
     result.errors = error.diagnostics;
+    for (std::string_view name : kPrelude) {
+      Source file = workspace.read(loonie::pathOf({name, ""}));
+      result.sources.add(file.name, file.text, file.directory);
+    }
   }
-  result.sources = session.program().sources;
 
   std::set<int> checked;
   for (const auto& [place, _] : result.uses.declarations) checked.insert(place.file);
   for (const auto& source : result.sources) {
     std::string from = pathOf(*source);
-    if (from.empty()) continue;
+    if (from != path && isStandard(from)) continue;
     Diagnostics syntaxErrors;
     std::vector<Token> tokens = tokenize(*source, syntaxErrors);
     syntax::Block program = parse(tokens, syntaxErrors);

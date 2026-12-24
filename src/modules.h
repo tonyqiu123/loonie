@@ -10,11 +10,13 @@
 #include "check/checker.h"
 #include "diagnostics.h"
 #include "source.h"
+#include "standard_library.h"
 #include "syntax/syntax.h"
 
 namespace loonie {
 
 // Texts that are newer than the files at their paths, because an editor has not saved them.
+// Those of the library have paths like std/math.loonie.
 using OpenFiles = std::map<std::string, std::string>;
 
 class Modules {
@@ -26,6 +28,7 @@ class Modules {
   // numbers can be used only if nothing was reported.
   std::vector<int> load(const syntax::Block& program, const Source& from,
                         Diagnostics& diagnostics);
+  std::string textOf(const StandardFile& file) const;
 
  private:
   struct File {

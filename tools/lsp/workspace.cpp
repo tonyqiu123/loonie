@@ -1,12 +1,17 @@
 #include "lsp/workspace.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <system_error>
 #include <vector>
 
+#include "lsp/uri.h"
+#include "standard_library.h"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 
@@ -25,14 +30,55 @@ bool isTest(const std::string& path) { return path.ends_with("_test.loonie"); }
 }  // namespace
 
 std::string pathOf(const Source& source) {
-  bool isOnDisk = source.directory.starts_with('/');
-  if (!isOnDisk) return source.name.starts_with("std/") ? "" : source.name;
+  if (!source.directory.starts_with('/')) return source.name;  // of the library, or not saved
   return source.directory + source.name.substr(source.name.rfind('/') + 1);
 }
 
 void Workspace::setRoot(std::string folder) {
   root_ = std::move(folder);
   if (!root_.empty() && !root_.ends_with('/')) root_ += '/';
+}
+
+// Where the folder std/ is: in this repository, or in a copy for each version of the library.
+// It is "" if there is no place for a copy.
+std::string Workspace::libraryFolder() const {
+  bool isHere = !root_.empty() && std::filesystem::exists(root_ + "std/prelude/core.loonie");
+  if (isHere) return root_;
+  static const size_t version = [] {
+    std::string all;
+    for (const StandardFile& file : standardFiles()) all += file.text;
+    return std::hash<std::string>()(all);
+  }();
+  const char* cache = std::getenv("XDG_CACHE_HOME");
+  const char* home = std::getenv("HOME");
+  if (!cache && !home) return "";
+  std::string folder = cache ? cache : std::string(home) + "/.cache";
+  return std::format("{}/loonie/{:x}/", folder, version);
+}
+
+std::string Workspace::pathOf(std::string_view uri) const {
+  std::string path = lsp::pathOf(uri);
+  std::string library = libraryFolder();
+  if (library.empty() || !path.starts_with(library)) return path;
+  std::string name = path.substr(library.size());
+  auto isIt = [&](const StandardFile& file) { return loonie::pathOf(file) == name; };
+  return std::ranges::any_of(standardFiles(), isIt) ? name : path;
+}
+
+std::string Workspace::uriOf(const std::string& path) const {
+  if (!isStandard(path)) return path.starts_with('/') ? lsp::uriOf(path) : path;
+  std::string library = libraryFolder();
+  if (library.empty()) return "";
+  std::string onDisk = library + path;
+  std::error_code problem;
+  if (!std::filesystem::exists(onDisk, problem)) {
+    std::filesystem::create_directories(folderOf(onDisk), problem);
+    std::ofstream(onDisk, std::ios::binary) << read(path).text;
+    // Nobody should change it by accident, because the compiler would not notice.
+    auto write = std::filesystem::perms::owner_write | std::filesystem::perms::group_write;
+    std::filesystem::permissions(onDisk, write, std::filesystem::perm_options::remove, problem);
+  }
+  return std::filesystem::exists(onDisk, problem) ? lsp::uriOf(onDisk) : "";
 }
 
 void Workspace::write(const std::string& path, std::string text) {
@@ -48,6 +94,7 @@ void Workspace::close(const std::string& path) {
 }
 
 Source Workspace::sourceOf(const std::string& path, std::string text) const {
+  if (isStandard(path)) return {path, std::move(text), 0, folderOf(path)};
   std::string folder = folderOf(path);
   bool isInside = !root_.empty() && path.starts_with(root_);
   return {path.substr(isInside ? root_.size() : folder.size()), std::move(text), 0, folder};
@@ -55,6 +102,9 @@ Source Workspace::sourceOf(const std::string& path, std::string text) const {
 
 Source Workspace::read(const std::string& path) const {
   if (auto open = texts_.find(path); open != texts_.end()) return sourceOf(path, open->second);
+  for (const StandardFile& file : standardFiles()) {
+    if (loonie::pathOf(file) == path) return sourceOf(path, std::string(file.text));
+  }
   std::ifstream file(path, std::ios::binary);
   return sourceOf(path, std::string(std::istreambuf_iterator<char>(file), {}));
 }

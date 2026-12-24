@@ -728,7 +728,7 @@ lines, 28 ms for one of 11,000, and 16 ms for a file of `selfhost/`, a program o
 (Apple M4). It has to be the whole program: the methods of a type can be in other files than
 the type, so a file on its own would seem to call methods that do not exist. The server looks
 for the file that the program starts with ([`Workspace::findStarts`
-tools/lsp/workspace.cpp:68](../tools/lsp/workspace.cpp#L68)). Reusing parts of an old tree would be faster,
+tools/lsp/workspace.cpp:118](../tools/lsp/workspace.cpp#L118)). Reusing parts of an old tree would be faster,
 and it is where such servers get their bugs. One detail matters more: editors count columns
 in UTF-16 units, and the compiler counts bytes ([`class Positions`
 tools/lsp/positions.h:13](../tools/lsp/positions.h#L13)).

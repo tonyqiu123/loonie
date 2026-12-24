@@ -9,7 +9,6 @@
 #include "lsp/completion.h"
 #include "lsp/outline.h"
 #include "lsp/rename.h"
-#include "lsp/uri.h"
 #include "syntax/syntax.h"
 
 namespace loonie::lsp {
@@ -51,7 +50,7 @@ std::string commentAtTop(const Source& source) {
 
 Document::Document(std::string uri, const Workspace& workspace)
     : uri_(std::move(uri)),
-      path_(pathOf(uri_)),
+      path_(workspace.pathOf(uri_)),
       workspace_(workspace),
       source_(workspace.read(path_)),
       positions_(source_.text),
@@ -69,14 +68,14 @@ Document::Word Document::wordAt(const Json& position) const {
 }
 
 std::string Document::uriFor(const std::string& path) const {
-  return path == path_ ? uri_ : uriOf(path);
+  return path == path_ ? uri_ : workspace_.uriOf(path);
 }
 
 Json Document::location(Loc loc) const {
   const Source& source = *analysis_.sources[loc.file];
-  std::string path = pathOf(source);
-  if (path.empty()) return {};
-  return Json::Object{{"uri", uriFor(path)}, {"range", Positions(source.text).range(loc)}};
+  std::string uri = uriFor(pathOf(source));
+  if (uri.empty()) return {};
+  return Json::Object{{"uri", uri}, {"range", Positions(source.text).range(loc)}};
 }
 
 std::map<std::string, std::vector<Json>> Document::rangesOf(const Places& places,
@@ -222,14 +221,14 @@ Json Document::references(const Json& position, bool withDeclaration) const {
   if (!declared) return {};
   Places places;
   std::string home = pathOf(*analysis_.sources[declared->loc.file]);
-  if (home.empty()) {
+  if (isStandard(home)) {
     addPlaces(places, analysis_, declared->loc);
   } else {
     places = Renaming(workspace_, home, *declared).places();
-    Place declaration = declared->loc;
-    declaration.file = 0;
-    if (!withDeclaration) places[home].erase(declaration);
   }
+  Place declaration = declared->loc;
+  declaration.file = 0;
+  if (!withDeclaration) places[home].erase(declaration);
   Json::Array out;
   for (const auto& [path, ranges] : rangesOf(places, declared->name.size())) {
     for (const Json& range : ranges) {
@@ -242,7 +241,7 @@ Json Document::references(const Json& position, bool withDeclaration) const {
 Json Document::renameable(const Json& position) const {
   Word word = wordAt(position);
   const Declared* declared = analysis_.declarationOf(word.loc);
-  if (!declared || pathOf(*analysis_.sources[declared->loc.file]).empty()) return {};
+  if (!declared || isStandard(pathOf(*analysis_.sources[declared->loc.file]))) return {};
   return positions_.range(word.loc);
 }
 
@@ -250,7 +249,7 @@ Json Document::rename(const Json& position, const std::string& name) const {
   const Declared* declared = analysis_.declarationOf(wordAt(position).loc);
   if (!declared) throw Refusal("there is no name here that could be changed");
   std::string home = pathOf(*analysis_.sources[declared->loc.file]);
-  if (home.empty()) {
+  if (isStandard(home)) {
     throw Refusal(std::format("'{}' belongs to the standard library", declared->name));
   }
   bool isFile = declared->kind == Declared::Kind::Module;

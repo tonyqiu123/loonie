@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include <sstream>
 
 #include "check/builtins.h"
@@ -16,6 +17,7 @@ namespace {
 class Editor {
  public:
   explicit Editor(const std::string& text) {
+    setenv("XDG_CACHE_HOME", "/nowhere", 1);
     notify("textDocument/didOpen",
            Json::Object{{"textDocument", Json::Object{{"uri", kUri}, {"text", text}}}});
   }
@@ -190,8 +192,6 @@ TEST(lsp_definition) {
   Json answer = AtCursor("let x = 1;\n{ let x = 2; print(|x); }").ask("definition");
   CHECK_EQ(showRange(answer["result"]["range"]), "1:6-1:7");
   CHECK_EQ(answer["result"]["uri"].asString(), Editor::kUri);
-  // The library is part of the compiler, and no file that an editor could open.
-  CHECK(AtCursor("import std.math;\nprint(math.|gcd(1, 2));").ask("definition")["result"].isNull());
 }
 
 TEST(lsp_hover_on_builtins) {
@@ -272,6 +272,7 @@ TEST(lsp_modules) {
   CHECK_EQ(hoverAt("import std.math;\nstruct P { math: [int] }\nprint(P([1]).ma|th.len());"),
            "P.math: [int]");
   AtCursor at("import std.math;\nprint(math.gcd(1, 2), ma|th.PI);");
+  // Without a place where the server could write the library, the editor cannot open it.
   CHECK_EQ(showRange(at.ask("definition")["result"]["range"]), "0:11-0:15");
   Json context = Json::Object{{"includeDeclaration", true}};
   CHECK_EQ(placesIn(at.ask("references", {{"context", context}})["result"]),

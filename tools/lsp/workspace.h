@@ -5,16 +5,26 @@
 #include <map>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "source.h"
 
 namespace loonie::lsp {
 
+// The files of the standard library are inside the compiler, and their paths are like
+// std/math.loonie, wherever the editor sees them. All others have the full path.
+inline bool isStandard(std::string_view path) { return path.starts_with("std/"); }
+
 class Workspace {
  public:
   // The folder that is open in the editor, or "" for none.
   void setRoot(std::string folder);
+
+  std::string pathOf(std::string_view uri) const;
+  // "" if there is none. A file of the library is written to disk for this, so that the
+  // editor can show it.
+  std::string uriOf(const std::string& path) const;
 
   // What the editor has for this file from now on.
   void write(const std::string& path, std::string text);
@@ -33,6 +43,7 @@ class Workspace {
   const std::vector<std::string>& startsOf(const std::string& path) const;
 
  private:
+  std::string libraryFolder() const;
   std::vector<std::string> findStarts(const std::string& path) const;
   std::set<std::string> importsOf(const std::string& path) const;
 
@@ -41,7 +52,6 @@ class Workspace {
   mutable std::map<std::string, std::vector<std::string>> starts_;  // what startsOf has found
 };
 
-// Where the file is, or "" for those of the standard library, which are not on disk.
 std::string pathOf(const Source& source);
 
 }  // namespace loonie::lsp

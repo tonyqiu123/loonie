@@ -2,6 +2,7 @@
 #pragma once
 
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace loonie {
@@ -16,6 +17,11 @@ constexpr std::string_view kPrelude[] = {"prelude/core",    "prelude/numbers", "
                                          "prelude/arrays",  "prelude/strings", "prelude/tuples",
                                          "prelude/maps"};
 inline bool isPrelude(const StandardFile& file) { return file.name.starts_with("prelude/"); }
+
+// The name that errors have for it, as in std/math.loonie.
+inline std::string pathOf(const StandardFile& file) {
+  return "std/" + std::string(file.name) + ".loonie";
+}
 
 std::span<const StandardFile> standardFiles();
 // The text of a file that has to be there.

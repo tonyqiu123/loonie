@@ -51,7 +51,7 @@ class Document {
   Word wordAt(const Json& position) const;
   // The same as `uri_` for this file, however the editor has written it.
   std::string uriFor(const std::string& path) const;
-  // Null for the files of the standard library, which are not on disk.
+  // Null if the editor cannot open the file.
   Json location(Loc loc) const;
   // If it is a call of a builtin function that the program has not declared itself.
   const BuiltinHelp* builtinAt(const Word& word) const;

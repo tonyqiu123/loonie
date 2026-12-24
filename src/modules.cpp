@@ -99,7 +99,7 @@ std::optional<Modules::File> Modules::find(const syntax::ImportStmt& import,
     std::string_view name = std::string_view(path).substr(kStandard.size());
     for (const StandardFile& file : standardFiles()) {
       if (file.name == name && !isPrelude(file)) {
-        return File{path + ".loonie", directoryOf(path), std::string(file.text)};
+        return File{pathOf(file), directoryOf(path), textOf(file)};
       }
     }
     return std::nullopt;
@@ -115,6 +115,13 @@ std::optional<Modules::File> Modules::find(const syntax::ImportStmt& import,
     if (folder.empty()) return std::nullopt;
     folder = directoryOf(folder.substr(0, folder.size() - 1));
   }
+}
+
+std::string Modules::textOf(const StandardFile& file) const {
+  if (openFiles_) {
+    if (auto open = openFiles_->find(pathOf(file)); open != openFiles_->end()) return open->second;
+  }
+  return std::string(file.text);
 }
 
 std::optional<std::string> Modules::read(const std::string& path) const {

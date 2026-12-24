@@ -7,10 +7,13 @@ messages in pieces, more than one at a time, broken ones, and how it ends.
   lsp.py LOONIE
 """
 import json
+import os
 import pathlib
 import subprocess
 import sys
 import tempfile
+from urllib.parse import urlparse
+from urllib.request import url2pathname
 
 URI = "file:///test.loonie"
 
@@ -38,9 +41,10 @@ def read(stream):
 
 
 class Server:
-    def __init__(self, command):
+    def __init__(self, command, cache="/nowhere"):
         self.process = subprocess.Popen([command, "lsp"], stdin=subprocess.PIPE,
-                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                        env={**os.environ, "XDG_CACHE_HOME": str(cache)})
 
     def send(self, data):
         self.process.stdin.write(data)
@@ -48,6 +52,12 @@ class Server:
 
     def receive(self):
         return read(self.process.stdout)
+
+    def answer(self):
+        """The next message that is not about errors."""
+        while "id" not in (message := self.receive()):
+            pass
+        return message
 
     def finish(self):
         self.process.stdin.close()
@@ -200,11 +210,48 @@ def a_program_of_several_files(command):
 
         # Without the open file, the one on disk counts again.
         server.send(notification("textDocument/didClose", textDocument=document("lib/more.loonie")))
-        expect(server.receive()["params"] == {**document("lib/more.loonie"), "diagnostics": []}, "closed")
-        server.send(request(3, "textDocument/documentSymbol", textDocument=document("lib/twice.loonie")))
+        answer = server.receive()["params"]
+        expect(answer == {**document("lib/more.loonie"), "diagnostics": []}, answer)
+        server.send(request(3, "textDocument/documentSymbol",
+                            textDocument=document("lib/twice.loonie")))
         answer = server.receive()["params"]
         expect(answer == {**document("lib/twice.loonie"), "diagnostics": []}, answer)
         server.receive()
+        server.finish()
+
+
+def the_library(command):
+    """Names of the library lead to a copy on disk, and the editor can open it."""
+    with tempfile.TemporaryDirectory(prefix="loonie lsp ") as name:
+        folder = pathlib.Path(name).resolve()
+        server = Server(command, cache=folder / "cache")
+        server.send(request(1, "initialize", rootUri=folder.as_uri(), capabilities={}))
+        server.receive()
+        document = {"uri": (folder / "main.loonie").as_uri()}
+        text = "import std.math;\nprint([1].map(fn(x) => x), math.gcd(4, 6));\n"
+        server.send(notification("textDocument/didOpen", textDocument={**document, "text": text}))
+        server.receive()
+        for character, file, line in [(10, "prelude/arrays", "  fn map<"), (32, "math", "fn gcd(")]:
+            server.send(request(2, "textDocument/definition", textDocument=document,
+                                position={"line": 1, "character": character}))
+            answer = server.answer()["result"]
+            path = pathlib.Path(url2pathname(urlparse(answer["uri"]).path))
+            expect(path.is_relative_to(folder / "cache"), answer)
+            expect(str(path).endswith(f"/std/{file}.loonie"), answer)
+            library = path.read_text()
+            expect(library.split("\n")[answer["range"]["start"]["line"]].startswith(line), answer)
+
+            # It has functions that only the library can declare, and is still without errors.
+            opened = {"uri": answer["uri"]}
+            server.send(notification("textDocument/didOpen",
+                                     textDocument={**opened, "text": library}))
+            expect(server.receive()["params"] == {**opened, "diagnostics": []}, opened)
+            server.send(notification("textDocument/didChange", textDocument=opened,
+                                     contentChanges=[{"text": library + "fn f() -> int {}\n"}]))
+            [error] = server.receive()["params"]["diagnostics"]
+            expect(error["range"]["start"]["line"] == library.count("\n"), error)
+            server.send(notification("textDocument/didClose", textDocument=opened))
+            server.receive()
         server.finish()
 
 
@@ -239,6 +286,7 @@ def main():
     imports(server)
     imports_from_a_subfolder(sys.argv[1])
     a_program_of_several_files(sys.argv[1])
+    the_library(sys.argv[1])
 
     server.send(request(3, "shutdown") + notification("exit"))
     answer = server.receive()

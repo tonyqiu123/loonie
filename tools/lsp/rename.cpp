@@ -38,7 +38,7 @@ void addPlaces(Places& places, const Analysis& program, Place declaration) {
   auto add = [&](Place place) {
     std::string path = pathOf(*program.sources[place.file]);
     place.file = 0;
-    if (!path.empty()) places[path].insert(place);
+    places[path].insert(place);
   };
   add(declaration);
   for (const auto& [place, meaning] : program.uses.names) {

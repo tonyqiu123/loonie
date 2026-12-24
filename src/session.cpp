@@ -18,7 +18,8 @@ Session::Session(Options options, std::ostream& out)
   Diagnostics diagnostics;
   std::vector<syntax::Block> prelude;
   for (std::string_view name : kPrelude) {
-    const Source& file = add(std::format("std/{}.loonie", name), std::string(standardText(name)));
+    StandardFile standard{name, standardText(name)};
+    const Source& file = add(pathOf(standard), modules_.textOf(standard));
     std::vector<Token> tokens = tokenize(file, diagnostics);
     prelude.push_back(parse(std::move(tokens), diagnostics));
   }

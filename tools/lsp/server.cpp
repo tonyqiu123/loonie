@@ -112,7 +112,7 @@ void Server::publish(const std::string& uri, Json diagnostics) {
 }
 
 void Server::update(const std::string& uri, std::string text) {
-  workspace_.write(pathOf(uri), std::move(text));
+  workspace_.write(workspace_.pathOf(uri), std::move(text));
   for (const auto& [other, _] : documents_) stale_.insert(other);
   check(uri);
 }
@@ -139,7 +139,7 @@ Json Server::didSave(const Json&) {
 // From now on the file on disk counts, and it can be older.
 Json Server::didClose(const Json& params) {
   const std::string& uri = params["textDocument"]["uri"].asString();
-  workspace_.close(pathOf(uri));
+  workspace_.close(workspace_.pathOf(uri));
   documents_.erase(uri);
   stale_.erase(uri);
   for (const auto& [other, _] : documents_) stale_.insert(other);
