@@ -95,8 +95,21 @@ await until("a refused copy shows the link, selected", () => {
 });
 
 const picker = find("#example");
-picker.value = "mandelbrot";
-picker.dispatchEvent(new Event("change", { bubbles: true }));
+function openExample(id) {
+  picker.value = id;
+  picker.dispatchEvent(new Event("change", { bubbles: true }));
+}
+// The longest example. The page has to keep up with somebody who types in it.
+openExample("chess");
+await until("a program of 300 lines opens and runs", () =>
+  text("#output").includes("castling: 2039 games of length 2") && text("#stage").includes("Board.moves"));
+const chess = find("#editor textarea").value;
+const before = performance.now();
+type(chess + "print(\"typed here\");\n");
+await until("its stages follow the typing", () => text("#stage").includes("typed here"));
+results.push(`        after ${Math.round(performance.now() - before)} ms`);
+
+openExample("mandelbrot");
 await until("another example opens and runs", () => text("#output").split("\n").length > 25 && location.hash === "#mandelbrot");
 await until("nothing is wider than the window", () => document.documentElement.scrollWidth <= innerWidth);
 

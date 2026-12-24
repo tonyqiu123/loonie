@@ -64,7 +64,8 @@ the largest is 6.0
   `[T]`, structs, and functions `fn(T) -> R`.
 - `let` infers its type, and `const` is known at compile time. Function parameters and return
   types are written out.
-- `if`, `while`, `for i in a..b`, `for x in items`, `break`, `continue`, `return`, blocks,
+- `if` and `match` have a value, `let sign = if n < 0 { -1 } else { 1 };`.
+- `while`, `for i in a..b`, `for x in items`, `break`, `continue`, `return`, blocks,
   and `&&` and `||` that stop early. `x += 1` works on variables, array items and fields.
 - Text with values in it, `f"{n} items"`, and slices `s[a..b]` of strings and arrays.
 - Functions are values. They can be nested, and closures share the variables they capture.
@@ -75,7 +76,7 @@ the largest is 6.0
   that say what a type parameter must have, `fn largest<T: Ordered>(items: [T]) -> T?`. The
   comparison operators work on every type with the right methods.
 - Programs in several files with `import`, and a [standard library](docs/language/library.md)
-  written in Loonie: maps, sets, sorting, strings, files, random numbers and time.
+  written in Loonie: maps, sets, sorting, strings, files, JSON, random numbers and time.
 - Enums with values inside, `enum Shape { Circle(float), Rect(float, float) }`, and `match` with
   nested patterns. It has to cover every value. `if let`, `while let` and `let ... else` test
   one pattern.
@@ -87,7 +88,12 @@ the largest is 6.0
 - `[0; n]` makes an array of `n` zeros. `Point(1.0, 2.0)` makes a struct.
 
 The [language guide](docs/language/README.md) has all of it, with examples that are run as
-tests.
+tests. Three programs of 100 to 350 lines show how it is to write in it:
+
+- [chess.loonie](examples/chess.loonie) finds all legal moves, compares its counts of games
+  with the known ones, and finds a mate in two.
+- [lisp.loonie](examples/lisp.loonie) runs a small Lisp with closures and tail calls.
+- [raytracer.loonie](examples/raytracer.loonie) draws mirrors and shadows with characters.
 
 One run reports every mistake, each with its place and, where possible, a way out:
 
