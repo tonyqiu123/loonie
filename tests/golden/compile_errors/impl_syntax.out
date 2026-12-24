@@ -1,0 +1,44 @@
+error[E105]: 'self' does not belong here
+ --> impl_syntax.loonie:1:6
+  |
+1 | fn f(self) {}
+  |      ^~~~
+  = help: it can only be the first parameter of a function in an impl
+
+error[E105]: 'self' does not belong here
+ --> impl_syntax.loonie:2:25
+  |
+2 | impl int { fn f(a: int, self) {} }
+  |                         ^~~~
+  = help: it can only be the first parameter of a function in an impl
+
+error[E105]: expected 'fn' or '}' in an impl, found 'let'
+ --> impl_syntax.loonie:3:12
+  |
+3 | impl int { let x = 5; }
+  |            ^~~
+
+error[E109]: an impl can only be declared at the top level
+ --> impl_syntax.loonie:4:10
+  |
+4 | fn g() { impl int { fn f(self) {} } }
+  |          ^~~~
+
+error[E107]: expected a type, found '{'
+ --> impl_syntax.loonie:5:6
+  |
+5 | impl { fn f(self) {} }
+  |      ^
+
+error[E105]: expected ')' after 'self', found ':'
+ --> impl_syntax.loonie:6:21
+  |
+6 | impl int { fn f(self: int) {} }
+  |                     ^
+
+error[E105]: expected ')' after 'self', found 'x'
+ --> impl_syntax.loonie:7:22
+  |
+7 | impl int { fn h(self x: int) {} }
+  |                      ^
+exit code 65

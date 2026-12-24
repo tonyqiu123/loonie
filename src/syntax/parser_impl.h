@@ -55,6 +55,7 @@ class Parser {
   // Errors
   void report(Diagnostic diagnostic);
   [[noreturn]] void fail(Diagnostic diagnostic);
+  [[noreturn]] void failBelowTopLevel(std::string_view what);
   void statementInto(Block& stmts, bool topLevel);
   void skipToNextStatement(size_t start);
 
@@ -77,6 +78,8 @@ class Parser {
   StmtPtr functionStatement();
   StmtPtr structStatement();
   StmtPtr enumStatement();
+  StmtPtr implStatement();
+  StmtPtr interfaceStatement();
   StmtPtr expressionStatement();
   StmtPtr simpleStatement();
 
@@ -90,8 +93,9 @@ class Parser {
 
   // Functions and types
   std::vector<Param> parameters(Tok close, bool typesOptional = false);
-  std::unique_ptr<Function> function(Ident name, bool isLambda);
-  std::vector<Ident> typeParameters();
+  enum class FunctionKind { Plain, Lambda, InImpl, InInterface };
+  std::unique_ptr<Function> function(Ident name, FunctionKind kind);
+  std::vector<TypeParam> typeParameters();
   bool atTypeArguments() const;
   std::vector<Type> typeArguments();
   void closeAngle();

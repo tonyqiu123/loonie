@@ -1,0 +1,8 @@
+struct Grid<T> { cells: [T], width: int }
+impl<T> Grid<T> {
+  fn at(self, x: int, y: int) -> T { return self.cells[y * self.width + x]; }
+  fn each<U>(self, f: fn(T) -> U) {
+    for y in 0..10 { f(self.at(0, y)); }
+  }
+}
+Grid(["a", "b"], 1).each(fn(s) => len(s));

@@ -27,7 +27,16 @@ ExprPtr Checker::infer(const syntax::Call& n, const syntax::Expr& e, const Type*
     }
   }
 
-  ExprPtr callee = infer(*n.callee);
+  ExprPtr callee;
+  if (const auto* field = std::get_if<syntax::Field>(&n.callee->node)) {
+    ExprPtr object = infer(*field->object);
+    if (int method = methodOf(object->type, field->name.text); method >= 0) {
+      return callOf({method}, *n.callee, n.args, e, expected, std::move(object));
+    }
+    callee = fieldOf(std::move(object), *field, *n.callee, true);
+  } else {
+    callee = infer(*n.callee);
+  }
   const Type* type = callee->type;
   if (!type->is(Kind::Function)) {
     if (!type->hasError) {
@@ -121,16 +130,19 @@ const Type* Checker::builtinResult(Builtin builtin, const syntax::Call& call,
   return types_.errorType;
 }
 
-// int(value). A char is stored as its number already, so only the type changes.
+// int(value). A char is stored as its number already, and so is a variant of an enum
+// without values inside, so only the type changes.
 ExprPtr Checker::toInt(const syntax::Expr& e, ExprPtr value) {
   const Type* type = value->type;
-  if (type->is(Kind::Char)) {
+  if (type->is(Kind::Char) || isPlainEnum(type)) {
+    if (auto* variant = std::get_if<EnumLit>(&value->node)) value->node = IntLit{variant->variant};
     value->type = types_.intType;
     return value;
   }
   if (!type->is(Kind::Float) && !type->hasError) {
     error({Code::WrongType, value->loc,
-           std::format("'int' converts a float or a char, but this is {}", type->name)});
+           std::format("'int' converts a float, a char or an enum without values, but this is {}",
+                       type->name)});
   }
   return makeExpr(e, types_.intType, builtinCallOf(Builtin::Int, std::move(value)));
 }

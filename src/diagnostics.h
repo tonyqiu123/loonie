@@ -48,6 +48,8 @@ namespace loonie {
   X(EndlessTypes, "E311")         \
   X(TypeArguments, "E312")        \
   X(CannotPropagate, "E313")      \
+  X(WrongImpl, "E314")            \
+  X(DoesNotFit, "E315")           \
   X(MissingReturn, "E401")        \
   X(MisplacedReturn, "E402")      \
   X(NotInALoop, "E403")           \

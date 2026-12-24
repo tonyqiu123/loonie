@@ -1,0 +1,10 @@
+runtime error: index 2 is out of range for an array of length 2
+ --> method_trace.loonie:3:55
+  |
+3 |   fn at(self, x: int, y: int) -> T { return self.cells[y * self.width + x]; }
+  |                                                       ^
+stack trace, most recent call first:
+  at Grid<string>.at (method_trace.loonie:3:55)
+  at Grid<string>.each<int> (method_trace.loonie:5:31)
+  at script (method_trace.loonie:8:25)
+exit code 70

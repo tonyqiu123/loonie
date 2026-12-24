@@ -1,0 +1,18 @@
+9.0 4.0
+Some(9) Some("ba") Some(1.5) Some('z')
+None Some([1, 3])
+2 1 2
+true true false true false true true
+Some(Version(major: 1, minor: 10)) 2
+true true true false true false
+true false false true
+version 2
+version 1
+true
+Best(value: "q", seen: 3)
+1 1
+[1, 2, 3] ["a", "b", "c"] [Version(major: 1, minor: 2), Version(major: 1, minor: 10)]
+true false true Some(High) 2
+2 true false
+Square(side: 4.0) Circle(radius: 2.0)
+true true false

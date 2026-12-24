@@ -54,7 +54,8 @@ error[E306]: cannot tell what 'T' is for this use of 'newArray'
 
 The body is checked for every type that could ever stand for `T`, before anyone calls it. So
 it can pass such values around, store them and print them, but nothing that only works for
-some types. If it needs more, it takes a function as a parameter.
+some types. If it needs more, it takes a function as a parameter, or asks for an
+[interface](methods.md#interfaces).
 
 ```loonie
 fn largest<T>(items: [T]) -> T {
@@ -70,7 +71,7 @@ error[E302]: operator '>' does not work on T
   |
 3 |   for x in items { if x > best { best = x; } }
   |                         ^
-  = help: T can be any type
+  = help: T can be any type; write <T: Ordered> for those that have 'compare'
 ```
 
 ```loonie

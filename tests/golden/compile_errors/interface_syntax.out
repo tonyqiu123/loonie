@@ -1,0 +1,37 @@
+error[E105]: a function in an interface needs 'self'
+ --> interface_syntax.loonie:1:18
+  |
+1 | interface A { fn a(x: int) -> int; }
+  |                  ^
+  = help: write it as the first parameter
+
+error[E105]: expected ';' after the function, which has no body here, found '{'
+ --> interface_syntax.loonie:2:33
+  |
+2 | interface B { fn b(self) -> int { return 1; } }
+  |                                 ^
+
+error[E105]: a function in an interface cannot have type parameters
+ --> interface_syntax.loonie:3:19
+  |
+3 | interface C { fn c<T>(self, x: T); }
+  |                   ^
+
+error[E105]: expected 'fn' or '}' in an interface, found 'x'
+ --> interface_syntax.loonie:4:15
+  |
+4 | interface D { x: int }
+  |               ^
+
+error[E109]: an interface can only be declared at the top level
+ --> interface_syntax.loonie:5:10
+  |
+5 | fn f() { interface E { fn e(self); } }
+  |          ^~~~~~~~~
+
+error[E105]: expected a name for the interface, found '>'
+ --> interface_syntax.loonie:6:8
+  |
+6 | fn g<T:>(x: T) {}
+  |        ^
+exit code 65

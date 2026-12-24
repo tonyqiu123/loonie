@@ -25,7 +25,7 @@ class Stage {
   void add(std::string title, std::string note, std::string field, Json content, size_t count);
 
   // A pass that left the program as it was. It gets no version of its own.
-  void addIdle(std::string pass) { idle_.push_back(std::move(pass)); }
+  void addIdle(std::string pass) { idle_.emplace_back(std::move(pass)); }
 
   Json take() &&;
 

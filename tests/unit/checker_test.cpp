@@ -117,6 +117,31 @@ TEST(checker_looks_at_each_value_once) {
   CHECK_EQ(matches, 3u);  // one for a, and one for b in each of A and B
 }
 
+TEST(checker_turns_methods_into_functions) {
+  auto tree = [](const std::string& code) {
+    Checked c(code);
+    CHECK(c.diagnostics.empty());
+    return dumpTree(c.program);
+  };
+  // Only what is called gets compiled, under a name that says which type it is for.
+  CHECK_EQ(tree("impl<T> [T] { fn first(self) -> T { return self[0]; } fn unused(self) {} }"
+                "print([5].first());"),
+           "Fn [int].first(self)\n"
+           "  Return\n"
+           "    Index : int\n"
+           "      Name self : [int]\n"
+           "      Int 0 : int\n"
+           "Call print : void\n"
+           "  Call [int].first : int\n"
+           "    Array : [int]\n"
+           "      Int 5 : int\n");
+  std::string less = tree("struct V { n: int } impl V {"
+                          "fn compare(self, other: V) -> int { return self.n - other.n; } }"
+                          "print(V(1) < V(2));");
+  CHECK(less.find("  Binary < : bool\n"
+                  "    Call V.compare : int\n") != std::string::npos);
+}
+
 TEST(checker_rewrites_shorthand) {
   auto tree = [](const std::string& code) { return dumpTree(Checked(code).program); };
   CHECK_EQ(tree("const N = 2 * 3; print(N);"), "Call print : void\n  Int 6 : int\n");

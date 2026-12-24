@@ -1,0 +1,30 @@
+struct Point { x: int, y: int }
+impl Point {
+  fn x(self) -> int { return self.x; }
+  fn sum(self) -> int { return self.x + self.y; }
+  fn sum(self, n: int) -> int { return n; }
+  fn origin() -> Point { return Point(0, 0); }
+}
+impl<T> Point { fn a(self) {} }
+impl<T> T { fn b(self) {} }
+impl int { fn b(self) {} }
+impl Missing { fn c(self) {} fn d(self) {} }
+impl<T> [T] { fn first(self) -> T { return self[0]; } }
+impl [int] { fn first(self) -> int { return self[1]; } }
+struct Box<T> { value: T }
+impl<T> Box<T> { fn empty() -> [T] { return []; } fn get(self) -> T { return self.value; } }
+let p = Point(1, 2);
+p.summ();
+p.sum(1);
+p.sum;
+p.origin();
+Point.sum();
+Point.orign();
+Point.origin(1);
+5.foo();
+"a".sum();
+let e = Box.empty();
+Box<int, int>.empty();
+Box(1).get().get();
+Box(true).get() + 1;
+let self = 1;

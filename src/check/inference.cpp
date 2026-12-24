@@ -15,19 +15,21 @@ using Kind = Type::Kind;
 // What a name stands for after an error about it has been reported.
 constexpr Checker::Callee kReported{-1};
 
-bool mentions(const Type* type, const Type* param) {
-  auto isInside = [&](const Type* part) { return mentions(part, param); };
-  return type == param || (type->element && isInside(type->element)) ||
-         (type->returnType && isInside(type->returnType)) ||
-         std::ranges::any_of(type->params, isInside) || std::ranges::any_of(type->args, isInside);
-}
-
-// The Name with the type arguments in f<int>, in Option<int>.None, or null.
+// The Name with the type arguments in f<int> or Option<int>.None, or null.
 const syntax::Name* nameWithArguments(const syntax::Expr& e) {
   if (const auto* field = std::get_if<syntax::Field>(&e.node)) {
     return std::get_if<syntax::Name>(&field->object->node);
   }
   return std::get_if<syntax::Name>(&e.node);
+}
+
+// `known`, with the values of `others` in the empty places.
+std::vector<const Type*> combined(std::vector<const Type*> known,
+                                  const std::vector<const Type*>& others) {
+  for (size_t i = 0; i < known.size(); ++i) {
+    if (!known[i]) known[i] = others[i];
+  }
+  return known;
 }
 
 }  // namespace
@@ -45,9 +47,12 @@ std::optional<Checker::Callee> Checker::calleeOf(const syntax::Expr& e, const Ty
   const Symbol* symbol = lookup(name->name);
   auto type = visible_->types.find(name->name);
   if (const auto* field = std::get_if<syntax::Field>(&e.node)) {
-    if (symbol || type == visible_->types.end()) return std::nullopt;
-    if (!declarations_[type->second].enumeration) return std::nullopt;
-    return variantOf(type->second, field->name);
+    if (symbol) return std::nullopt;  // a field or a method of a value
+    bool isEnum = type != visible_->types.end() && declarations_[type->second].enumeration;
+    if (isEnum && syntax::startsWithCapital(field->name.text)) {
+      return variantOf(type->second, field->name);
+    }
+    return functionOf(name->name, field->name);
   }
   if (symbol) {
     if (symbol->kind != Symbol::Kind::Generic) return std::nullopt;
@@ -136,7 +141,16 @@ bool Checker::needsExpectedType(const syntax::Expr& e) {
 // The type arguments written after a name. Empty places are still to be inferred.
 std::optional<Checker::Types> Checker::writtenArguments(const Declaration& decl,
                                                         const syntax::Expr& e) {
-  const syntax::Name& name = *nameWithArguments(e);
+  const auto* named = nameWithArguments(e);
+  if (!named || named->typeArgs.empty()) return Types(decl.params.size());
+  const syntax::Name& name = *named;
+  if (decl.self) {  // Stack<int>.new() says what the type is, and that says what T is
+    const Type* owner = resolveNamed({.loc = e.loc, .name = name.name, .args = name.typeArgs});
+    if (owner->hasError) return std::nullopt;
+    Types args(decl.params.size());
+    match(decl.self, owner, decl, args);
+    return args;
+  }
   Types args = resolve(name.typeArgs);
   if (!args.empty() && args.size() != decl.params.size()) {
     std::string takes = "no type arguments";
@@ -154,87 +168,103 @@ std::optional<Checker::Types> Checker::writtenArguments(const Declaration& decl,
 ExprPtr Checker::unclear(Callee callee, const Types& args, const syntax::Expr& e) {
   const Declaration& decl = declarations_[callee.declaration];
   size_t missing = std::ranges::find(args, nullptr) - args.begin();
+  std::string what = std::format("cannot tell what '{}' is for this use of '{}'",
+                                 decl.params[missing]->name, nameOf(callee));
+  if (decl.self) {
+    bool isInType = missing < decl.selfParams && decl.self->declaration >= 0;
+    return fail(e, {Code::UnclearType, e.loc, what,
+                    isInType ? std::format("write it out, as in {}<...>.{}(...)",
+                                           declarations_[decl.self->declaration].name, decl.name)
+                             : "give the variable for the result a type"});
+  }
   std::string example;
   for (const Type* arg : args) example += (example.empty() ? "" : ", ") + (arg ? arg->name : "...");
   example = std::format("{}<{}>", decl.name, example);
   if (decl.enumeration) example += "." + nameOf(callee);
-  return fail(e, {Code::UnclearType, e.loc,
-                  std::format("cannot tell what '{}' is for this use of '{}'",
-                              decl.params[missing]->name, nameOf(callee)),
-                  std::format("write it out, as in {}", example)});
+  return fail(e, {Code::UnclearType, e.loc, what, std::format("write it out, as in {}", example)});
 }
 
-// `name` is the expression that names the callee, and `e` is the whole call.
+bool Checker::checkArguments(Callee callee, const std::vector<syntax::ExprPtr>& argSyntax,
+                             const Types& hints, Types& known, std::vector<ExprPtr>& args) {
+  const Declaration& decl = declarations_[callee.declaration];
+  const Types& takes = decl.takes[callee.variant];
+  size_t first = args.size();
+  if (first > 0) match(takes[0], args[0]->type, decl, known);
+  bool isWrong = false;
+  args.resize(first + argSyntax.size());
+  std::vector<bool> waits;
+  for (const auto& arg : argSyntax) waits.push_back(needsExpectedType(*arg));
+  for (bool isLate : {false, true}) {
+    for (size_t i = 0; i < argSyntax.size(); ++i) {
+      if (waits[i] != isLate) continue;
+      const syntax::Expr& source = *argSyntax[i];
+      if (first + i >= takes.size()) {
+        args[first + i] = infer(source, types_.errorType);
+        continue;
+      }
+      const Type* take = takes[first + i];
+      args[first + i] = infer(source, substitute(take, decl, combined(known, hints)));
+      const Type* type = args[first + i]->type;
+      isWrong |= type->hasError;
+      if (match(take, type, decl, known)) continue;
+      // With [T] and not [_] for what is unknown.
+      const Type* want = substitute(take, decl, combined(known, decl.params));
+      error({Code::WrongType, source.loc,
+             std::format("argument {} of '{}' must be {}, but this is {}", i + 1, nameOf(callee),
+                         want->name, type->name),
+             conversionHelp(want, type)});
+      isWrong = true;
+    }
+  }
+  return !isWrong;
+}
+
+// `name` is the expression that names the callee, and `e` is the whole call. `self` is the
+// object of a method call.
 ExprPtr Checker::callOf(Callee callee, const syntax::Expr& name,
                         const std::vector<syntax::ExprPtr>& argSyntax, const syntax::Expr& e,
-                        const Type* expected) {
+                        const Type* expected, ExprPtr self) {
   if (callee.declaration < 0) {
     for (const auto& arg : argSyntax) infer(*arg, types_.errorType);
     return makeExpr(e, types_.errorType, NilLit{});
   }
   const Declaration& decl = declarations_[callee.declaration];
-  const Types& takes = decl.takes[callee.variant];
-  std::optional<Types> written = writtenArguments(decl, name);
-  bool isWrong = !written;
-  Types known = isWrong ? Types(decl.params.size(), types_.errorType) : *written;
-  // What the surroundings expect is only a hint. The arguments have the last word.
-  Types hints = known;
-  if (expected && !match(decl.gives, expected, decl, hints)) hints = known;
-  auto withHints = [&] {
-    Types all = known;
-    for (size_t i = 0; i < all.size(); ++i) {
-      if (!all[i]) all[i] = hints[i];
-    }
-    return all;
-  };
-
-  bool isEmptyVariant = decl.enumeration && takes.empty();
-  if (isEmptyVariant && std::holds_alternative<syntax::Call>(e.node)) {
+  size_t takes = decl.takes[callee.variant].size() - (self ? 1 : 0);
+  bool isWrong = false;
+  if (decl.enumeration && takes == 0 && std::holds_alternative<syntax::Call>(e.node)) {
     error({Code::WrongArgumentCount, e.loc,
            std::format("'{}' has no values inside", nameOf(callee)),
            std::format("write {} without parentheses", nameOf(callee))});
     isWrong = true;
-  } else if (argSyntax.size() != takes.size()) {
+  } else if (argSyntax.size() != takes) {
     error({Code::WrongArgumentCount, e.loc,
-           countMessage(nameOf(callee), takes.size(), false, argSyntax.size())});
+           countMessage(nameOf(callee), takes, false, argSyntax.size())});
     isWrong = true;
   }
-  std::vector<bool> waits;
-  for (const auto& arg : argSyntax) waits.push_back(needsExpectedType(*arg));
-  std::vector<ExprPtr> args(argSyntax.size());
-  for (bool isLate : {false, true}) {
-    for (size_t i = 0; i < args.size(); ++i) {
-      if (waits[i] != isLate) continue;
-      if (i >= takes.size()) {
-        args[i] = infer(*argSyntax[i], types_.errorType);
-        continue;
-      }
-      args[i] = infer(*argSyntax[i], substitute(takes[i], decl, withHints()));
-      const Type* type = args[i]->type;
-      if (!match(takes[i], type, decl, known)) {
-        Types shown = known;  // with [T] and not [_] for what is unknown
-        for (size_t j = 0; j < shown.size(); ++j) {
-          if (!shown[j]) shown[j] = decl.params[j];
-        }
-        const Type* want = substitute(takes[i], decl, shown);
-        error({Code::WrongType, argSyntax[i]->loc,
-               std::format("argument {} of '{}' must be {}, but this is {}", i + 1, nameOf(callee),
-                           want->name, type->name),
-               conversionHelp(want, type)});
-        isWrong = true;
-      }
-      isWrong |= type->hasError;
-    }
+  std::optional<Types> written;
+  if (self) {
+    written = Types(decl.params.size());
+  } else {
+    written = writtenArguments(decl, name);
   }
+  isWrong |= !written;
+  Types known = written ? *written : Types(decl.params.size(), types_.errorType);
+  // What the surroundings expect is only a hint. The arguments have the last word.
+  Types hints = known;
+  if (expected && !match(decl.gives, expected, decl, hints)) hints = known;
+  if (expected && expected->hasError) {
+    hints = combined(known, Types(known.size(), types_.errorType));
+  }
+  std::vector<ExprPtr> args;
+  if (self) args.push_back(std::move(self));
+  isWrong |= !checkArguments(callee, argSyntax, hints, known, args);
   if (isWrong) {
     const Type* type = decl.params.empty() ? decl.gives : types_.errorType;
     return makeExpr(e, type, NilLit{});
   }
-  known = withHints();
-  if (contains(known, nullptr)) {
-    if (expected && expected->hasError) return makeExpr(e, types_.errorType, NilLit{});
-    return unclear(callee, known, e);
-  }
+  known = combined(known, hints);
+  if (contains(known, nullptr)) return unclear(callee, known, e);
+  if (!checkBounds(decl, known, name.loc)) return makeExpr(e, types_.errorType, NilLit{});
 
   if (decl.function) {
     Symbol* copy = functionCopy(callee.declaration, known, e.loc);
@@ -265,6 +295,7 @@ ExprPtr Checker::valueOf(Callee callee, const syntax::Expr& e, const Type* expec
   if (!args) return makeExpr(e, types_.errorType, NilLit{});
   if (expected) match(types_.function(takes, decl.gives), expected, decl, *args);
   if (contains(*args, nullptr)) return unclear(callee, *args, e);
+  if (!checkBounds(decl, *args, e.loc)) return makeExpr(e, types_.errorType, NilLit{});
   Symbol* copy = functionCopy(callee.declaration, *args, e.loc);
   if (!copy) return makeExpr(e, types_.errorType, NilLit{});
   return makeExpr(e, copy->type, Name{copy});

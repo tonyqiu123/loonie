@@ -24,9 +24,12 @@ Block Checker::check(syntax::Block block, Diagnostics& diagnostics) {
   const syntax::Block& program = programs_.emplace_back(std::move(block));
   diagnostics_ = &diagnostics;
   functions_.clear();
+  declared_.clear();
   newCopies_.clear();
   reachable_ = true;
+  declareInterfaces(program);
   declareTypes(program);
+  declareInterfaceFunctions();
   declareFunctions(program);
   declareConstants(program);
   Block script = statements(program);
@@ -146,6 +149,8 @@ void Checker::declareFunctions(const syntax::Block& program) {
       } else {
         declareGenericFunction(function);
       }
+    } else if (const auto* impl = std::get_if<syntax::ImplStmt>(&stmt->node)) {
+      declareMethods(*impl);
     }
   }
 }

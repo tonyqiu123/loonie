@@ -10,38 +10,6 @@ namespace {
 
 using Kind = Type::Kind;
 
-std::string mixedHelp(BinaryOp op, const Type* left, const Type* right) {
-  if (left->isNumber() && right->isNumber()) {
-    return "there are no implicit conversions: use float(...) or int(...)";
-  }
-  bool hasChar = left->is(Kind::Char) || right->is(Kind::Char);
-  bool hasString = left->is(Kind::String) || right->is(Kind::String);
-  if (!hasChar || !hasString) return "";
-  return op == BinaryOp::Add ? "use str(...) to turn the char into a string"
-                             : "'a' is a char and \"a\" is a string";
-}
-
-bool supports(BinaryOp op, const Type* type) {
-  switch (op) {
-    case BinaryOp::Add: return type->isNumber() || type->is(Kind::String);
-    case BinaryOp::Sub:
-    case BinaryOp::Mul:
-    case BinaryOp::Div: return type->isNumber();
-    case BinaryOp::Eq:
-    case BinaryOp::Ne:
-      if (type->is(Kind::Enum)) {
-        return std::ranges::all_of(type->variants, &std::vector<const Type*>::empty,
-                                   &Variant::payload);
-      }
-      return !type->is(Kind::Array) && !type->is(Kind::Function) && !type->is(Kind::Parameter);
-    case BinaryOp::Lt:
-    case BinaryOp::Le:
-    case BinaryOp::Gt:
-    case BinaryOp::Ge: return type->isNumber() || type->is(Kind::Char);
-    default: return type->is(Kind::Int);
-  }
-}
-
 }  // namespace
 
 std::string conversionHelp(const Type* want, const Type* got) {
@@ -159,68 +127,6 @@ ExprPtr Checker::infer(const syntax::Name& n, const syntax::Expr& e, const Type*
   return value;
 }
 
-ExprPtr Checker::infer(const syntax::Unary& n, const syntax::Expr& e, const Type*) {
-  if (n.op == UnaryOp::Not) {
-    ExprPtr operand = expect(*n.operand, types_.boolType, "the operand of '!'");
-    return makeExpr(e, types_.boolType, Unary{n.op, std::move(operand)});
-  }
-  ExprPtr operand = infer(*n.operand);
-  const Type* type = operand->type;
-  bool works = n.op == UnaryOp::Negate ? type->isNumber() : type->is(Kind::Int);
-  if (!works && !type->hasError) {
-    return fail(e, {Code::OperatorType, e.loc,
-                    std::format("operator '{}' does not work on {}", spelling(n.op), type->name)});
-  }
-  if (n.op == UnaryOp::BitNot) {  // ~x is x ^ -1
-    ExprPtr allOnes = makeExpr(e, type, IntLit{-1});
-    return makeExpr(e, type, Binary{BinaryOp::BitXor, std::move(operand), std::move(allOnes)});
-  }
-  return makeExpr(e, type, Unary{n.op, std::move(operand)});
-}
-
-ExprPtr Checker::infer(const syntax::Binary& n, const syntax::Expr& e, const Type*) {
-  ExprPtr left, right;
-  if (n.op == BinaryOp::And || n.op == BinaryOp::Or) {
-    std::string what = std::format("each side of '{}'", spelling(n.op));
-    left = expect(*n.left, types_.boolType, what);
-    right = expect(*n.right, types_.boolType, what);
-    return makeExpr(e, types_.boolType, Binary{n.op, std::move(left), std::move(right)});
-  }
-  if (std::holds_alternative<syntax::NilLit>(n.left->node)) {
-    // In `nil == x` the right side has to be typed first.
-    right = infer(*n.right);
-    left = infer(*n.left, right->type);
-  } else {
-    left = infer(*n.left);
-    right = infer(*n.right, left->type);
-  }
-  const Type* type = binaryType(n.op, left->type, right->type, e.loc);
-  return makeExpr(e, type, Binary{n.op, std::move(left), std::move(right)});
-}
-
-// The type of `left op right`. Reports an error if the operator does not allow
-// them.
-const Type* Checker::binaryType(BinaryOp op, const Type* left, const Type* right, Loc loc) {
-  const Type* failed = isComparison(op) ? types_.boolType : types_.errorType;
-  if (left->hasError || right->hasError) return failed;
-  if (left != right) {
-    error({Code::OperatorType, loc,
-           std::format("operator '{}' cannot combine {} and {}", spelling(op), left->name,
-                       right->name),
-           mixedHelp(op, left, right)});
-    return failed;
-  }
-  if (!supports(op, left)) {
-    error({Code::OperatorType, loc,
-           std::format("operator '{}' does not work on {}", spelling(op), left->name),
-           left->is(Kind::Parameter) ? std::format("{} can be any type", left->name)
-           : left->is(Kind::Enum)    ? "use match to look inside"
-                                     : ""});
-    return failed;
-  }
-  return isComparison(op) ? types_.boolType : left;
-}
-
 ExprPtr Checker::infer(const syntax::Index& n, const syntax::Expr& e, const Type*) {
   ExprPtr object = infer(*n.object);
   ExprPtr index = expect(*n.index, types_.intType, "the index");
@@ -252,12 +158,13 @@ ExprPtr Checker::infer(const syntax::Slice& n, const syntax::Expr& e, const Type
 
 ExprPtr Checker::infer(const syntax::Field& n, const syntax::Expr& e, const Type* expected) {
   if (std::optional<Callee> callee = calleeOf(e, expected)) return valueOf(*callee, e, expected);
-  ExprPtr object = infer(*n.object);
+  return fieldOf(infer(*n.object), n, e, false);
+}
+
+ExprPtr Checker::fieldOf(ExprPtr object, const syntax::Field& n, const syntax::Expr& e,
+                         bool isCall) {
   const Type* type = object->type;
   if (type->hasError) return makeExpr(e, types_.errorType, NilLit{});
-  if (!type->is(Kind::Struct)) {
-    return fail(e, {Code::UnknownField, e.loc, std::format("{} has no fields", type->name)});
-  }
   std::set<std::string> known;
   for (size_t i = 0; i < type->fields.size(); ++i) {
     const FieldInfo& field = type->fields[i];
@@ -266,9 +173,24 @@ ExprPtr Checker::infer(const syntax::Field& n, const syntax::Expr& e, const Type
     }
     known.insert(field.name);
   }
+  if (methodOf(type, n.name.text) >= 0) {
+    return fail(e, {Code::NotAValue, e.loc,
+                    std::format("'{}' is a method, so it can only be called", n.name.text),
+                    std::format("a function that calls it is fn(x) => x.{}(...)", n.name.text)});
+  }
+  std::string help;
+  for (const auto& [name, numbers] : visible_->methods) {
+    if (methodOf(type, name) >= 0) known.insert(name);
+    if (type->declaration < 0 || name != n.name.text) continue;
+    const std::string& typeName = declarations_[type->declaration].name;
+    if (std::ranges::any_of(numbers, [&](int i) { return isOwner(declarations_[i], typeName); })) {
+      help = std::format("it has no self, so call it as {}.{}(...)", typeName, name);
+    }
+  }
   return fail(e, {Code::UnknownField, e.loc,
-                  std::format("struct '{}' has no field '{}'", type->name, n.name.text),
-                  suggest(n.name.text, known)});
+                  std::format("{} has no {} '{}'", type->name, isCall ? "method" : "field",
+                              n.name.text),
+                  help.empty() ? suggest(n.name.text, known) : help});
 }
 
 ExprPtr Checker::infer(const syntax::ArrayLit& n, const syntax::Expr& e, const Type* expected) {

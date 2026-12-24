@@ -199,6 +199,11 @@ class Generator:
                 lambda: f"len({e(r.choice(['string', '[int]', '[string]']))})",
                 lambda: f"{e('[int]')}[{r.choice(['0', '0', '0', '1'])}]",
                 lambda: f"{e('Pair')}.a",
+                lambda: f"{e('Pair')}.plus({e('int')}).a",
+                lambda: f"{e('Color')}.number()",
+                lambda: f"int({e('Color')})",
+                lambda: f"{e(r.choice(['string', '[int]', 'Color']))}.size()",
+                lambda: f"({e(r.choice(['string', 'int', 'char', 'bool', 'Color']))}).hash()",
                 lambda: f"int({r.choice(['1.5', '-2.5', e('float')])})",
                 lambda: f"{self.pick('fn(int) -> int') or self.lambda_()}({e('int')})",
             ])()
@@ -211,7 +216,13 @@ class Generator:
             ])()
         if type_ == "bool":
             t = r.choice(["int", "float", "char"])
+            # These go through the methods equals and compare.
+            equal = r.choice(["[int]", "[string]", "int?", "string?", "Result<int, string>"])
+            ordered = r.choice(["string", "[int]", "[string]", "Color"])
             return r.choice([
+                lambda: f"({e(equal)} {r.choice(['==', '!='])} {e(equal)})",
+                lambda: f"({e(ordered)} {r.choice(['<', '<=', '>', '>='])} {e(ordered)})",
+                lambda: f"isFirst({e(ordered)}, {e(ordered)})",
                 lambda: f"({e(t)} {r.choice(['<', '<=', '>', '>=', '==', '!='])} {e(t)})",
                 lambda: f"({e('bool')} {r.choice(['&&', '||', '==', '!='])} {e('bool')})",
                 lambda: f"!{e('bool')}",
@@ -264,6 +275,9 @@ class Generator:
             lambda: f"Two({e(other)}, {e(type_)}).second",
             lambda: f"apply({e(other)}, fn({name}) => {body})",
             lambda: f"choose({e('bool')}, {e(type_)}, {e(type_)})",
+            lambda: f"Two({e(other)}, {e(type_)}).swapped().first",
+            lambda: f"[{e(type_)}].at({r.choice(['0', '0', e('int')])}, {e(type_)})",
+            lambda: f"Two<{other}, {type_}>.of({e(other)}, {e(type_)}).second",
         ])()
 
     def slice(self, type_, depth):
@@ -423,6 +437,16 @@ class Generator:
             "enum Color { Red, Green, Blue }",
             "enum Shape { Circle(float), Rect(int, Color), Empty }",
             "enum Tree { Leaf, Node(Tree, int, Tree) }",
+            "impl Pair { fn plus(self, n: int) -> Pair { return Pair(self.a + n, self.b, self); } }",
+            "impl Color { fn number(self) -> int { return match self { Red => 1, Green => 2, Blue => 3 }; } "
+            "fn compare(self, other: Color) -> int { return self.number() - other.number(); } "
+            "fn size(self) -> int { return self.number().hash() & 3; } }",
+            "impl string { fn size(self) -> int { return len(self); } }",
+            "impl<T> [T] { fn size(self) -> int { return len(self); } "
+            "fn at(self, i: int, other: T) -> T { if i >= 0 && i < self.size() { return self[i]; } return other; } }",
+            "impl<A, B> Two<A, B> { fn swapped(self) -> Two<B, A> { return Two(self.second, self.first); } "
+            "fn of(a: A, b: B) -> Two<A, B> { return Two(a, b); } }",
+            "fn isFirst<T: Ordered>(a: T, b: T) -> bool { return a < b && !(b <= a); }",
             "fn identity<T>(x: T) -> T { return x; }",
             "fn apply<T, U>(x: T, f: fn(T) -> U) -> U { return f(x); }",
             "fn choose<T>(first: bool, a: T, b: T) -> T { if first { return a; } return [b][0]; }",

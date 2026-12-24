@@ -42,7 +42,8 @@ or by a pass right after it. Then both back ends support it at once.
 |---|---|
 | `x += e` on a variable | `AssignStmt` with a `Binary` |
 | `a[i] += e`, `p.x += e` | `AssignStmt` with `compound` set, since `a`, `i` and `p` may be evaluated only once. The order is: the parts of the target, the old value, `e`, the operator, the store |
-| Method call `a.f(b)` | `Call` of a top-level function with `a` as the first argument |
+| Method call `a.f(b)` | `Call` of a top-level function with `a` as the first argument. The function has a name such as `Stack<int>.push` |
+| `a < b` and `a == b` on types with methods for them | `a.compare(b) < 0` and `a.equals(b)` |
 | `for x in items` | `BlockStmt { let items; ForStmt over the positions { let x = items[position]; body } }` |
 | `f"a {x}"` | `"a " + str(x)`, strings joined from left to right |
 | `const` | nothing: the checker puts the literal in place of every use |

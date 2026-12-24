@@ -1,0 +1,131 @@
+error[E202]: Point already has a field 'x'
+ --> method_errors.loonie:3:6
+  |
+1 | struct Point { x: int, y: int }
+  |                - declared here
+...
+3 |   fn x(self) -> int { return self.x; }
+  |      ^
+
+error[E202]: Point already has a function 'sum'
+ --> method_errors.loonie:5:6
+  |
+4 |   fn sum(self) -> int { return self.x + self.y; }
+  |      --- first declared here
+5 |   fn sum(self, n: int) -> int { return n; }
+  |      ^~~
+
+error[E314]: 'T' is not part of Point
+ --> method_errors.loonie:8:6
+  |
+8 | impl<T> Point { fn a(self) {} }
+  |      ^
+  = help: so a call could not tell what it is
+
+error[E202]: int already has a function 'b'
+  --> method_errors.loonie:10:15
+   |
+ 9 | impl<T> T { fn b(self) {} }
+   |                - first declared here
+10 | impl int { fn b(self) {} }
+   |               ^
+
+error[E204]: unknown type 'Missing'
+  --> method_errors.loonie:11:6
+   |
+11 | impl Missing { fn c(self) {} fn d(self) {} }
+   |      ^~~~~~~
+
+error[E202]: [int] already has a function 'first'
+  --> method_errors.loonie:13:17
+   |
+12 | impl<T> [T] { fn first(self) -> T { return self[0]; } }
+   |                  ----- first declared here
+13 | impl [int] { fn first(self) -> int { return self[1]; } }
+   |                 ^~~~~
+
+error[E205]: Point has no method 'summ'
+  --> method_errors.loonie:17:3
+   |
+17 | p.summ();
+   |   ^~~~
+   = help: did you mean 'sum'?
+
+error[E303]: 'sum' takes 0 arguments, but got 1
+  --> method_errors.loonie:18:6
+   |
+18 | p.sum(1);
+   |      ^
+
+error[E206]: 'sum' is a method, so it can only be called
+  --> method_errors.loonie:19:3
+   |
+19 | p.sum;
+   |   ^~~
+   = help: a function that calls it is fn(x) => x.sum(...)
+
+error[E205]: Point has no method 'origin'
+  --> method_errors.loonie:20:3
+   |
+20 | p.origin();
+   |   ^~~~~~
+   = help: it has no self, so call it as Point.origin(...)
+
+error[E206]: 'sum' is a method, so it needs an object
+  --> method_errors.loonie:21:7
+   |
+21 | Point.sum();
+   |       ^~~
+   = help: call it as value.sum(...)
+
+error[E205]: 'Point' has no function 'orign'
+  --> method_errors.loonie:22:7
+   |
+22 | Point.orign();
+   |       ^~~~~
+   = help: did you mean 'origin'?
+
+error[E303]: 'origin' takes 0 arguments, but got 1
+  --> method_errors.loonie:23:13
+   |
+23 | Point.origin(1);
+   |             ^
+
+error[E205]: int has no method 'foo'
+  --> method_errors.loonie:24:3
+   |
+24 | 5.foo();
+   |   ^~~
+
+error[E205]: string has no method 'sum'
+  --> method_errors.loonie:25:5
+   |
+25 | "a".sum();
+   |     ^~~
+
+error[E306]: cannot tell what 'T' is for this use of 'empty'
+  --> method_errors.loonie:26:18
+   |
+26 | let e = Box.empty();
+   |                  ^
+   = help: write it out, as in Box<...>.empty(...)
+
+error[E312]: 'Box' takes 1 type argument, but got 2
+  --> method_errors.loonie:27:15
+   |
+27 | Box<int, int>.empty();
+   |               ^~~~~
+   = help: it is declared as Box<T>
+
+error[E205]: int has no method 'get'
+  --> method_errors.loonie:28:14
+   |
+28 | Box(1).get().get();
+   |              ^~~
+
+error[E302]: operator '+' cannot combine bool and int
+  --> method_errors.loonie:29:17
+   |
+29 | Box(true).get() + 1;
+   |                 ^
+exit code 65

@@ -37,7 +37,7 @@ error[E202]: 'Color' is already the name of an enum
 5 | let Color = 5;
   |     ^~~~~
 
-error[E205]: int has no fields
+error[E205]: int has no field 'Rd'
  --> enum_declarations.loonie:7:15
   |
 7 | let b = Color.Rd;

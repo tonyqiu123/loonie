@@ -121,7 +121,7 @@ ExprPtr Parser::prefix() {
     case Tok::Match: return matchExpression();
     case Tok::Fn: {
       Loc loc = advance().loc;
-      auto fn = function({loc, "<lambda>"}, true);
+      auto fn = function({loc, "<lambda>"}, FunctionKind::Lambda);
       return make(start, loc, Lambda{std::move(fn)});
     }
     case Tok::Minus:

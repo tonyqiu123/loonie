@@ -1,0 +1,11 @@
+Stack(items: [3, 4]) Stack(items: ["x"]) Stack(items: [1.5, 2.5])
+Stack(items: [3, 3])
+4 1
+3 0
+9.0 12.0 Circle(2.0)
+9 256 abababab Some(42) None
+6 Some("a") None
+Pair(first: "one", second: 1) [1, 2] Pair(first: 'c', second: true) Pair(first: 7, second: false)
+5
+Stack(items: []) 3.0
+true false 5

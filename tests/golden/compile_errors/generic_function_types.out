@@ -10,7 +10,7 @@ error[E302]: operator '==' does not work on T
   |
 6 | fn same<T>(a: T, b: T) -> bool { return a == b; }
   |                                           ^~
-  = help: T can be any type
+  = help: T can be any type; write <T: Equal> for those that have 'equals'
 
 error[E301]: the return value must be T, but this is int
  --> generic_function_types.loonie:7:33

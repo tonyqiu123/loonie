@@ -1,0 +1,7 @@
+fn f(self) {}
+impl int { fn f(a: int, self) {} }
+impl int { let x = 5; }
+fn g() { impl int { fn f(self) {} } }
+impl { fn f(self) {} }
+impl int { fn f(self: int) {} }
+impl int { fn h(self x: int) {} }

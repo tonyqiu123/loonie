@@ -69,6 +69,8 @@ Block Checker::statements(const syntax::Block& stmts) {
     // Declarations of types and constants and generic functions leave nothing to run.
     if (std::holds_alternative<syntax::StructStmt>(stmt->node)) continue;
     if (std::holds_alternative<syntax::EnumStmt>(stmt->node)) continue;
+    if (std::holds_alternative<syntax::ImplStmt>(stmt->node)) continue;
+    if (std::holds_alternative<syntax::InterfaceStmt>(stmt->node)) continue;
     if (std::holds_alternative<syntax::ConstStmt>(stmt->node)) continue;
     const auto* fn = std::get_if<syntax::FnStmt>(&stmt->node);
     if (fn && !fn->function->typeParams.empty()) continue;
@@ -306,12 +308,7 @@ StmtNode Checker::check(const syntax::ContinueStmt&, const syntax::Stmt& s) {
 StmtNode Checker::check(const syntax::FnStmt& n, const syntax::Stmt&) {
   const syntax::Function& fn = *n.function;
   if (!fn.typeParams.empty()) {
-    Declaration& decl = declarations_[names_.functions.at(fn.name.text)];
-    if (decl.function != &fn) return BlockStmt{};  // its name was already declared
-    decl.names = namesSoFar();
-    typeNames_ = {&fn.typeParams, decl.params};
-    function(fn, decl.takes[0], decl.gives);  // only to find errors
-    typeNames_ = {};
+    checkBody(declarations_[declared_.at(&fn)]);
     return BlockStmt{};
   }
   // Top-level functions already have a symbol. A nested one is declared before
@@ -323,8 +320,19 @@ StmtNode Checker::check(const syntax::FnStmt& n, const syntax::Stmt&) {
   return FnStmt{function(fn, symbol->type->params, symbol->type->returnType), symbol};
 }
 
-// See declareTypes.
+// See declareTypes and declareInterfaces.
 StmtNode Checker::check(const syntax::StructStmt&, const syntax::Stmt&) { return BlockStmt{}; }
 StmtNode Checker::check(const syntax::EnumStmt&, const syntax::Stmt&) { return BlockStmt{}; }
+StmtNode Checker::check(const syntax::InterfaceStmt&, const syntax::Stmt&) { return BlockStmt{}; }
+
+StmtNode Checker::check(const syntax::ImplStmt& n, const syntax::Stmt&) {
+  for (const auto& fn : n.functions) {
+    // One that could not be declared has no number.
+    if (auto found = declared_.find(fn.get()); found != declared_.end()) {
+      checkBody(declarations_[found->second]);
+    }
+  }
+  return BlockStmt{};
+}
 
 }  // namespace loonie

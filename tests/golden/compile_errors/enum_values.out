@@ -51,7 +51,7 @@ error[E302]: operator '==' does not work on Shape
    |
 10 | let h = Shape.Empty == Shape.Empty;
    |                     ^~
-   = help: use match to look inside
+   = help: it works on types with a method 'equals'
 
 error[E301]: the value of 'i' must be Figure, but this is Shape
   --> enum_values.loonie:11:23

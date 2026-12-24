@@ -18,7 +18,7 @@ error[E302]: operator '+' does not work on char
 3 | print('a' + 'b', int("5"), char('a'));
   |           ^
 
-error[E301]: 'int' converts a float or a char, but this is string
+error[E301]: 'int' converts a float, a char or an enum without values, but this is string
  --> char_and_string.loonie:3:22
   |
 3 | print('a' + 'b', int("5"), char('a'));

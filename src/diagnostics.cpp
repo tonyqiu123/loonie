@@ -52,6 +52,12 @@ std::vector<Diagnostic> Diagnostics::take() {
     return std::tie(a.loc.file, a.loc.line, a.loc.column) <
            std::tie(b.loc.file, b.loc.line, b.loc.column);
   });
+  // Something that is read several times, such as the type of an impl, is wrong only once.
+  auto isRepeated = [](const Diagnostic& a, const Diagnostic& b) {
+    return a.message == b.message && a.loc.file == b.loc.file && a.loc.line == b.loc.line &&
+           a.loc.column == b.loc.column;
+  };
+  all_.erase(std::unique(all_.begin(), all_.end(), isRepeated), all_.end());
   return std::exchange(all_, {});
 }
 

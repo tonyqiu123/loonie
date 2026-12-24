@@ -1,4 +1,4 @@
-error[E205]: struct 'Point' has no field 'z'
+error[E205]: Point has no field 'z'
  --> unknown_field.loonie:2:19
   |
 2 | print(Point(1, 2).z);

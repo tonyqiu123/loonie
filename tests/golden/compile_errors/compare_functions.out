@@ -1,0 +1,20 @@
+error[E302]: operator '==' does not work on fn()
+ --> compare_functions.loonie:2:9
+  |
+2 | print(f == f, [f] == [f], [f] < [f]);
+  |         ^~
+
+error[E302]: operator '==' does not work on [fn()]
+ --> compare_functions.loonie:2:19
+  |
+2 | print(f == f, [f] == [f], [f] < [f]);
+  |                   ^~
+  = help: it works on types with a method 'equals'
+
+error[E302]: operator '<' does not work on [fn()]
+ --> compare_functions.loonie:2:31
+  |
+2 | print(f == f, [f] == [f], [f] < [f]);
+  |                               ^
+  = help: it works on types with a method 'compare'
+exit code 65

@@ -1,4 +1,7 @@
 // Functions and types.
+#include <algorithm>
+#include <iterator>
+
 #include "syntax/parser_impl.h"
 
 namespace loonie::syntax {
@@ -8,6 +11,10 @@ std::vector<Param> Parser::parameters(Tok close, bool typesOptional) {
   std::vector<Param> params;
   while (!at(close)) {
     Param param{identifier("here"), std::nullopt};
+    if (param.name.text == "self" && !at(Tok::Colon)) {
+      fail({Code::UnexpectedToken, param.name.loc, "'self' does not belong here",
+            "it can only be the first parameter of a function in an impl"});
+    }
     if (!typesOptional || at(Tok::Colon)) {
       expect(Tok::Colon, std::format("and a type after '{}'", param.name.text));
       param.type = type();
@@ -19,15 +26,24 @@ std::vector<Param> Parser::parameters(Tok close, bool typesOptional) {
   return params;
 }
 
-std::unique_ptr<Function> Parser::function(Ident name, bool isLambda) {
+std::unique_ptr<Function> Parser::function(Ident name, FunctionKind kind) {
+  bool isLambda = kind == FunctionKind::Lambda;
   auto fn = std::make_unique<Function>();
   fn->name = std::move(name);
   if (!isLambda) fn->typeParams = typeParameters();
   expect(Tok::LeftParen, "to start the parameters");
-  fn->params = parameters(Tok::RightParen, isLambda);
+  bool canHaveSelf = kind == FunctionKind::InImpl || kind == FunctionKind::InInterface;
+  if (canHaveSelf && at(Tok::Identifier) && peek().text == "self") {
+    fn->hasSelf = true;
+    fn->params.push_back({identifier("here"), std::nullopt});
+    if (!accept(Tok::Comma) && !at(Tok::RightParen)) expect(Tok::RightParen, "after 'self'");
+  }
+  std::ranges::move(parameters(Tok::RightParen, isLambda), std::back_inserter(fn->params));
   if (accept(Tok::Arrow)) fn->returnType = type();
   if (isLambda && accept(Tok::FatArrow)) {
     fn->result = expression();
+  } else if (kind == FunctionKind::InInterface) {
+    expect(Tok::Semicolon, "after the function, which has no body here");
   } else {
     fn->body = block();
   }
@@ -36,14 +52,21 @@ std::unique_ptr<Function> Parser::function(Ident name, bool isLambda) {
 
 // --- Type parameters and arguments ---
 
-std::vector<Ident> Parser::typeParameters() {
-  std::vector<Ident> names;
-  if (!accept(Tok::Less)) return names;
+std::vector<TypeParam> Parser::typeParameters() {
+  std::vector<TypeParam> params;
+  if (!accept(Tok::Less)) return params;
   do {
-    names.push_back(identifier("for the type parameter"));
+    auto [loc, name] = identifier("for the type parameter");
+    TypeParam param{loc, std::move(name), {}};
+    if (accept(Tok::Colon)) {
+      do {
+        param.bounds.push_back(identifier("for the interface"));
+      } while (accept(Tok::Plus));
+    }
+    params.push_back(std::move(param));
   } while (accept(Tok::Comma));
   closeAngle();
-  return names;
+  return params;
 }
 
 // After a name: is `<` the start of type arguments, as in f<int>(x), or a comparison?

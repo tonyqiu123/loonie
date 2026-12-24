@@ -18,10 +18,9 @@ constexpr size_t kLongestName = 1000;
 
 // --- Declarations ---
 
-int Checker::newDeclaration(const syntax::Ident& name,
-                            const std::vector<syntax::Ident>& typeParams) {
-  Declaration decl{.name = name.text, .loc = name.loc, .params = {}};
-  for (const syntax::Ident& param : typeParams) {
+int Checker::newDeclaration(const syntax::Ident& name, std::vector<syntax::TypeParam> typeParams) {
+  Declaration decl{.name = name.text, .loc = name.loc, .typeParams = {}, .params = {}};
+  for (const syntax::TypeParam& param : typeParams) {
     for (size_t i = 0; i < decl.params.size(); ++i) {
       if (typeParams[i].text != param.text) continue;
       error({Code::AlreadyDeclared, param.loc,
@@ -29,7 +28,9 @@ int Checker::newDeclaration(const syntax::Ident& name,
              {{typeParams[i].loc, "first declared here"}}});
     }
     decl.params.push_back(types_.newParameter(param.text));
+    declareBounds(param, decl.params.back());
   }
+  decl.typeParams = std::move(typeParams);
   declarations_.push_back(std::move(decl));
   return static_cast<int>(declarations_.size()) - 1;
 }
@@ -37,14 +38,23 @@ int Checker::newDeclaration(const syntax::Ident& name,
 void Checker::declareGenericFunction(const syntax::Function& fn) {
   int number = newDeclaration(fn.name, fn.typeParams);
   names_.functions[fn.name.text] = number;
+  declared_[&fn] = number;
   Declaration& decl = declarations_[number];
   decl.function = &fn;
-  typeNames_ = {&fn.typeParams, decl.params};
+  typeNames_ = {decl.typeParams, decl.params};
   const Type* type = signature(fn);
   typeNames_ = {};
   decl.takes = {type->params};
   decl.gives = type->returnType;
   declare(fn.name, type, Symbol::Kind::Generic);
+}
+
+// Finds the errors that do not depend on the type arguments.
+void Checker::checkBody(Declaration& decl) {
+  decl.names = namesSoFar();
+  typeNames_ = {decl.typeParams, decl.params};
+  function(*decl.function, decl.takes[0], decl.gives);
+  typeNames_ = {};
 }
 
 // --- Copies ---
@@ -70,7 +80,11 @@ Symbol* Checker::functionCopy(int number, const Types& args, Loc loc) {
     Types params;
     for (const Type* type : decl.takes[0]) params.push_back(substitute(type, decl, args));
     const Type* type = types_.function(params, substitute(decl.gives, decl, args));
-    copy = newSymbol(withArguments(decl.name, args), type, Symbol::Kind::Function, decl.loc);
+    // Such as map<int, string>, or Stack<int>.push for a method.
+    std::string name = decl.self ? substitute(decl.self, decl, args)->name + "." : "";
+    Types own(args.begin() + static_cast<std::ptrdiff_t>(decl.selfParams), args.end());
+    name += withArguments(decl.name, own);
+    copy = newSymbol(std::move(name), type, Symbol::Kind::Function, decl.loc);
     copy->depth = 0;
     copy->topLevel = true;
     decl.functions[args] = copy;
@@ -90,7 +104,7 @@ Block Checker::copies() {
     Copy copy = newCopies_[i];
     const Declaration& decl = declarations_[copy.number];
     const syntax::Function& fn = *decl.function;
-    typeNames_ = {&fn.typeParams, copy.args};
+    typeNames_ = {decl.typeParams, copy.args};
     visible_ = decl.names.get();
     FnStmt stmt{function(fn, copy.symbol->type->params, copy.symbol->type->returnType),
                 copy.symbol};

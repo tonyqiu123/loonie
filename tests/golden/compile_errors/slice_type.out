@@ -17,9 +17,9 @@ error[E301]: the end of the slice must be int, but this is float
   |                  ^~~
   = help: use int(...) to convert a float, which drops the fraction
 
-error[E302]: operator '==' does not work on [int]
+error[E302]: operator '+' does not work on [int]
  --> slice_type.loonie:3:20
   |
-3 | print([1, 2][0..1] == [1]);
-  |                    ^~
+3 | print([1, 2][0..1] + [1]);
+  |                    ^
 exit code 65

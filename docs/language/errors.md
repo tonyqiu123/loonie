@@ -302,7 +302,7 @@ print(Point(1, 2).z);
 ```
 
 ```output
-error[E205]: struct 'Point' has no field 'z'
+error[E205]: Point has no field 'z'
  --> example.loonie:2:19
   |
 2 | print(Point(1, 2).z);
@@ -578,6 +578,47 @@ error[E313]: '?' can return early, so it needs a function that returns an Option
   |
 6 |   return half(half(n)?)?;
   |                        ^
+```
+
+## E314: an impl that cannot work
+
+A call finds the type parameters of an impl through the object, so the type has to contain them.
+
+```loonie
+struct Point { x: int, y: int }
+impl<T> Point {
+  fn show(self) { print(self); }
+}
+```
+
+```output
+error[E314]: 'T' is not part of Point
+ --> example.loonie:2:6
+  |
+2 | impl<T> Point {
+  |      ^
+  = help: so a call could not tell what it is
+```
+
+## E315: a type without the methods of an interface
+
+```loonie
+interface Shape { fn area(self) -> float; }
+fn show<T: Shape>(shape: T) { print(shape.area()); }
+struct Square { side: float }
+show(Square(2.0));
+```
+
+```output
+error[E315]: Square does not fit Shape, which 'show' needs
+ --> example.loonie:4:1
+  |
+1 | interface Shape { fn area(self) -> float; }
+  |           ----- declared here
+...
+4 | show(Square(2.0));
+  | ^~~~
+  = help: it has no fn area(self) -> float
 ```
 
 ## E401: a path without a return

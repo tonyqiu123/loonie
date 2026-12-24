@@ -1,4 +1,5 @@
 // Types: what a written type means, and the copies of structs and enums.
+#include <algorithm>
 #include <format>
 #include <utility>
 
@@ -22,6 +23,13 @@ std::string withArguments(const std::string& name, const std::vector<const Type*
   std::string text;
   for (const Type* arg : args) text += (text.empty() ? "" : ", ") + arg->name;
   return name + "<" + text + ">";
+}
+
+bool mentions(const Type* type, const Type* param) {
+  auto isInside = [&](const Type* part) { return mentions(part, param); };
+  return type == param || (type->element && isInside(type->element)) ||
+         (type->returnType && isInside(type->returnType)) ||
+         std::ranges::any_of(type->params, isInside) || std::ranges::any_of(type->args, isInside);
 }
 
 // The struct or enum with this name, or null if there is none.
@@ -56,7 +64,7 @@ const Type* Checker::resolveNamed(const syntax::Type& syntax) {
     if (builtin->name == name) simple = builtin;
   }
   for (size_t i = 0; i < typeNames_.types.size(); ++i) {
-    if ((*typeNames_.names)[i].text == name) simple = typeNames_.types[i];
+    if (typeNames_.names[i].text == name) simple = typeNames_.types[i];
   }
   if (simple && syntax.args.empty()) return simple;
 
@@ -64,6 +72,11 @@ const Type* Checker::resolveNamed(const syntax::Type& syntax) {
   if (simple || found == visible_->types.end()) {
     if (simple) {
       error({Code::TypeArguments, syntax.loc, std::format("'{}' takes no type arguments", name)});
+      return types_.errorType;
+    }
+    if (visible_->interfaces.contains(name)) {
+      error({Code::UnknownType, syntax.loc, std::format("'{}' is an interface, not a type", name),
+             std::format("use a type parameter, as in fn f<T: {}>(x: T)", name)});
       return types_.errorType;
     }
     std::set<std::string> known = {"int", "float", "bool", "char", "string"};
@@ -74,7 +87,10 @@ const Type* Checker::resolveNamed(const syntax::Type& syntax) {
   }
   const Declaration& decl = declarations_[found->second];
   Types args = resolve(syntax.args);
-  if (args.size() == decl.params.size()) return typeCopy(found->second, args, syntax.loc);
+  if (args.size() == decl.params.size()) {
+    if (!checkBounds(decl, args, syntax.loc)) return types_.errorType;
+    return typeCopy(found->second, args, syntax.loc);
+  }
   if (decl.params.empty()) {
     error({Code::TypeArguments, syntax.loc, std::format("'{}' takes no type arguments", name)});
   } else {
@@ -86,9 +102,11 @@ const Type* Checker::resolveNamed(const syntax::Type& syntax) {
   return types_.errorType;
 }
 
-const Type* Checker::signature(const syntax::Function& fn) {
+const Type* Checker::signature(const syntax::Function& fn, const Type* self) {
   Types params;
-  for (const syntax::Param& param : fn.params) params.push_back(resolve(*param.type));
+  for (const syntax::Param& param : fn.params) {
+    params.push_back(param.type ? resolve(*param.type) : self);
+  }
   return types_.function(std::move(params),
                          fn.returnType ? resolve(*fn.returnType) : types_.voidType);
 }
@@ -105,10 +123,8 @@ const Type* Checker::typeCopy(int number, const Types& args, Loc loc) {
 
   // The first copy is the declaration itself, with its own parameters as arguments.
   // Only that one reports what is wrong with the types inside.
-  const auto& typeParams = decl.structure ? decl.structure->typeParams
-                                          : decl.enumeration->typeParams;
   bool outerQuiet = std::exchange(isQuiet_, args != decl.params);
-  TypeNames outerNames = std::exchange(typeNames_, TypeNames{&typeParams, args});
+  TypeNames outerNames = std::exchange(typeNames_, TypeNames{decl.typeParams, args});
   const Names* outerVisible = std::exchange(visible_, decl.names.get());
   if (decl.structure) {
     declareFields(decl.structure->fields, *copy);

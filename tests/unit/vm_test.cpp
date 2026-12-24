@@ -77,6 +77,20 @@ TEST(vm_keeps_enums_between_repl_entries) {
   CHECK_EQ(repl.enter("print(match c { Red => 1, Green => 2 })"), "1\n");
 }
 
+TEST(vm_keeps_methods_between_repl_entries) {
+  Repl repl;
+  CHECK_EQ(repl.enter("struct P { x: int } let p = P(2);"), "");
+  CHECK_EQ(repl.enter("impl P { fn twice(self) -> int { return self.x * 2; } }"), "");
+  CHECK_EQ(repl.enter("p.twice()"), "4\n");
+  // The newest one counts, but functions that are compiled already keep what they had.
+  CHECK_EQ(repl.enter("fn old() -> int { return p.twice(); }"), "");
+  CHECK_EQ(repl.enter("impl P { fn twice(self) -> int { return self.x + self.x + 1; } }"), "");
+  CHECK_EQ(repl.enter("print(p.twice(), old())"), "5 4\n");
+  CHECK_EQ(repl.enter("interface Twice { fn twice(self) -> int; }"), "");
+  CHECK_EQ(repl.enter("fn four<T: Twice>(x: T) -> int { return x.twice() * 2; } four(p)"), "10\n");
+  CHECK_EQ(repl.enter("four(1)"), "error: int does not fit Twice, which 'four' needs");
+}
+
 TEST(vm_reports_the_whole_call_chain) {
   std::ostringstream out;
   Session session({}, out);

@@ -30,6 +30,8 @@ bool startsStatement(Tok kind) {
     case Tok::Fn:
     case Tok::Struct:
     case Tok::Enum:
+    case Tok::Impl:
+    case Tok::Interface:
     case Tok::If:
     case Tok::While:
     case Tok::For:
@@ -202,24 +204,31 @@ StmtPtr Parser::statement(bool topLevel) {
       return makeStmt(start, loc, BlockStmt{std::move(body)});
     }
     case Tok::Struct:
-    case Tok::Enum: {
-      bool isStruct = at(Tok::Struct);
-      if (!topLevel) {
-        fail({Code::NotAtTopLevel, loc,
-              std::format("{} can only be declared at the top level",
-                          isStruct ? "a struct" : "an enum")});
-      }
-      return isStruct ? structStatement() : enumStatement();
-    }
+      if (!topLevel) failBelowTopLevel("a struct");
+      return structStatement();
+    case Tok::Enum:
+      if (!topLevel) failBelowTopLevel("an enum");
+      return enumStatement();
+    case Tok::Impl:
+      if (!topLevel) failBelowTopLevel("an impl");
+      return implStatement();
+    case Tok::Interface:
+      if (!topLevel) failBelowTopLevel("an interface");
+      return interfaceStatement();
     case Tok::Fn:
       if (peek(1).kind != Tok::Identifier) return expressionStatement();
       if (!topLevel && peek(2).kind == Tok::Less) {
-        fail({Code::NotAtTopLevel, peek(1).loc,
-              "a generic function can only be declared at the top level"});
+        advance();
+        failBelowTopLevel("a generic function");
       }
       return functionStatement();
     default: return expressionStatement();
   }
+}
+
+void Parser::failBelowTopLevel(std::string_view what) {
+  fail({Code::NotAtTopLevel, peek().loc,
+        std::format("{} can only be declared at the top level", what)});
 }
 
 StmtPtr Parser::letStatement() {
@@ -327,26 +336,6 @@ StmtPtr Parser::forStatement() {
   }
   each.body = block();
   return makeStmt(start, loc, std::move(each));
-}
-
-StmtPtr Parser::functionStatement() {
-  Position start = begin();
-  advance();
-  Ident name = identifier("after 'fn'");
-  Loc loc = name.loc;
-  return makeStmt(start, loc, FnStmt{function(std::move(name), false)});
-}
-
-StmtPtr Parser::structStatement() {
-  Position start = begin();
-  advance();
-  Ident name = identifier("after 'struct'");
-  Loc loc = name.loc;
-  std::vector<Ident> typeParams = typeParameters();
-  expect(Tok::LeftBrace, "to start the fields");
-  std::vector<Param> fields = parameters(Tok::RightBrace);
-  StructStmt decl{std::move(name), std::move(typeParams), std::move(fields)};
-  return makeStmt(start, loc, std::move(decl));
 }
 
 StmtPtr Parser::expressionStatement() {

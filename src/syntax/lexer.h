@@ -30,6 +30,8 @@ namespace loonie {
   X(Fn, "fn")                    \
   X(Struct, "struct")            \
   X(Enum, "enum")                \
+  X(Impl, "impl")                \
+  X(Interface, "interface")      \
   X(Match, "match")              \
   X(If, "if")                    \
   X(Else, "else")                \

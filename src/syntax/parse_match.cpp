@@ -1,38 +1,7 @@
-// Enums, match and patterns.
+// match and patterns.
 #include "syntax/parser_impl.h"
 
 namespace loonie::syntax {
-namespace {
-
-bool isCapital(std::string_view name) { return name[0] >= 'A' && name[0] <= 'Z'; }
-
-}  // namespace
-
-StmtPtr Parser::enumStatement() {
-  Position start = begin();
-  advance();
-  EnumStmt decl{.name = identifier("after 'enum'"), .typeParams = typeParameters(), .variants = {}};
-  expect(Tok::LeftBrace, "to start the variants");
-  do {
-    if (at(Tok::RightBrace) && !decl.variants.empty()) break;  // after a last comma
-    EnumStmt::Variant variant{.name = identifier("for the variant"), .payload = {}};
-    // Patterns tell variants from new variables by the first letter.
-    if (!isCapital(variant.name.text)) {
-      report({Code::VariantName, variant.name.loc,
-              "the name of a variant starts with a capital letter"});
-    }
-    if (accept(Tok::LeftParen)) {
-      do {
-        variant.payload.push_back(type());
-      } while (accept(Tok::Comma));
-      expect(Tok::RightParen, "after the types");
-    }
-    decl.variants.push_back(std::move(variant));
-  } while (accept(Tok::Comma));
-  expect(Tok::RightBrace, "after the variants");
-  Loc loc = decl.name.loc;
-  return makeStmt(start, loc, std::move(decl));
-}
 
 ExprPtr Parser::matchExpression() {
   Position start = begin();
@@ -117,7 +86,7 @@ Pattern Parser::onePattern() {
 Pattern Parser::namedPattern(const Ident& name) {
   Pattern result{.loc = name.loc, .kind = Pattern::Kind::Variable, .name = name.text};
   if (name.text == "_") result.kind = Pattern::Kind::Any;
-  if (isCapital(name.text)) result.kind = Pattern::Kind::Variant;
+  if (startsWithCapital(name.text)) result.kind = Pattern::Kind::Variant;
   return result;
 }
 
@@ -125,7 +94,7 @@ Pattern Parser::namedPattern(const Ident& name) {
 bool Parser::atPatternLet() const {
   Token name = peek(1);
   Tok after = peek(2).kind;
-  return name.kind == Tok::Identifier && isCapital(name.text) &&
+  return name.kind == Tok::Identifier && startsWithCapital(name.text) &&
          (after == Tok::LeftParen || after == Tok::Dot);
 }
 

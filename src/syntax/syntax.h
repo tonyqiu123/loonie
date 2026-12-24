@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -29,6 +30,16 @@ struct Ident {
   Loc loc;
   std::string text;
 };
+
+// The T: Ordered + Printable in fn largest<T: Ordered + Printable>(...)
+struct TypeParam {
+  Loc loc;
+  std::string text;
+  std::vector<Ident> bounds;  // names of interfaces
+};
+
+// Whether a name is one of a variant, a struct or a constant when it stands in a pattern.
+inline bool startsWithCapital(std::string_view name) { return name[0] >= 'A' && name[0] <= 'Z'; }
 
 struct IntLit { int64_t value; };
 struct FloatLit { double value; };
@@ -96,16 +107,17 @@ struct Arm {
 
 struct Param {
   Ident name;
-  std::optional<Type> type;  // can be left out only in a lambda
+  std::optional<Type> type;  // left out in a lambda, and always for `self`
 };
 
 struct Function {
   Ident name;
-  std::vector<Ident> typeParams;  // the T in fn first<T>(...)
+  std::vector<TypeParam> typeParams;
   std::vector<Param> params;
   std::optional<Type> returnType;  // empty means void, or unknown if there is a `result`
   Block body;
   ExprPtr result;  // of a lambda fn(x) => result, which has no body
+  bool hasSelf = false;  // a method, whose first parameter is `self`
 };
 
 struct LetStmt { Ident name; std::optional<Type> type; ExprPtr init; };
@@ -131,17 +143,26 @@ struct BlockStmt { Block body; };
 struct BreakStmt {};
 struct ContinueStmt {};
 struct FnStmt { std::unique_ptr<Function> function; };
-struct StructStmt { Ident name; std::vector<Ident> typeParams; std::vector<Param> fields; };
+struct StructStmt { Ident name; std::vector<TypeParam> typeParams; std::vector<Param> fields; };
 struct EnumStmt {
   struct Variant { Ident name; std::vector<Type> payload; };
   Ident name;
-  std::vector<Ident> typeParams;
+  std::vector<TypeParam> typeParams;
   std::vector<Variant> variants;
 };
+// impl<T> Stack<T> { fn push(self, item: T) { ... } }
+struct ImplStmt {
+  std::vector<TypeParam> typeParams;
+  Type type;
+  std::vector<std::unique_ptr<Function>> functions;
+};
+// interface Ordered { fn compare(self, other: Self) -> int; }, functions without a body
+struct InterfaceStmt { Ident name; std::vector<std::unique_ptr<Function>> functions; };
 
 using StmtNode = std::variant<LetStmt, LetElseStmt, ConstStmt, AssignStmt, ExprStmt, IfStmt,
                               IfLetStmt, WhileStmt, WhileLetStmt, ForStmt, ForEachStmt, ReturnStmt,
-                              BlockStmt, BreakStmt, ContinueStmt, FnStmt, StructStmt, EnumStmt>;
+                              BlockStmt, BreakStmt, ContinueStmt, FnStmt, StructStmt, EnumStmt,
+                              ImplStmt, InterfaceStmt>;
 
 struct Stmt {
   Loc loc;  // the declared name if there is one, or else the first token

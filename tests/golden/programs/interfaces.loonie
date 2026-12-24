@@ -1,0 +1,100 @@
+// A type parameter can ask for methods. A type fits if it has them.
+interface Shape {
+  fn area(self) -> float;
+  fn scaled(self, by: float) -> Self;
+}
+struct Square { side: float }
+impl Square {
+  fn area(self) -> float { return self.side * self.side; }
+  fn scaled(self, by: float) -> Square { return Square(self.side * by); }
+}
+struct Circle { radius: float }
+impl Circle {
+  fn area(self) -> float { return 3.0 * self.radius * self.radius; }
+  fn scaled(self, by: float) -> Circle { return Circle(self.radius * by); }
+}
+fn growth<T: Shape>(shape: T, by: float) -> float {
+  return shape.scaled(by).area() / shape.area();
+}
+print(growth(Square(2.0), 3.0), growth(Circle(1.0), 2.0));
+
+// Operators on type parameters: Ordered is for <, and Equal for ==.
+fn largest<T: Ordered>(items: [T]) -> T? {
+  if len(items) == 0 { return None; }
+  let best = items[0];
+  for x in items { if x > best { best = x; } }
+  return Some(best);
+}
+fn count<T: Equal>(items: [T], wanted: T) -> int {
+  let n = 0;
+  for x in items { if x == wanted { n += 1; } }
+  return n;
+}
+let nothing: [int] = [];
+print(largest([3, 9, 4]), largest(["b", "ba", "a"]), largest([1.5, -2.0]), largest(['x', 'z']));
+print(largest(nothing), largest([[1, 2], [1, 3], [1]]));
+print(count([1, 2, 1], 1), count(["a", "b"], "b"), count([Some(1), None, Some(1)], Some(1)));
+
+// The methods behind the operators work for a program's own types as well.
+struct Version { major: int, minor: int }
+impl Version {
+  fn compare(self, other: Version) -> int {
+    if self.major != other.major { return self.major - other.major; }
+    return self.minor - other.minor;
+  }
+  fn equals(self, other: Version) -> bool { return self.compare(other) == 0; }
+}
+let old = Version(1, 2);
+let new = Version(1, 10);
+print(old < new, old <= new, old > new, old >= old, old == new, old != new, old == Version(1, 2));
+print(largest([old, new, Version(0, 99)]), count([old, new, old], Version(1, 2)));
+print("b" > "a", "a" < "ab", "" < "a", "b" >= "c", [1, 2] == [1, 2], [[1], []] == [[1], [2]]);
+print([1, 2] < [1, 3], [2] < [1, 3], Some(1) == None, Some("a") == Some("a"));
+
+// Each side is evaluated once, the left one first.
+fn noisy(n: int) -> Version { print("version", n); return Version(n, 0); }
+print(noisy(2) > noisy(1));
+
+// Several interfaces, and bounds on structs and impls.
+struct Best<T: Ordered> { value: T, seen: int }
+impl<T: Ordered> Best<T> {
+  fn add(self, x: T) { self.seen += 1; if x > self.value { self.value = x; } }
+}
+let best = Best("m", 1);
+best.add("c");
+best.add("q");
+print(best);
+fn firstOfLargest<T: Ordered + Equal>(items: [T]) -> int {
+  let Some(best) = largest(items) else { return -1; };
+  for i, x in items { if x == best { return i; } }
+  return -1;
+}
+print(firstOfLargest([2, 7, 1, 7]), firstOfLargest([old, new]));
+
+// Only arrays whose items can be compared have this method.
+impl<T: Ordered> [T] {
+  fn sorted(self) -> [T] {
+    let out = self[..];
+    for i in 1..len(out) {
+      let x = out[i];
+      let at = i;
+      while at > 0 && x < out[at - 1] { out[at] = out[at - 1]; at -= 1; }
+      out[at] = x;
+    }
+    return out;
+  }
+}
+print([3, 1, 2].sorted(), ["b", "c", "a"].sorted(), [new, old].sorted());
+
+// Enums without values inside need no methods for this. They are ordered as declared.
+enum Level { Low, Middle, High }
+print(Low < High, High <= Middle, Low == Low, largest([Low, High, Middle]), count([Low, Low], Low));
+print(int(High), Middle.hash() == Middle.hash(), Low.hash() == High.hash());
+
+// Methods for every type that fits an interface.
+impl<T: Shape> T {
+  fn half(self) -> T { return self.scaled(0.5); }
+}
+fn quarter<T: Shape>(shape: T) -> T { return shape.half().half(); }
+print(Square(8.0).half(), quarter(Circle(8.0)));
+print(1.hash() == 1.hash(), "ab".hash() == ("a" + "b").hash(), "ab".hash() == "ba".hash());

@@ -1,0 +1,120 @@
+error[E202]: interface 'Shape' is already declared
+ --> interface_errors.loonie:2:11
+  |
+1 | interface Shape { fn area(self) -> float; }
+  |           ----- first declared here
+2 | interface Shape { fn volume(self) -> float; }
+  |           ^~~~~
+
+error[E204]: unknown interface 'Nmaed'
+ --> interface_errors.loonie:8:20
+  |
+8 | fn both<T: Shape + Nmaed>(x: T) {}
+  |                    ^~~~~
+  = help: did you mean 'Named'?
+
+error[E302]: operator '>' does not work on T
+ --> interface_errors.loonie:9:39
+  |
+9 | fn largest<T>(a: T, b: T) -> T { if a > b { return a; } return b; }
+  |                                       ^
+  = help: T can be any type; write <T: Ordered> for those that have 'compare'
+
+error[E302]: operator '==' does not work on T
+  --> interface_errors.loonie:10:52
+   |
+10 | fn same<T: Ordered>(a: T, b: T) -> bool { return a == b; }
+   |                                                    ^~
+   = help: T can be any type; write <T: Equal> for those that have 'equals'
+
+error[E205]: T has no method 'area'
+  --> interface_errors.loonie:11:30
+   |
+11 | fn wrong<T: Named>(x: T) { x.area(); total([x]); }
+   |                              ^~~~
+
+error[E315]: T does not fit Shape, which 'total' needs
+  --> interface_errors.loonie:11:38
+   |
+ 1 | interface Shape { fn area(self) -> float; }
+   |           ----- declared here
+...
+11 | fn wrong<T: Named>(x: T) { x.area(); total([x]); }
+   |                                      ^~~~~
+   = help: it has no fn area(self) -> float
+
+error[E315]: Square does not fit Named, which 'show' needs
+  --> interface_errors.loonie:12:1
+   |
+ 3 | interface Named { fn name(self) -> string; fn renamed(self, to: string) -> Self; }
+   |           ----- declared here
+...
+12 | show(Square(1.0));
+   | ^~~~
+   = help: it has no fn renamed(self, string) -> Square
+
+error[E315]: int does not fit Named, which 'show' needs
+  --> interface_errors.loonie:13:1
+   |
+ 3 | interface Named { fn name(self) -> string; fn renamed(self, to: string) -> Self; }
+   |           ----- declared here
+...
+13 | show(5);
+   | ^~~~
+   = help: it has no fn name(self) -> string
+
+error[E315]: Square does not fit Shape, which 'total' needs
+  --> interface_errors.loonie:14:1
+   |
+ 1 | interface Shape { fn area(self) -> float; }
+   |           ----- declared here
+...
+14 | total([Square(1.0)]);
+   | ^~~~~
+   = help: it has no fn area(self) -> float
+
+error[E315]: Square does not fit Ordered, which 'Sorted' needs
+  --> interface_errors.loonie:16:8
+   |
+16 | let a: Sorted<Square> = Sorted([]);
+   |        ^~~~~~
+   = help: it has no fn compare(self, Square) -> int
+
+error[E315]: Square does not fit Ordered, which 'Sorted' needs
+  --> interface_errors.loonie:17:9
+   |
+17 | let b = Sorted([Square(1.0)]);
+   |         ^~~~~~
+   = help: it has no fn compare(self, Square) -> int
+
+error[E302]: operator '==' does not work on [Square]
+  --> interface_errors.loonie:18:23
+   |
+18 | let c = [Square(1.0)] == [];
+   |                       ^~
+   = help: it works on types with a method 'equals'
+
+error[E302]: operator '<' does not work on Square
+  --> interface_errors.loonie:19:21
+   |
+19 | let d = Square(1.0) < Square(2.0);
+   |                     ^
+   = help: it works on types with a method 'compare'
+
+error[E204]: 'Shape' is an interface, not a type
+  --> interface_errors.loonie:20:15
+   |
+20 | let e = fn(x: Shape) {};
+   |               ^~~~~
+   = help: use a type parameter, as in fn f<T: Shape>(x: T)
+
+error[E315]: int does not fit Named, which 'show' needs
+  --> interface_errors.loonie:21:9
+   |
+ 3 | interface Named { fn name(self) -> string; fn renamed(self, to: string) -> Self; }
+   |           ----- declared here
+...
+21 | let f = show<int>;
+   |         ^~~~
+   = help: it has no fn name(self) -> string
+exit code 65

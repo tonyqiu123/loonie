@@ -5,3 +5,113 @@ enum Option<T> { Some(T), None }
 
 // What an operation gives that can fail: a value, or an error that says why not.
 enum Result<T, E> { Ok(T), Err(E) }
+
+// What `==` and `!=` need for a type parameter, and for the items of an array.
+interface Equal { fn equals(self, other: Self) -> bool; }
+
+// What `<`, `<=`, `>` and `>=` need: less than 0 if self comes before other, 0 if neither
+// comes first, more than 0 if other does.
+interface Ordered { fn compare(self, other: Self) -> int; }
+
+// What the key of a map needs. Equal keys have the same hash.
+interface Key {
+  fn equals(self, other: Self) -> bool;
+  fn hash(self) -> int;
+}
+
+// Enums without values inside. The compiler decides which types these are, and int(...) gives
+// the number of the variant.
+interface PlainEnum {}
+
+impl<E: PlainEnum> E {
+  fn equals(self, other: E) -> bool { return int(self) == int(other); }
+  fn compare(self, other: E) -> int { return int(self) - int(other); }
+  fn hash(self) -> int { return int(self).hash(); }
+}
+
+impl int {
+  fn equals(self, other: int) -> bool { return self == other; }
+  fn compare(self, other: int) -> int {
+    if self < other { return -1; }
+    if self > other { return 1; }
+    return 0;
+  }
+  // Spreads keys that follow each other. The multiplier is 2^64 divided by the golden ratio.
+  fn hash(self) -> int {
+    let mixed = self * -7046029254386353131;
+    return mixed ^ (mixed >>> 32);
+  }
+}
+
+impl float {
+  fn equals(self, other: float) -> bool { return self == other; }
+  fn compare(self, other: float) -> int {
+    if self < other { return -1; }
+    if self > other { return 1; }
+    return 0;
+  }
+}
+
+impl bool {
+  fn equals(self, other: bool) -> bool { return self == other; }
+  fn hash(self) -> int { if self { return 1; } return 0; }
+}
+
+impl char {
+  fn equals(self, other: char) -> bool { return self == other; }
+  fn compare(self, other: char) -> int { return int(self) - int(other); }
+  fn hash(self) -> int { return int(self).hash(); }
+}
+
+impl string {
+  fn equals(self, other: string) -> bool { return self == other; }
+  // By the bytes. The start of a longer string comes before it.
+  fn compare(self, other: string) -> int {
+    for i, c in self {
+      if i == len(other) { return 1; }
+      if c != other[i] { return int(c) - int(other[i]); }
+    }
+    return len(self) - len(other);
+  }
+  // FNV-1a
+  fn hash(self) -> int {
+    let hash = -3750763034362895579;
+    for c in self { hash = (hash ^ int(c)) * 1099511628211; }
+    return hash ^ (hash >>> 32);
+  }
+}
+
+impl<T: Equal> [T] {
+  fn equals(self, other: [T]) -> bool {
+    if len(self) != len(other) { return false; }
+    for i, item in self { if item != other[i] { return false; } }
+    return true;
+  }
+}
+impl<T: Ordered> [T] {
+  fn compare(self, other: [T]) -> int {
+    for i, item in self {
+      if i == len(other) { return 1; }
+      let order = item.compare(other[i]);
+      if order != 0 { return order; }
+    }
+    return len(self) - len(other);
+  }
+}
+
+impl<T: Equal> Option<T> {
+  fn equals(self, other: T?) -> bool {
+    return match self {
+      Some(a) => match other { Some(b) => a == b, None => false },
+      None => match other { Some(_) => false, None => true },
+    };
+  }
+}
+impl<T: Equal, E: Equal> Result<T, E> {
+  fn equals(self, other: Result<T, E>) -> bool {
+    return match self {
+      Ok(a) => match other { Ok(b) => a == b, Err(_) => false },
+      Err(a) => match other { Ok(_) => false, Err(b) => a == b },
+    };
+  }
+}

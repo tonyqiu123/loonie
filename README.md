@@ -102,6 +102,9 @@ error[E301]: argument 1 of 'half' must be float, but this is int
   `fn(x) => x * 2` is short for one that returns a value.
 - Generic functions and types, `fn map<T, U>(items: [T], f: fn(T) -> U) -> [U]`. Calls infer
   the types, and every set of types gets compiled code of its own.
+- Methods for every type, `impl<T> Stack<T> { fn push(self, item: T) { ... } }`, and interfaces
+  that say what a type parameter must have, `fn largest<T: Ordered>(items: [T]) -> T?`. The
+  comparison operators work on every type with the right methods.
 - Enums with values inside, `enum Shape { Circle(float), Rect(float, float) }`, and `match` with
   nested patterns. It has to cover every value. `if let`, `while let` and `let ... else` test
   one pattern.

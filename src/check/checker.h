@@ -21,6 +21,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -55,6 +56,8 @@ class Checker {
     std::unordered_map<std::string, int> types;      // the numbers of structs and enums
     std::unordered_map<std::string, int> functions;  // the numbers of generic functions
     std::unordered_map<std::string, std::vector<Callee>> variants;
+    std::unordered_map<std::string, std::vector<int>> methods;  // all functions in impls
+    std::unordered_map<std::string, int> interfaces;
   };
   const Names& names() const { return names_; }
   void restore(Names names) { names_ = std::move(names); }
@@ -65,16 +68,21 @@ class Checker {
  private:
   using Types = std::vector<const Type*>;
 
-  // A struct, an enum or a generic function. Without type parameters it has one copy,
-  // for the empty list of type arguments.
+  // A struct, an enum, a generic function or a function in an impl. Without type
+  // parameters it has one copy, for the empty list of type arguments.
   struct Declaration {
     std::string name;
     Loc loc;
-    Types params;  // Kind::Parameter
+    std::vector<syntax::TypeParam> typeParams;  // those of an impl first
+    Types params;                           // Kind::Parameter, one for each of them
     // It is one of these.
     const syntax::Function* function = nullptr;
     const syntax::StructStmt* structure = nullptr;
     const syntax::EnumStmt* enumeration = nullptr;
+    // In `impl<T> Stack<T> { fn push(self, x: T) }`: the type Stack<T>, and how many of
+    // the parameters belong to the impl.
+    const Type* self = nullptr;
+    size_t selfParams = 0;
     // What a call takes and gives, written with the type parameters. An enum has a list
     // for each variant, the others have one.
     std::vector<Types> takes = {};
@@ -88,7 +96,7 @@ class Checker {
 
   // Type parameters have names while the declaration they belong to is checked.
   struct TypeNames {
-    const std::vector<syntax::Ident>* names = nullptr;
+    std::vector<syntax::TypeParam> names;
     Types types;
   };
 
@@ -119,16 +127,47 @@ class Checker {
   const Type* resolve(const syntax::Type& syntax);
   const Type* resolveNamed(const syntax::Type& syntax);
   Types resolve(const std::vector<syntax::Type>& types);
-  const Type* signature(const syntax::Function& fn);
+  const Type* signature(const syntax::Function& fn, const Type* self = nullptr);
 
   // Declarations with type parameters and their copies (generics.cpp)
-  int newDeclaration(const syntax::Ident& name, const std::vector<syntax::Ident>& typeParams);
+  int newDeclaration(const syntax::Ident& name, std::vector<syntax::TypeParam> typeParams);
   void declareGenericFunction(const syntax::Function& fn);
+  void checkBody(Declaration& decl);
   Block copies();
   bool acceptsTypeArguments(Declaration& decl, const Types& args, Loc loc);
   Symbol* functionCopy(int number, const Types& args, Loc loc);
   const Type* substitute(const Type* type, const Declaration& decl, const Types& args);
   bool match(const Type* pattern, const Type* type, const Declaration& decl, Types& args);
+
+  // Functions in impls (methods.cpp)
+  void declareMethods(const syntax::ImplStmt& impl);
+  bool canDeclareMethod(const syntax::Function& fn, const Type* self);
+  int methodOf(const Type* self, const std::string& name);
+  // A call that the program does not write out. The object is the first argument.
+  ExprPtr callMethod(int number, std::vector<ExprPtr> args, const syntax::Expr& e);
+  std::optional<Callee> functionOf(const std::string& type, const syntax::Ident& name);
+  bool isOwner(const Declaration& method, const std::string& type) const;
+  ExprPtr fieldOf(ExprPtr object, const syntax::Field& n, const syntax::Expr& e, bool isCall);
+
+  // Interfaces (interfaces.cpp)
+  struct Interface {
+    std::string name;
+    Loc loc;
+    const syntax::InterfaceStmt* syntax;
+    std::vector<int> functions;  // numbers in declarations_
+  };
+  void declareInterfaces(const syntax::Block& program);
+  void declareInterfaceFunctions();
+  void declareBounds(const syntax::TypeParam& param, const Type* type);
+  const Type* signatureFor(int method, const Type* self);
+  bool isPlainEnumInterface(const Interface& interface) const;
+  bool isPlainEnum(const Type* type) const;
+  int missingFor(const Type* type, const Interface& interface);
+  bool fitsInterface(const Type* type, int interface);
+  std::string whyNot(const Type* type, const Interface& interface);
+  // Whether the type arguments have what the declaration asks for. Null ones are skipped.
+  bool fitsBounds(const Declaration& decl, const Types& args);
+  bool checkBounds(const Declaration& decl, const Types& args, Loc loc);
 
   // Calls of declarations, and which copy they need (inference.cpp)
   std::optional<Callee> calleeOf(const syntax::Expr& e, const Type* expected);
@@ -138,9 +177,13 @@ class Checker {
   const std::string& nameOf(Callee callee) const;
   bool needsExpectedType(const syntax::Expr& e);
   std::optional<Types> writtenArguments(const Declaration& decl, const syntax::Expr& e);
+  // Whether the arguments of a call fit, and what they say about the type parameters.
+  // The object of a method call is the first of `args`.
+  bool checkArguments(Callee callee, const std::vector<syntax::ExprPtr>& argSyntax,
+                      const Types& hints, Types& known, std::vector<ExprPtr>& args);
   ExprPtr unclear(Callee callee, const Types& args, const syntax::Expr& e);
   ExprPtr callOf(Callee callee, const syntax::Expr& name, const std::vector<syntax::ExprPtr>& args,
-                 const syntax::Expr& e, const Type* expected);
+                 const syntax::Expr& e, const Type* expected, ExprPtr self = nullptr);
   ExprPtr valueOf(Callee callee, const syntax::Expr& e, const Type* expected);
 
   // Statements (statements.cpp)
@@ -167,6 +210,8 @@ class Checker {
   StmtNode check(const syntax::FnStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::StructStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::EnumStmt& n, const syntax::Stmt& s);
+  StmtNode check(const syntax::ImplStmt& n, const syntax::Stmt& s);
+  StmtNode check(const syntax::InterfaceStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::IfLetStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::WhileLetStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::LetElseStmt& n, const syntax::Stmt& s);
@@ -216,7 +261,11 @@ class Checker {
   ExprPtr infer(const syntax::Lambda& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::Match& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::Try& n, const syntax::Expr& e, const Type* expected);
+
+  // Operators (operators.cpp)
   const Type* binaryType(BinaryOp op, const Type* left, const Type* right, Loc loc);
+  int comparisonMethod(BinaryOp op, const Type* type);
+  ExprPtr compareWith(int method, BinaryOp op, ExprPtr left, ExprPtr right, const syntax::Expr& e);
 
   // Calls (calls.cpp)
   ExprPtr infer(const syntax::Call& n, const syntax::Expr& e, const Type* expected);
@@ -235,11 +284,16 @@ class Checker {
   const Names* visible_ = &names_;           // or older ones, while a copy is made
   std::shared_ptr<const Names> namesSoFar_;  // equal to names_, or null if that changed
   std::vector<const Type*> returnTypes_;  // one per function being checked
-  // The top-level functions of the current program.
+  // The top-level functions of the current program, and the numbers of those that are
+  // compiled in copies.
   std::unordered_map<const syntax::Function*, Symbol*> functions_;
+  std::unordered_map<const syntax::Function*, int> declared_;
 
   std::deque<syntax::Block> programs_;
   std::deque<Declaration> declarations_;
+  std::deque<Interface> interfaces_;
+  std::unordered_map<const Type*, std::vector<int>> bounds_;  // interfaces of type parameters
+  std::set<std::pair<const Type*, int>> asking_;              // what fitsInterface() is asking
   int preludeFile_ = -1;
   // Option and Result from the prelude, or -1.
   int option_ = -1, result_ = -1;
@@ -273,6 +327,8 @@ inline ExprPtr makeExpr(const syntax::Expr& e, const Type* type, ExprNode node) 
   return std::make_unique<Expr>(Expr{e.loc, e.range, type, std::move(node)});
 }
 
+// Whether `param` occurs in `type`, as T in [T].
+bool mentions(const Type* type, const Type* param);
 // The help line for a value of type `got` where `want` is needed, or "".
 std::string conversionHelp(const Type* want, const Type* got);
 // "Pair<int, bool>", or just the name if there are no arguments

@@ -1,4 +1,4 @@
-error[E205]: struct 'User' has no field 'nam'
+error[E205]: User has no field 'nam'
  --> suggest_field.loonie:2:17
   |
 2 | print(User("a").nam);

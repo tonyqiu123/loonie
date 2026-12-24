@@ -1,0 +1,6 @@
+interface A { fn a(x: int) -> int; }
+interface B { fn b(self) -> int { return 1; } }
+interface C { fn c<T>(self, x: T); }
+interface D { x: int }
+fn f() { interface E { fn e(self); } }
+fn g<T:>(x: T) {}
