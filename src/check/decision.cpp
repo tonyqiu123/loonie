@@ -152,7 +152,7 @@ DecisionPtr DecisionBuilder::openStruct(const Columns& columns, Rows rows, size_
     for (size_t i = 0; i < parts.size(); ++i) inside[i] = &parts[i];
     row.columns = replaceColumn(row.columns, column, inside);
   }
-  facts_[subject] = {subject->type->name, values};
+  facts_[subject] = {subject->type->shortName(), values};
   DecisionPtr next = decide(replaceColumn(columns, column, values), std::move(rows));
   facts_.erase(subject);
   return make(OpenStruct{subject, std::move(values), std::move(next)});

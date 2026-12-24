@@ -155,7 +155,8 @@ std::optional<Checker::Callee> Checker::functionOf(const syntax::Name& type,
            std::format("call it as value.{}(...)", name.text)});
   } else {
     error({Code::UnknownField, name.loc,
-           std::format("'{}' has no function '{}'", type.name, name.text), suggestFor(name, known)});
+           std::format("'{}' has no function '{}'", type.name, name.text),
+           suggestFor(name, known)});
   }
   return Callee{-1};
 }

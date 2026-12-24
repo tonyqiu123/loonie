@@ -135,11 +135,12 @@ TEST(parser_tells_patterns_from_names) {
 
 TEST(parser_tells_let_with_a_pattern_from_a_plain_let) {
   auto isPattern = [](const std::string& code) {
-    return std::holds_alternative<LetElseStmt>(parsed(code).at(0)->node);
+    return std::holds_alternative<LetPatternStmt>(parsed(code).at(0)->node);
   };
   CHECK(!isPattern("let a = b;"));
   CHECK(!isPattern("let A = b;"));
   CHECK(isPattern("let A = b else { return; };"));
+  CHECK(isPattern("let (a, b) = c;"));
   CHECK(isPattern("let A(c) = b else { return; };"));
   CHECK(isPattern("let A.B = c else { return; };"));
 }

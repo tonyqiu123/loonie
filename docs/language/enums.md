@@ -215,6 +215,8 @@ print(firstWord("hello there"), firstWord("bye"));
 hello bye
 ```
 
+A pattern that fits every value needs no `else`: `let Point(x, y) = p;` takes a struct apart.
+
 ## Result and `?`: errors that travel
 
 `enum Result<T, E> { Ok(T), Err(E) }` is for an operation that can fail and says why. A `?`

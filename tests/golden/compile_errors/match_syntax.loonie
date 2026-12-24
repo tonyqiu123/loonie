@@ -3,5 +3,5 @@ match 5 { 1 => 2 3 => 4 }
 match 5 { 1.5 => {} }
 match 5 { 1 { } }
 if let Some(x) { }
-let Some(x) = None;
+let Some(x) := None;
 match 5 { Some( => {} }

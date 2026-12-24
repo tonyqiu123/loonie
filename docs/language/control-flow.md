@@ -69,6 +69,8 @@ for i, word in words {
 1: two has an o
 ```
 
+A loop can also run over [containers of your own](data.md#containers-of-your-own).
+
 ## break and continue
 
 `break` leaves the innermost loop. `continue` starts its next round.

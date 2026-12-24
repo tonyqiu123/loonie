@@ -1,23 +1,22 @@
 // Files that others import, and the names that an import brings in.
 #include <algorithm>
 #include <format>
-#include <type_traits>
 #include <utility>
+#include <variant>
 
 #include "check/checker.h"
 
 namespace loonie {
 namespace {
 
+template <typename... Nodes>
+bool isOneOf(const syntax::Stmt& stmt) {
+  return (std::holds_alternative<Nodes>(stmt.node) || ...);
+}
+
 bool isDeclaration(const syntax::Stmt& stmt) {
-  return std::visit(
-      []<typename Node>(const Node&) {
-        return std::is_same_v<Node, syntax::ImportStmt> || std::is_same_v<Node, syntax::ConstStmt> ||
-               std::is_same_v<Node, syntax::FnStmt> || std::is_same_v<Node, syntax::StructStmt> ||
-               std::is_same_v<Node, syntax::EnumStmt> || std::is_same_v<Node, syntax::ImplStmt> ||
-               std::is_same_v<Node, syntax::InterfaceStmt>;
-      },
-      stmt.node);
+  return isOneOf<syntax::ImportStmt, syntax::ConstStmt, syntax::FnStmt, syntax::StructStmt,
+                 syntax::EnumStmt, syntax::ImplStmt, syntax::InterfaceStmt>(stmt);
 }
 
 }  // namespace
@@ -80,7 +79,8 @@ void Checker::declareImports(const syntax::Block& program, const std::vector<int
     if (!import) continue;
     const auto& [loc, name] = import->name;
     if (names_.imports.contains(name) && !repl_) {
-      error({Code::AlreadyDeclared, loc, std::format("there is an import called '{}' already", name),
+      error({Code::AlreadyDeclared, loc,
+             std::format("there is an import called '{}' already", name),
              std::format("give one of them another name, as in import {} as other;", name)});
     }
     names_.imports[name] = modules_[numbers[next++]];

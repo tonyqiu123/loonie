@@ -152,7 +152,7 @@ void append(std::string& out, Value value, const Type* type, bool quoted, int de
         out += "nil";
         break;
       }
-      std::string name = type->name.substr(0, type->name.find('<'));  // Pair, not Pair<int, int>
+      std::string name = type->shortName();
       if (depth == kMaxPrintDepth) {
         out += name + "(...)";
         break;
@@ -160,7 +160,8 @@ void append(std::string& out, Value value, const Type* type, bool quoted, int de
       Value* fields = value.as<StructObject>()->fields();
       out += name + "(";
       for (size_t i = 0; i < type->fields.size(); ++i) {
-        out += (i ? ", " : "") + type->fields[i].name + ": ";
+        if (i) out += ", ";
+        if (!type->isTuple()) out += type->fields[i].name + ": ";
         append(out, fields[i], type->fields[i].type, true, depth + 1);
       }
       out += ")";

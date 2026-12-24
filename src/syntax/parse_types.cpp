@@ -155,9 +155,12 @@ Type Parser::type() {
 Type Parser::plainType() {
   Loc loc = peek().loc;
   if (accept(Tok::LeftParen)) {
-    Type inner = type();
+    Type tuple{.loc = loc, .kind = Type::Kind::Tuple};
+    do {
+      tuple.args.push_back(type());
+    } while (accept(Tok::Comma) && !(at(Tok::RightParen) && tuple.args.size() > 1));
     expect(Tok::RightParen, "after the type");
-    return inner;
+    return tuple.args.size() == 1 ? std::move(tuple.args[0]) : tuple;
   }
   if (accept(Tok::LeftBracket)) {
     Type array{.loc = loc, .kind = Type::Kind::Array};

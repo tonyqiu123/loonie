@@ -1,0 +1,92 @@
+// x[i] is x.at(i) for a type of the program, and x[i] = v is x.set(i, v).
+struct Grid<T> { width: int, cells: [T] }
+impl<T> Grid<T> {
+  fn new(width: int, height: int, value: T) -> Grid<T> {
+    return Grid(width, [value; width * height]);
+  }
+  fn at(self, place: (int, int)) -> T { return self.cells[place.1 * self.width + place.0]; }
+  fn set(self, place: (int, int), value: T) { self.cells[place.1 * self.width + place.0] = value; }
+  fn rows(self) -> fn() -> [T]? {
+    let row = 0;
+    return fn() -> [T]? {
+      if row * self.width >= len(self.cells) { return None; }
+      row += 1;
+      return Some(self.cells[(row - 1) * self.width..row * self.width]);
+    };
+  }
+  // for asks for this one
+  fn iterate(self) -> fn() -> ((int, int), T)? {
+    let i = -1;
+    return fn() -> ((int, int), T)? {
+      i += 1;
+      if i == len(self.cells) { return None; }
+      return Some(((i % self.width, i / self.width), self.cells[i]));
+    };
+  }
+}
+
+let grid = Grid.new(3, 2, 0);
+grid[(1, 0)] = 5;
+grid[(2, 1)] = 7;
+print(grid[(1, 0)], grid[(0, 0)], grid);
+grid[(1, 0)] += 10;
+grid[(1, 0)] *= 2;
+(grid[(0, 0)], grid[(2, 1)]) = (grid[(2, 1)], grid[(1, 0)]);
+for row in grid.rows() { print(row); }
+for ((x, y), value) in grid {
+  if value > 0 { print(f"{x},{y}: {value}"); }
+}
+for i, (_, value) in grid {
+  if i % 2 == 0 { continue; }
+  if i > 3 { break; }
+  print(i, value);
+}
+
+// Any function that gives an Option works, so a loop can run over things that are never
+// in memory together.
+fn squares(limit: int) -> fn() -> int? {
+  let n = 0;
+  return fn() -> int? {
+    n += 1;
+    if n * n > limit { return None; }
+    return Some(n * n);
+  };
+}
+fn filter<T>(next: fn() -> T?, wanted: fn(T) -> bool) -> fn() -> T? {
+  return fn() -> T? {
+    for item in next {
+      if wanted(item) { return Some(item); }
+    }
+    return None;
+  };
+}
+for n in filter(squares(100), fn(n) => n % 2 == 0) { print(n); }
+let functions: [fn() -> int] = [];
+for i, n in squares(9) { push(functions, fn() => i * 100 + n); }
+for f in functions { print(f()); }
+
+// Methods count what they are asked for: every part of the place is evaluated once.
+struct Log { asked: [string] }
+impl Log {
+  fn at(self, name: string) -> int {
+    push(self.asked, "at " + name);
+    return len(self.asked);
+  }
+  fn set(self, name: string, value: int) { push(self.asked, f"set {name} {value}"); }
+}
+let log = Log([]);
+fn name() -> string {
+  push(log.asked, "name");
+  return "x";
+}
+log[name()] += 10;
+log[name()] = 3;
+print(log);
+
+// Interfaces can ask for them, too.
+interface Numbers { fn at(self, i: int) -> int; }
+impl [int] {
+  fn at(self, i: int) -> int { return self[i]; }
+}
+fn firstOf<T: Numbers>(items: T) -> int { return items[0]; }
+print(firstOf([4, 5]));

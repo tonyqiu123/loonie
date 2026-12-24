@@ -75,8 +75,8 @@ class Parser {
   StmtPtr statement(bool topLevel);
   StmtPtr importStatement();
   StmtPtr letStatement();
-  StmtPtr letElseStatement();
-  StmtPtr letElseRest(Position start, Loc loc, Pattern pattern, ExprPtr init);
+  StmtPtr patternLetStatement();
+  StmtPtr patternLetRest(Position start, Loc loc, LetPatternStmt let);
   StmtPtr constStatement();
   StmtPtr ifStatement();
   StmtPtr whileStatement();
@@ -96,6 +96,7 @@ class Parser {
   Pattern pattern();
   Pattern onePattern();
   static Pattern namedPattern(const Ident& name);
+  std::vector<Pattern> patterns();
   bool atPatternLet() const;
 
   // Functions and types
@@ -114,6 +115,7 @@ class Parser {
   ExprPtr prefix();
   ExprPtr infix(ExprPtr left);
   ExprPtr arrayLiteral(Position begin, Loc loc);
+  ExprPtr parentheses();
   ExprPtr indexOrSlice(ExprPtr object, Loc loc);
   ExprPtr interpolation();
   std::vector<ExprPtr> expressions(Tok close, std::string_view where);

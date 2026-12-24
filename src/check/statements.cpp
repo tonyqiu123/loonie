@@ -62,7 +62,7 @@ Block Checker::statements(const syntax::Block& stmts) {
   Block result;
   for (const auto& stmt : stmts) {
     StmtNode node = std::visit([&](const auto& n) { return check(n, *stmt); }, stmt->node);
-    if (std::holds_alternative<syntax::LetElseStmt>(stmt->node)) {
+    if (std::holds_alternative<syntax::LetPatternStmt>(stmt->node)) {
       std::ranges::move(std::get<BlockStmt>(node).body, std::back_inserter(result));
       continue;
     }
@@ -104,60 +104,6 @@ StmtNode Checker::check(const syntax::LetStmt& n, const syntax::Stmt&) {
 StmtNode Checker::check(const syntax::ConstStmt& n, const syntax::Stmt&) {
   if (!scopes_.empty()) declareConstant(n);  // the others exist already
   return BlockStmt{};
-}
-
-// Reports a target that has a place but may not change.
-bool Checker::canAssign(const Expr& target, Loc loc) {
-  if (isLiteral(target)) {  // the checker has put the value in place of the name
-    error({Code::CannotChange, loc, "cannot assign to a constant", "declare it with let"});
-    return false;
-  }
-  if (const auto* name = std::get_if<Name>(&target.node)) {
-    Symbol& symbol = *name->symbol;
-    if (symbol.kind == Symbol::Kind::Function) {
-      error({Code::CannotChange, loc, std::format("cannot assign to function '{}'", symbol.name)});
-      return false;
-    }
-    if (symbol.kind == Symbol::Kind::LoopVariable) {
-      error({Code::CannotChange, loc,
-             std::format("cannot assign to loop variable '{}'", symbol.name),
-             "copy it into a new variable, or use a while loop"});
-      return false;
-    }
-    symbol.assigned = true;
-  } else if (const auto* index = std::get_if<Index>(&target.node)) {
-    if (index->object->type->is(Kind::String)) {
-      error({Code::CannotChange, target.loc, "strings cannot be changed in place"});
-      return false;
-    }
-  }
-  return true;
-}
-
-StmtNode Checker::check(const syntax::AssignStmt& n, const syntax::Stmt& s) {
-  AssignStmt assign{.target = infer(*n.target), .value = {}, .compound = {}};
-  const Type* type = assign.target->type;
-  if (!canAssign(*assign.target, s.loc)) type = types_.errorType;
-  const auto* name = std::get_if<Name>(&assign.target->node);
-  if (!n.compound) {
-    assign.value = expect(*n.value, type,
-                          name ? std::format("the value of '{}'", name->symbol->name)
-                               : "the assigned value");
-    return assign;
-  }
-
-  auto [op, opLoc] = *n.compound;
-  assign.value = infer(*n.value, type);
-  const Type* result = binaryType(op, type, assign.value->type, opLoc);
-  if (name) {
-    // A variable can be read twice without harm, so x += e becomes x = x + e.
-    ExprPtr old = makeExpr(*n.target, type, Name{name->symbol});
-    assign.value = std::make_unique<Expr>(
-        Expr{opLoc, s.range, result, Binary{op, std::move(old), std::move(assign.value)}});
-  } else {
-    assign.compound = {op, opLoc};
-  }
-  return assign;
 }
 
 StmtNode Checker::check(const syntax::ExprStmt& n, const syntax::Stmt&) {
@@ -212,51 +158,6 @@ Block Checker::loopBody(const syntax::Block& stmts) {
   loops_.pop_back();
   reachable_ = before;
   return body;
-}
-
-// `for i, x in items { ... }` becomes a loop over the positions:
-//
-//   { let items = items; for i in 0..len(items) { let x = items[i]; { ... } } }
-//
-// So the length is read once, before the first round. In a string x is a char.
-StmtNode Checker::check(const syntax::ForEachStmt& n, const syntax::Stmt&) {
-  const syntax::Expr& e = *n.items;
-  ExprPtr items = infer(e);
-  const Type* type = items->type;
-  const Type* element = types_.errorType;
-  if (type->is(Kind::Array)) {
-    element = type->element;
-  } else if (type->is(Kind::String)) {
-    element = types_.charType;
-  } else if (!type->hasError) {
-    error({Code::NotIndexable, e.loc, std::format("cannot loop over {}", type->name),
-           type->is(Kind::Int) ? "write a range, as in for i in 0..n" : ""});
-  }
-
-  scopes_.emplace_back();
-  Symbol* all = newSymbol("items", type, Symbol::Kind::Variable, e.loc);
-  Symbol* position =
-      n.index ? declare(*n.index, types_.intType, Symbol::Kind::LoopVariable)
-              : newSymbol("position", types_.intType, Symbol::Kind::LoopVariable, e.loc);
-  Symbol* item = declare(n.item, element, Symbol::Kind::LoopVariable);
-  auto nameOf = [&](Symbol* symbol) { return makeExpr(e, symbol->type, Name{symbol}); };
-  auto statement = [&](Loc loc, StmtNode node) {
-    return std::make_unique<Stmt>(Stmt{loc, e.range, std::move(node)});
-  };
-
-  ForStmt loop{.from = makeExpr(e, types_.intType, IntLit{0}),
-               .to = makeExpr(e, types_.intType, builtinCallOf(Builtin::Len, nameOf(all))),
-               .body = {},
-               .symbol = position};
-  ExprPtr current = makeExpr(e, element, Index{nameOf(all), nameOf(position)});
-  loop.body.push_back(statement(n.item.loc, LetStmt{std::move(current), item}));
-  loop.body.push_back(statement(n.item.loc, BlockStmt{loopBody(n.body)}));
-  scopes_.pop_back();
-
-  BlockStmt result;
-  result.body.push_back(statement(e.loc, LetStmt{std::move(items), all}));
-  result.body.push_back(statement(n.item.loc, std::move(loop)));
-  return result;
 }
 
 StmtNode Checker::check(const syntax::ReturnStmt& n, const syntax::Stmt& s) {

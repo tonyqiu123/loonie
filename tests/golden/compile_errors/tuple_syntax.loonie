@@ -1,0 +1,10 @@
+let a = 1;
+let b = 2;
+(a, 1) = (1, 2);
+(a, b) += (1, 2);
+let single = (1,);
+let none = ();
+let type: () = 1;
+let pair = (1, 2);
+print(pair.0x1, pair.x.0, pair.1.5);
+fn f((a, b): (int, int)) {}

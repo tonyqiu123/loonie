@@ -29,11 +29,11 @@ error[E105]: expected '=' after the pattern, found '{'
 5 | if let Some(x) { }
   |                ^
 
-error[E105]: expected 'else' after the value, because the pattern may not fit, found ';'
- --> match_syntax.loonie:6:19
+error[E107]: expected a type, found '='
+ --> match_syntax.loonie:6:14
   |
-6 | let Some(x) = None;
-  |                   ^
+6 | let Some(x) := None;
+  |              ^
 
 error[E112]: expected a pattern, found '=>'
  --> match_syntax.loonie:7:17

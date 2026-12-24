@@ -60,6 +60,48 @@ stack trace, most recent call first:
   at script (example.loonie:2:12)
 ```
 
+## Tuples
+
+A tuple is a few values that travel together, mostly as the result of a function. Its type is
+written like the value.
+
+```loonie
+fn divide(a: int, b: int) -> (int, int) { return (a / b, a % b); }
+
+let (quotient, rest) = divide(17, 5);
+print(quotient, rest);
+let pair: (string, int) = ("Ada", 36);
+print(pair.0, pair.1, pair);
+```
+
+```output
+3 2
+Ada 36 ("Ada", 36)
+```
+
+`let` takes one apart with a pattern, and so does `for`. The items of a tuple cannot be changed,
+but several places can get new values at once, which swaps two of them:
+
+```loonie
+let ages = [("Ada", 36), ("Alan", 41)];
+for (name, age) in ages { print(f"{name} is {age}"); }
+
+let a = 1;
+let b = 2;
+(a, b) = (b, a + b);
+print(a, b);
+```
+
+```output
+Ada is 36
+Alan is 41
+2 3
+```
+
+Two tuples with two or three items are equal if their items are. With `<`, the first items that
+differ decide. When a tuple gets longer than that, a struct is the better choice, because its
+fields have names.
+
 ## Structs
 
 A struct is declared at the top level and made by calling its name with a value for every
@@ -90,4 +132,52 @@ print(list);
 
 ```output
 Node(value: 2, next: Node(value: 1, next: Node(value: 0, next: nil)))
+```
+
+## Containers of your own
+
+A type can have items too. `x[i]` calls its method `at`, and `x[i] = value` calls `set`. The index
+can have any type.
+
+```loonie
+struct Grid { width: int, cells: [char] }
+impl Grid {
+  fn new(width: int, height: int) -> Grid { return Grid(width, ['.'; width * height]); }
+  fn at(self, place: (int, int)) -> char { return self.cells[place.1 * self.width + place.0]; }
+  fn set(self, place: (int, int), value: char) {
+    self.cells[place.1 * self.width + place.0] = value;
+  }
+}
+
+let grid = Grid.new(4, 2);
+grid[(2, 1)] = '#';
+print(grid[(2, 1)], grid[(0, 0)]);
+```
+
+```output
+# .
+```
+
+A loop runs over anything that can give one item after the other. That is a function
+`fn() -> T?`, which the loop calls until it gives `None`, or a type with a method `iterate` that
+returns such a function. The items are made one at a time, so there can be more of them than
+memory.
+
+```loonie
+fn squares(limit: int) -> fn() -> int? {
+  let n = 0;
+  return fn() -> int? {
+    n += 1;
+    if n * n > limit { return None; }
+    return Some(n * n);
+  };
+}
+for square in squares(20) { print(square); }
+```
+
+```output
+1
+4
+9
+16
 ```

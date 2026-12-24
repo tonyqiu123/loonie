@@ -57,6 +57,7 @@ class Walker {
   void children(const Slice& n) { all(n.object, n.from, n.to); }
   void children(const Field& n) { visit(n.object); }
   void children(const ArrayLit& n) { visit(n.items); }
+  void children(const TupleLit& n) { visit(n.items); }
   void children(const ArrayFill& n) { all(n.value, n.count); }
   void children(const Lambda& n) { visit(n.function); }
   void children(const Match& n) {
@@ -66,7 +67,10 @@ class Walker {
   void children(const Try& n) { visit(n.operand); }
 
   void children(const LetStmt& n) { visit(n.init); }
-  void children(const LetElseStmt& n) { all(n.pattern, n.init, n.elseBlock); }
+  void children(const LetPatternStmt& n) {
+    all(n.pattern, n.init);
+    if (n.elseBlock) visit(*n.elseBlock);
+  }
   void children(const ConstStmt& n) { visit(n.init); }
   void children(const AssignStmt& n) { all(n.target, n.value); }
   void children(const ExprStmt& n) { visit(n.expr); }
@@ -75,7 +79,7 @@ class Walker {
   void children(const WhileLetStmt& n) { all(n.pattern, n.value, n.body); }
   void children(const WhileStmt& n) { all(n.condition, n.body); }
   void children(const ForStmt& n) { all(n.from, n.to, n.body); }
-  void children(const ForEachStmt& n) { all(n.items, n.body); }
+  void children(const ForEachStmt& n) { all(n.item, n.items, n.body); }
   void children(const ReturnStmt& n) { visit(n.value); }
   void children(const BlockStmt& n) { visit(n.body); }
   void children(const FnStmt& n) { visit(n.function); }

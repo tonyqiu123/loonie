@@ -170,6 +170,7 @@ TEST(lsp_hover) {
   CHECK_EQ(hoverAt("import std.math;\nprint(math.g|cd(1, 2));").substr(0, 28), "fn gcd(a: int, b: int) -> in");
   CHECK_EQ(hoverAt("interface Sha|pe { fn area(self) -> float; }"), "interface Shape");
   CHECK_EQ(hoverAt("let x = 1; print(1 |+ x);"), "");
+  CHECK_EQ(hoverAt("for (k, v) in [(1, \"a\")] { print(|v); }"), "v: string");
   // The rest of the program has a syntax error, which must not matter.
   CHECK_EQ(hoverAt("let x = 1;\nlet y = ;\nprint(|x);"), "x: int");
 }
@@ -230,6 +231,11 @@ TEST(lsp_rename) {
   // A field, but not the variable of the same name.
   CHECK_EQ(renamed("struct P { x: int }\nlet x = 1;\nprint(P(x).|x, x);", "y"),
            "struct P { y: int }\nlet x = 1;\nprint(P(x).y, x);");
+}
+
+TEST(lsp_rename_in_tuples) {
+  CHECK_EQ(renamed("let (a, |b) = (1, 2);\n(a, b) = (b, a);\nprint((a, b).1);", "c"),
+           "let (a, c) = (1, 2);\n(a, c) = (c, a);\nprint((a, c).1);");
 }
 
 TEST(lsp_rename_refused) {

@@ -33,7 +33,8 @@ bool supports(BinaryOp op, const Type* type) {
         return std::ranges::all_of(type->variants, &std::vector<const Type*>::empty,
                                    &Variant::payload);
       }
-      return !type->is(Kind::Array) && !type->is(Kind::Function) && !type->is(Kind::Parameter);
+      return !type->is(Kind::Array) && !type->is(Kind::Function) && !type->is(Kind::Parameter) &&
+             !type->isTuple();
     case BinaryOp::Lt:
     case BinaryOp::Le:
     case BinaryOp::Gt:
@@ -52,6 +53,9 @@ std::string missingMethodHelp(BinaryOp op, const Type* type) {
                        type->name, isEquality(op) ? "Equal" : "Ordered", method);
   }
   if (type->is(Kind::Function)) return "";
+  if (type->isTuple()) {
+    return std::format("it works on 2 or 3 items that have a method '{}'", method);
+  }
   return std::format("it works on types with a method '{}'", method);
 }
 

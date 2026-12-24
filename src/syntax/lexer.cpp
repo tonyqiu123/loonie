@@ -106,6 +106,10 @@ class Lexer {
     }
     bool isFloat = false;
     digits(isDigit);
+    // In pair.0.1 the numbers are two items and not one float, but 0..1.5 is a range.
+    bool isItem = start_ > 0 && text_[start_ - 1] == '.' &&
+                  !(start_ > 1 && text_[start_ - 2] == '.');
+    if (isItem) return make(Tok::Int);
     // "1.5" is a float, but "0..n" is an int followed by the range operator.
     if (peek() == '.' && isDigit(peek(1))) {
       isFloat = true;

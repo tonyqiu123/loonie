@@ -84,7 +84,9 @@ ExprPtr Parser::infix(ExprPtr left) {
     case Tok::LeftBracket: return indexOrSlice(std::move(left), op.loc);
     case Tok::Question: return make(start, op.loc, Try{std::move(left)});
     case Tok::Dot: {
-      Ident name = identifier("after '.'");
+      // tuple.0, or object.name
+      Ident name{peek().loc, std::string(peek().text)};
+      if (!accept(Tok::Int)) name = identifier("after '.'");
       Loc loc = name.loc;
       return make(start, loc, Field{std::move(left), std::move(name)});
     }
@@ -144,12 +146,7 @@ ExprPtr Parser::prefix() {
       ExprPtr operand = expression(kUnaryPrecedence);
       return make(start, token.loc, Unary{op, std::move(operand)});
     }
-    case Tok::LeftParen: {
-      advance();
-      ExprPtr inner = expression();
-      expect(Tok::RightParen, "to match '('");
-      return inner;
-    }
+    case Tok::LeftParen: return parentheses();
     case Tok::LeftBracket:
       advance();
       return arrayLiteral(start, token.loc);
@@ -157,6 +154,24 @@ ExprPtr Parser::prefix() {
       fail({Code::ExpectedExpression, token.loc,
             std::format("expected an expression, found {}", describe(token.kind))});
   }
+}
+
+// (a) is only a, and (a, b) is a tuple.
+ExprPtr Parser::parentheses() {
+  Position start = begin();
+  Loc loc = advance().loc;
+  ExprPtr first = expression();
+  if (!accept(Tok::Comma)) {
+    expect(Tok::RightParen, "to match '('");
+    return first;
+  }
+  TupleLit tuple;
+  tuple.items.push_back(std::move(first));
+  do {
+    tuple.items.push_back(expression());
+  } while (accept(Tok::Comma) && !at(Tok::RightParen));
+  expect(Tok::RightParen, "after the items of the tuple");
+  return make(start, loc, std::move(tuple));
 }
 
 ExprPtr Parser::arrayLiteral(Position begin, Loc loc) {
