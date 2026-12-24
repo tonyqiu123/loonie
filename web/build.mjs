@@ -8,8 +8,8 @@
 // nothing can run in it; that is for looking at the design without Emscripten.
 //
 // --snapshot also writes snapshot.html: the same page in one file without scripts,
-// for tools that turn HTML into a picture. --example, --stage, --version and --point pick
-// what it shows.
+// for tools that turn HTML into a picture. --page picks another page, such as
+// benchmarks.html; --example, --stage, --version and --point pick what the playground shows.
 
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -21,6 +21,7 @@ import { parseArgs } from "node:util";
 import { renderCode, renderGutter, renderMark } from "./site/js/editor.js";
 import { escapeHtml } from "./site/js/highlight.js";
 import { noteOf, renderPasses, renderPipeline, renderVersion } from "./site/js/render.js";
+import { fill, renderLayout, renderPages, template } from "./pages.mjs";
 
 const web = dirname(fileURLToPath(import.meta.url));
 const root = dirname(web);
@@ -66,13 +67,6 @@ export function nativeCompiler(command) {
   };
 }
 
-function fill(template, values) {
-  return template.replace(/\{\{(\w+)\}\}/g, (_, name) => {
-    if (!(name in values)) throw new Error(`index.html asks for {{${name}}}`);
-    return values[name];
-  });
-}
-
 // The parts of the page that the scripts would draw, for one example.
 export function renderPage(compiler, example, { stage: stageId = "bytecode", version, point } = {}) {
   const { stages, diagnostics } = compiler.explain(example.source, kFileName);
@@ -108,7 +102,7 @@ function snapshot(html, scheme) {
     .replace(/<link rel="(preload|icon)"[^>]*>\n/g, "")
     .replace(/<link rel="stylesheet"[^>]*>/, () => `<style>${colors}</style>`)
     .replace(/<script[\s\S]*?<\/script>/g, "")
-    .replace(/coin\.svg/g, coin);
+    .replace(/(\.\.\/)?coin\.svg/g, coin);
 }
 
 async function main() {
@@ -118,6 +112,7 @@ async function main() {
       wasm: { type: "string" },
       native: { type: "string" },
       snapshot: { type: "string" }, // light or dark
+      page: { type: "string" },
       example: { type: "string" },
       stage: { type: "string" },
       version: { type: "string" },
@@ -136,16 +131,29 @@ async function main() {
   const out = resolve(options.out);
   mkdirSync(out, { recursive: true });
   cpSync(join(web, "site"), out, { recursive: true });
-  const template = readFileSync(join(web, "site/index.html"), "utf8");
-  const html = fill(template, {
-    ...page,
-    options: examples.map((e) =>
-      `<option value="${e.id}"${e === example ? " selected" : ""}>${escapeHtml(e.title)}</option>`).join(""),
+  const playground = renderLayout({
+    path: "index.html",
+    title: "Loonie: a programming language you can look inside",
+    description: "A statically typed language with its own compiler, written in C++20 without libraries. Type a program and see what every stage makes of it.",
+    main: fill(template("playground"), {
+      ...page,
+      options: examples.map((e) =>
+        `<option value="${e.id}"${e === example ? " selected" : ""}>${escapeHtml(e.title)}</option>`).join(""),
+    }),
     // "<" could end the script element early.
-    examples: JSON.stringify(examples.map(({ file, ...e }) => e)).replace(/</g, "\\u003c"),
+    scripts: `<script type="application/json" id="examples">${JSON.stringify(examples.map(({ file, ...e }) => e)).replace(/</g, "\\u003c")}</script>
+<script type="module" src="js/app.js"></script>
+`,
   });
-  writeFileSync(join(out, "index.html"), html);
-  if (options.snapshot) writeFileSync(join(out, "snapshot.html"), snapshot(html, options.snapshot));
+  const pages = [{ path: "index.html", html: playground }, ...await renderPages()];
+  for (const { path, html } of pages) {
+    mkdirSync(dirname(join(out, path)), { recursive: true });
+    writeFileSync(join(out, path), html);
+  }
+  if (options.snapshot) {
+    const shown = pages.find(({ path }) => path === (options.page ?? "index.html"));
+    writeFileSync(join(out, "snapshot.html"), snapshot(shown.html, options.snapshot));
+  }
   if (options.wasm) {
     mkdirSync(join(out, "wasm"), { recursive: true });
     for (const file of ["loonie.js", "loonie.wasm"]) cpSync(join(options.wasm, file), join(out, "wasm", file));

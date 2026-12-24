@@ -1,0 +1,72 @@
+// The pages that are made from docs/ and from the results of the benchmarks.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { dirname, join, posix } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { median } from "../../bench/report.mjs";
+import { renderMarkdown, slug } from "../../web/markdown.mjs";
+import { renderPages } from "../../web/pages.mjs";
+import { unpack } from "../../web/site/js/text.js";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
+const pages = new Map((await renderPages()).map(({ path, html }) => [path, html]));
+
+const markdown = (source) => renderMarkdown(source, {
+  link: (target) => target.replace(".md", ".html"),
+  code: (language, text, next) => ({ html: `[${language}|${text}|${next?.text ?? ""}]`, used: next?.language === "output" }),
+}).html;
+
+test("markdown inside of a paragraph", () => {
+  assert.equal(markdown("a `<b> [x](y)` **c**\nd"), "<p>a <code>&lt;b&gt; [x](y)</code> <strong>c</strong> d</p>");
+  assert.equal(markdown("[`f` in g](h.md#i)"), '<p><a href="h.html#i"><code>f</code> in g</a></p>');
+});
+
+test("markdown blocks", () => {
+  assert.equal(markdown("# A `b`\n\n- c\n  d\n- e"), '<h1 id="a-b">A <code>b</code></h1>\n<ul><li>c d</li><li>e</li></ul>');
+  assert.equal(markdown("| a |\n|---|\n| `b \\| c` |"),
+    '<div class="table"><table><thead><tr><th>a</th></tr></thead><tbody><tr><td><code>b | c</code></td></tr></tbody></table></div>');
+  assert.equal(markdown("```x\n1\n```\n\n```output\n2\n```\nend"), "[x|1\n|2\n]\n<p>end</p>");
+  assert.equal(markdown("```x\n1\n```\n```y\n2\n```"), "[x|1\n|2\n]\n[y|2\n|]");
+  assert.throws(() => markdown("> quoted"), /does not know/);
+});
+
+test("headings get the names that GitHub gives them", () => {
+  assert.equal(slug("Methods, and `impl`"), "methods-and-impl");
+  assert.equal(slug("E301: a wrong type"), "e301");
+});
+
+test("every link inside the website leads somewhere", () => {
+  let count = 0;
+  for (const [path, html] of pages) {
+    for (const [, target] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
+      if (/^https:\/\/github\.com\/tonyqiu123\/loonie\/blob\/main\//.test(target)) {
+        const file = target.replace(/^.*?\/blob\/main\//, "").replace(/#.*/, "");
+        assert.ok(existsSync(join(root, file)), `${path} links to ${file} on GitHub`);
+        ++count;
+      }
+      if (/^https?:/.test(target)) continue;
+      const [file, anchor] = target.split("#");
+      const wanted = file ? posix.join(posix.dirname(path), file).replace(/^\.\/$|\/$|^$/, (end) => (end === "/" ? "/index.html" : "index.html")) : path;
+      const isPage = pages.has(wanted);
+      assert.ok(isPage || wanted === "index.html" || existsSync(join(root, "web/site", wanted)), `${path} links to ${target}`);
+      if (isPage && anchor) assert.ok(pages.get(wanted).includes(`id="${anchor}"`), `${path} links to ${target}`);
+      ++count;
+    }
+  }
+  assert.ok(count > 200);
+});
+
+test("the examples of the guide open in the playground", async () => {
+  const [, packed] = pages.get("guide/enums.html").match(/href="\.\.\/#code=([^"]+)"/);
+  assert.match(await unpack(packed), /^enum Shape \{\n/);
+});
+
+test("the pictures of the benchmarks fit the results", () => {
+  assert.equal(median([3, 1, 2]), 2);
+  assert.equal(median([4, 1, 2, 3]), 2.5);
+  const { status, stderr } = spawnSync(process.execPath, [join(root, "bench/report.mjs"), "--check"], { encoding: "utf8" });
+  assert.equal(status, 0, stderr);
+});

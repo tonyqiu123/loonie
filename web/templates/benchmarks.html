@@ -1,0 +1,24 @@
+<article class="document wide">
+<h1>How fast it is, and where it loses</h1>
+<p>Six small programs, each written the same way in every language, on the same input. All versions have to print the same digits. Loonie native is what <code>loonie build</code> makes. Loonie VM is the bytecode machine, the one that also runs in the playground.</p>
+<p>{{verdict}}</p>
+
+{{charts}}
+
+<h2>Why it loses where it loses</h2>
+<dl class="reasons">
+  <div><dt>sieve</dt><dd>The inner loop has no checks left, but every item of a Loonie array takes 8 bytes, also a <code>bool</code>. So the 10 million flags are 80 MB here and 10 MB in C. The layout is all of the difference: the C program with 8-byte flags takes as long as Loonie (79 ms each on an Apple M4, 21 ms with one byte).</dd></div>
+  <div><dt>strings</dt><dd>A Loonie string never changes, so every <code>text + str(c)</code> is a call into the runtime that makes a new string object. The characters are not copied each time, because strings share a buffer that can grow. The C program writes one byte into a buffer of its own, and clang scans the result 16 characters at a time.</dd></div>
+  <div><dt>fib</dt><dd>It is nothing but calls. clang turns the second of the two calls into a loop. Loonie copies the function into itself once, which also saves calls, but not as many.</dd></div>
+</dl>
+
+<h2>How it was measured</h2>
+<ul>
+  <li><code>bench/run.py</code> builds everything, then runs all versions in turns, {{runs}} times each, and stops if one of them prints something else. The numbers are medians.</li>
+  <li>The time is for the whole process, with its start. Compiling counts for LuaJIT, Node.js, CPython and the Loonie VM. Native Loonie, C and Go are compiled before the clock starts.</li>
+  <li>The charts show the time that passes. Go and Node.js use more threads to collect garbage; where that makes a difference, the table also has the CPU time of all threads.</li>
+  <li>Every language uses its usual means: Go a <code>strings.Builder</code>, JavaScript typed arrays for numbers, Lua plain tables. C, Go and Loonie round after every operation, so that all of them print the same digits.</li>
+  <li>The machines are virtual ones at GitHub that share their hardware with others. Compare the languages with each other, and not the two machines.</li>
+</ul>
+<p>To repeat it: <code>python3 bench/run.py</code>. A language that is not installed loses its column. The programs are in <a href="https://github.com/tonyqiu123/loonie/tree/main/bench">bench/</a>.</p>
+</article>
