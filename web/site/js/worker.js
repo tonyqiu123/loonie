@@ -7,6 +7,7 @@ const kMaxHeapMegabytes = 256;
 const kFileName = "playground.loonie"; // for error messages
 
 const loonie = createLoonie({
+  stdin: () => null, // there is nobody to type, so the input ends at once
   onOutput: (bytes) => postMessage({ type: "output", bytes }),
 });
 

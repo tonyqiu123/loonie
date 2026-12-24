@@ -8,6 +8,7 @@
         { "include": "#comment" },
         { "include": "#text" },
         { "include": "#string" },
+        { "include": "#raw" },
         { "include": "#char" },
         { "include": "#number" },
         { "include": "#declaration" },
@@ -48,6 +49,12 @@
       "begin": "\"",
       "end": "\"|$",
       "patterns": [{ "include": "#escape" }]
+    },
+    "raw": {
+      "comment": "`a string over several lines`",
+      "name": "string.quoted.other.loonie",
+      "begin": "`",
+      "end": "`"
     },
     "char": {
       "name": "string.quoted.single.loonie",

@@ -12,6 +12,7 @@
 
 #include "explain.h"
 #include "json.h"
+#include "library.h"
 #include "session.h"
 
 using namespace loonie;
@@ -75,6 +76,8 @@ EMSCRIPTEN_KEEPALIVE const char* loonie_run(const char* name, const char* text,
   } catch (const RuntimeError& e) {
     error = e.format();
     exitCode = 70;
+  } catch (const ProgramExit& exit) {
+    exitCode = exit.code;
   }
   out.flush();
   const Heap::Stats& heap = session.heapStats();

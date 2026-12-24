@@ -7,6 +7,7 @@
 #include <sstream>
 
 #include "commands.h"
+#include "library.h"
 #include "session.h"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
@@ -76,6 +77,8 @@ bool runTest(const Source& source, const std::string& name) {
     session.run(session.add(source.name, std::move(program), source.directory));
   } catch (const RuntimeError& e) {
     error = e.format();
+  } catch (const ProgramExit& exit) {
+    error = std::format("the test ended the program with exit({})\n", exit.code);
   }
   std::chrono::duration<double, std::milli> time = std::chrono::steady_clock::now() - start;
   std::cout << std::format("  {:<7} {} ({:.1f} ms)\n", error.empty() ? "ok" : "FAILED", name,

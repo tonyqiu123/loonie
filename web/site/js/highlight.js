@@ -1,5 +1,5 @@
 // Colors Loonie source text. It works on text that does not compile yet, so it
-// recognizes tokens on its own. tests/web/highlight.test.mjs compares its keyword
+// recognizes tokens on its own. tests/web/page.test.mjs compares its keyword
 // list with the one in src/syntax/lexer.h.
 
 export const keywords = new Set([
@@ -29,10 +29,11 @@ const patterns = [
   [/\/\/[^\n]*/y, () => "comment"],
   [/f?"(?:\\.|[^"\\\n])*"?/y, () => "string"],
   [/'(?:\\.|[^'\\\n])*'?/y, () => "string"],
+  [/`[^`]*`?/y, () => "string"],
   [/0[xb][\da-fA-F_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?/y, () => "number"],
   [/[A-Za-z_]\w*/y, (word, source, end) => wordClass(word, /^\s*\(/.test(source.slice(end, end + 20)))],
   // Symbols, in runs. Braces stand alone, because one of them may end a value.
-  [/[^\w/"'{}]+|./sy, () => ""],
+  [/[^\w/"'`{}]+|./sy, () => ""],
 ];
 
 // The text of f"a {x} b" up to and including the next "{" that starts a value, or

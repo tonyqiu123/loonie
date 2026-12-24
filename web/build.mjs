@@ -40,7 +40,7 @@ export function loadExamples() {
 export async function wasmCompiler(directory) {
   const { default: createLoonie } = await import(pathToFileURL(join(resolve(directory), "loonie.js")));
   let chunks = [];
-  const module = await createLoonie({ onOutput: (bytes) => chunks.push(bytes) });
+  const module = await createLoonie({ stdin: () => null, onOutput: (bytes) => chunks.push(bytes) });
   return {
     explain: (source, name) => JSON.parse(module.ccall("loonie_explain", "string", ["string", "string"], [name, source])),
     run(source, name, maxHeapMegabytes = 256) {

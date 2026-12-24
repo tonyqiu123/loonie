@@ -27,6 +27,7 @@ test("highlighting never changes the text", () => {
     assert.equal(plain(highlight(source)), source);
   }
   assert.equal(highlight('"<b>"'), '<span class="string">&quot;&lt;b&gt;&quot;</span>');
+  assert.equal(highlight('x+`"a\n{b}`+y'), 'x+<span class="string">`&quot;a\n{b}`</span>+y');
 });
 
 test("the values in a text are code", () => {
