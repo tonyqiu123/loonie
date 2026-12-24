@@ -32,6 +32,14 @@ export function median(times) {
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
+// The median at each place in memory: bench/run.py goes through the places in turn.
+export function medians(times, places) {
+  return Array.from({ length: places }, (_, place) =>
+    median(times.filter((_, run) => run % places === place)));
+}
+
+export const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
+
 // The newest results of each kind of machine. Files are named by date and architecture.
 export function loadReports() {
   const newest = new Map();
@@ -48,26 +56,31 @@ export function loadReports() {
 
 // "INTEL(R) XEON(R) PLATINUM 8573C, Linux 7.0" shouts, others add "CPU @ 2.80GHz". Older
 // results do not tell the name of an arm64 processor.
-export function machineOf(report) {
-  const cpu = report.machine.split(",")[0].replace(/\((R|TM)\)| CPU @ .*/g, "")
+function processorOf(report) {
+  return report.machine.split(",")[0].replace(/\((R|TM)\)| CPU @ .*/g, "")
     .replace(/\b(INTEL|XEON|PLATINUM|GOLD)\b/g, (word) => word[0] + word.slice(1).toLowerCase());
+}
+
+export function machineOf(report) {
+  const cpu = processorOf(report);
   const known = cpu !== "aarch64" ? `${cpu}, ` : "";
   return `${known}${report.arch}${report.ci ? ", a shared GitHub runner" : ""}`;
 }
 
 // One row per column of the report: { id, name, wall, cpu, low, high, ratio }, times in ms.
 export function rowsOf(report, benchmark) {
-  const c = median(benchmark.wall.c);
+  const typical = (times) => mean(medians(times, report.places));
+  const c = typical(benchmark.wall.c);
   return report.columns.map(({ id, name }) => {
     const wall = benchmark.wall[id];
     return {
       id,
       name,
-      wall: median(wall) * 1000,
-      cpu: median(benchmark.cpu[id]) * 1000,
+      wall: typical(wall) * 1000,
+      cpu: typical(benchmark.cpu[id]) * 1000,
       low: Math.min(...wall) * 1000,
       high: Math.max(...wall) * 1000,
-      ratio: median(wall) / c,
+      ratio: typical(wall) / c,
     };
   });
 }
@@ -174,7 +187,8 @@ export function verdict(report) {
   const close = ratios.filter(({ ratio }) => ratio < 1.5).length;
   const programs = close === ratios.length ? `all ${close} programs` : `${close} of the ${ratios.length} programs`;
   const [second, worst] = ratios.slice(-2);
-  return `On ${report.arch}, native code takes ${ratios[0].ratio.toFixed(2)} to ${worst.ratio.toFixed(1)} times as long as ` +
+  return `On an ${report.arch} machine (${processorOf(report)}), native code takes ` +
+    `${ratios[0].ratio.toFixed(2)} to ${worst.ratio.toFixed(2)} times as long as ` +
     `C compiled with clang -O2. It stays below 1.5 times on ${programs}, ` +
     `and loses most on ${worst.name} and ${second.name}.`;
 }

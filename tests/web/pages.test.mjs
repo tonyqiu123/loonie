@@ -6,8 +6,8 @@ import { dirname, join, posix } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { change, quartiles } from "../../bench/passes.mjs";
-import { median } from "../../bench/report.mjs";
+import { change } from "../../bench/passes.mjs";
+import { mean, median, medians } from "../../bench/report.mjs";
 import { renderMarkdown, slug } from "../../web/markdown.mjs";
 import { renderPages } from "../../web/pages.mjs";
 import { unpack } from "../../web/site/js/text.js";
@@ -69,14 +69,16 @@ test("the examples of the guide open in the playground", async () => {
 test("the pictures of the benchmarks fit the results", () => {
   assert.equal(median([3, 1, 2]), 2);
   assert.equal(median([4, 1, 2, 3]), 2.5);
+  // Runs 1, 3 and 5 are at the first place, the others at the second.
+  assert.deepEqual(medians([1, 20, 9, 21, 2, 28], 2), [2, 21]);
+  assert.equal(mean([2, 21]), 11.5);
   const { status, stderr } = spawnSync(process.execPath, [join(root, "bench/report.mjs"), "--check"], { encoding: "utf8" });
   assert.equal(status, 0, stderr);
 });
 
 test("the table of passes counts like bench/passes.py", () => {
-  // What statistics.quantiles(times, n=4) gives in Python.
-  assert.deepEqual(quartiles([5, 1, 4, 2, 3, 9, 7, 8, 6, 11, 10]), [3, 6, 9]);
-  assert.deepEqual(quartiles([1, 2, 4, 8]), [1.25, 3, 7]);
-  assert.equal(change([10, 11, 12, 13], [12, 13, 14, 15]), null);
-  assert.equal(Math.round(change([10, 10, 10, 11], [20, 20, 20, 21])), 100);
+  // On average slower, but the best place without the pass is as fast as the worst one with it.
+  assert.equal(change([10, 11, 12, 13], [13, 14, 15, 16], 4), null);
+  assert.equal(Math.round(change([10, 10, 10, 10], [11, 11, 11, 15], 4)), 20);
+  assert.equal(Math.round(change([20, 20], [10, 10], 2)), -50);
 });

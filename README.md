@@ -22,7 +22,7 @@ tokens, its bytecode, its SSA form after each optimization and its machine code.
 </picture>
 
 <!-- numbers, written by bench/report.mjs -->
-On x86-64, native code takes 0.65 to 1.3 times as long as C compiled with clang -O2. It stays below 1.5 times on all 6 programs, and loses most on strings and nbody.
+On an x86-64 machine (Intel Xeon Platinum 8573C), native code takes 0.68 to 1.15 times as long as C compiled with clang -O2. It stays below 1.5 times on all 6 programs, and loses most on fib and spectral_norm.
 <!-- end -->
 
 On `binary_trees` it is faster than C, but uses about five times the memory. The
@@ -201,7 +201,7 @@ ctest --test-dir build -j4
 python3 tests/fuzz/fuzz.py build/loonie --native --seconds 60
 ```
 
-The tests reach 96.9% of the lines and 92.5% of the branches of the compiler (measured by the
+The tests reach 96.9% of the lines and 92.6% of the branches of the compiler (measured by the
 nightly workflow on 2026-12-24).
 
 ## Known limits

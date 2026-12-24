@@ -138,11 +138,11 @@ function benchmarkPage() {
 <p class="reading">Run time as a multiple of C. Further left is faster, and the scale is logarithmic. Point at a row for the times.</p>
 <div class="panels">${panels.join("")}</div>
 <details class="numbers"><summary>All times in milliseconds</summary><div class="table" tabindex="0">${renderTable(report)}</div>
-<p>Median, then the fastest and the slowest of ${report.runs} runs. Measured on ${report.date} at commit <code>${report.commit}</code>. ${versions.join(". ")}. <a href="${kRepository}/bench/results/${report.file}">Every single time</a>.</p></details>`;
+<p>The time on average, then the fastest and the slowest of ${report.runs} runs. Measured on ${report.date} at commit <code>${report.commit}</code>. ${versions.join(". ")}. <a href="${kRepository}/bench/results/${report.file}">Every single time</a>.</p></details>`;
   });
   const passes = loadPasses().map((report) => `<h3>${machineOf(report)}</h3>
 <div class="table passes" tabindex="0">${renderPassTable(report)}</div>
-<p class="reading">${report.runs} runs of each, at commit <code>${report.commit}</code>. <a href="${kRepository}/bench/results/passes/${report.file}">Every single time</a>.</p>`);
+<p class="reading">${report.runs} runs of each at ${report.places} places in memory, at commit <code>${report.commit}</code>. <a href="${kRepository}/bench/results/passes/${report.file}">Every single time</a>.</p>`);
   const path = "benchmarks.html";
   return {
     path,
