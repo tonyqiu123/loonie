@@ -55,13 +55,18 @@ Signature signature(Op op) {
     case Op::FloatBits: return {"f", 'i'};
     case Op::StaticClosure:
     case Op::Closure: return {"", 'r'};
+    case Op::EmptyVariant:
+    case Op::ByteString: return {"i", 'r'};
     case Op::NewCell: return {"?", 'r'};
+    case Op::Payload:
     case Op::CheckNotNil: return {"r", 'r'};
     case Op::FieldGet:
+    case Op::EnumGet:
     case Op::Capture:
     case Op::CellGet: return {"r", '?'};
     case Op::FieldSet:
     case Op::CellSet: return {"r?", 'v'};
+    case Op::EnumNumber:
     case Op::StringLen:
     case Op::StringData:
     case Op::ArrayLen:
@@ -71,7 +76,6 @@ Signature signature(Op op) {
     case Op::CheckIndex: return {"ii", 'i'};
     case Op::CheckNotEmpty: return {"i", 'i'};
     case Op::StringByte: return {"rii", 'i'};
-    case Op::ByteString: return {"i", 'r'};
     case Op::ItemGet: return {"rii", '?'};
     case Op::ItemSet: return {"rii?", 'v'};
     case Op::CheckGlobal:
@@ -182,9 +186,10 @@ class Verifier {
         break;
       }
       case Op::FieldGet:
+      case Op::EnumGet:
       case Op::FieldSet: {
         Ty field = lowered(instr.type->fields[instr.imm].type);
-        Ty value = instr.op == Op::FieldGet ? instr.ty : instr.args[1]->ty;
+        Ty value = instr.op == Op::FieldSet ? instr.args[1]->ty : instr.ty;
         if (value != field) fail(block, &instr, "field type");
         break;
       }

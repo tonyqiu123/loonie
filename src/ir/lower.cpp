@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <format>
+#include <span>
 #include <unordered_map>
 
 #include "diagnostics.h"
@@ -49,6 +50,9 @@ class Lowering {
       const Type* type = module_->types[i];
       if (type->element) module_->typeIndex(type->element);
       for (const FieldInfo& field : type->fields) module_->typeIndex(field.type);
+      for (const Variant& variant : type->variants) {
+        for (const Type* part : variant.payload) module_->typeIndex(part);
+      }
     }
     return std::move(module_);
   }
@@ -242,8 +246,8 @@ class Lowering {
   }
 
   void lower(const LetStmt& n, Loc loc) {
-    if (!n.init) unsupported(loc, "a match is");
-    Instr* initial = value(*n.init);
+    Instr* initial = n.init ? value(*n.init)
+                            : emit(Op::Const, lowered(n.symbol->type), {}, 0, loc);
     if (auto global = globals_.find(n.symbol); global != globals_.end()) {
       emit(Op::GlobalInit, Ty::Void, {initial}, global->second, loc);
     } else {
@@ -366,7 +370,69 @@ class Lowering {
 
   void lower(const BlockStmt& n, Loc) { statements(n.body); }
 
-  void lower(const MatchStmt&, Loc loc) { unsupported(loc, "a match is"); }
+  void lower(const MatchStmt& n, Loc loc) {
+    const Type& type = *n.subject->type;
+    Instr* subject = value(*n.subject);
+    Block* otherwise = scope_->function->addBlock();
+    Block* after = scope_->function->addBlock();
+    std::vector<Block*> arms;                                    // by arm
+    std::vector<Block*> targets(type.variants.size(), otherwise);  // by variant
+    for (const MatchStmt::Arm& arm : n.arms) {
+      arms.push_back(scope_->function->addBlock());
+      for (int variant : arm.variants) targets[variant] = arms.back();
+    }
+
+    if (type.form == EnumForm::Nullable) {
+      int empty = type.variants[0].payload.empty() ? 0 : 1;
+      Instr* nil = emit(Op::Const, Ty::Ref, {}, 0, loc);
+      Instr* isEmpty = emit(Op::Eq, Ty::Bool, {subject, nil}, 0, loc);
+      branch(isEmpty, targets[empty], targets[1 - empty], loc);
+    } else {
+      bool isObject = type.form == EnumForm::Object;
+      Instr* number = isObject ? emit(Op::EnumNumber, Ty::I64, {subject}, 0, loc) : subject;
+      jumpToVariant(number, 0, targets, loc);
+    }
+
+    for (size_t i = 0; i < arms.size(); ++i) {
+      const MatchStmt::Arm& arm = n.arms[i];
+      block_ = arms[i];
+      for (size_t part = 0; part < arm.payload.size(); ++part) {
+        const Symbol* symbol = arm.payload[part];
+        if (!symbol) continue;
+        Instr* content;
+        if (type.form == EnumForm::Object) {
+          content = emitTyped(Op::EnumGet, lowered(symbol->type), {subject},
+                              type.variants[arm.variants[0]].layout, loc);
+          content->imm = static_cast<int64_t>(part) + 1;  // behind the number
+        } else {
+          content = emit(Op::Payload, Ty::Ref, {subject}, 0, loc);
+        }
+        declareLocal(symbol, content, loc);
+      }
+      statements(arm.body);
+      jump(after);
+    }
+    block_ = otherwise;
+    statements(n.otherwise);
+    jump(after);
+    block_ = after;
+  }
+
+  // Goes to targets[number - first] by halving the range until one target is left.
+  void jumpToVariant(Instr* number, int first, std::span<Block* const> targets, Loc loc) {
+    if (std::ranges::all_of(targets, [&](Block* target) { return target == targets[0]; })) {
+      return jump(targets[0]);
+    }
+    size_t half = targets.size() / 2;
+    int middle = first + static_cast<int>(half);
+    Block* low = scope_->function->addBlock();
+    Block* high = scope_->function->addBlock();
+    branch(emit(Op::Lt, Ty::Bool, {number, integer(middle, loc)}, 0, loc), low, high, loc);
+    block_ = low;
+    jumpToVariant(number, first, targets.first(half), loc);
+    block_ = high;
+    jumpToVariant(number, middle, targets.subspan(half), loc);
+  }
 
   void lower(const FnStmt& n, Loc loc) {
     if (n.symbol->isTopLevelFunction()) {
@@ -644,9 +710,30 @@ class Lowering {
                        e.loc);
   }
 
-  Instr* lower(const EnumLit&, const Expr& e) { unsupported(e.loc, "an enum is"); }
+  Instr* lower(const EnumLit& n, const Expr& e) {
+    if (e.type->form != EnumForm::Object) {
+      if (!n.args.empty()) return value(*n.args[0]);
+      bool isIndex = e.type->form == EnumForm::Index;
+      return emit(Op::Const, lowered(e.type), {}, isIndex ? n.variant : 0, e.loc);
+    }
+    const Type* layout = e.type->variants[n.variant].layout;
+    if (n.args.empty()) {
+      auto [found, isNew] = emptyVariants_.try_emplace(layout, module_->emptyVariants.size());
+      if (isNew) module_->emptyVariants.push_back(n.variant);
+      Instr* object = emitTyped(Op::EmptyVariant, Ty::Ref, {integer(n.variant, e.loc)},
+                                layout, e.loc);
+      object->imm = found->second;
+      return object;
+    }
+    std::vector<Instr*> fields = {integer(n.variant, e.loc)};
+    for (const auto& arg : n.args) fields.push_back(value(*arg));
+    return create(Op::NewStruct, layout, std::move(fields), e.loc);
+  }
 
-  Instr* lower(const BlockExpr&, const Expr& e) { unsupported(e.loc, "a match is"); }
+  Instr* lower(const BlockExpr& n, const Expr&) {
+    statements(n.stmts);
+    return n.value ? value(*n.value) : nullptr;
+  }
 
   Instr* lower(const Lambda& n, const Expr& e) {
     return closure(*n.function, e.type, nullptr, e.loc);
@@ -659,6 +746,7 @@ class Lowering {
   std::unordered_map<const Symbol*, int> functions_;
   std::unordered_map<const Symbol*, int> globals_;
   std::unordered_map<std::string, int64_t> strings_;
+  std::unordered_map<const Type*, int64_t> emptyVariants_;  // by layout, the index in the module
 };
 
 }  // namespace

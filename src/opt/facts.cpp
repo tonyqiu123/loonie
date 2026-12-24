@@ -214,7 +214,8 @@ int64_t Facts::lowestSoFar(const Instr* value, Point at) {
         best = std::max(best, lowestSoFar(args[0], at) / args[1]->imm);
       }
       break;
-    case Op::StringByte: best = 0; break;
+    case Op::StringByte:
+    case Op::EnumNumber: best = 0; break;
     case Op::And:
       // Neither has a sign bit, or one of them clears it.
       if (lowestSoFar(args[0], at) >= 0 || lowestSoFar(args[1], at) >= 0) {

@@ -45,6 +45,9 @@ class DataWriter {
       for (size_t f = 0; f < module_.types[i]->fields.size(); ++f) {
         bytes(std::format("field_name_{}_{}", i, f), module_.types[i]->fields[f].name);
       }
+      for (size_t v = 0; v < module_.types[i]->variants.size(); ++v) {
+        bytes(std::format("variant_name_{}_{}", i, v), module_.types[i]->variants[v].name);
+      }
     }
     for (size_t i = 0; i < module_.globals.size(); ++i) {
       bytes(std::format("global_name_{}", i), module_.globals[i].name);
@@ -61,6 +64,7 @@ class DataWriter {
     pointer("source_name_text");
     number("source_length", module_.functions[module_.entry]->source->text.size());
     types();
+    emptyVariants();
     closures();
     globals();
 
@@ -110,15 +114,29 @@ class DataWriter {
       return std::ranges::find(module_.types, type) - module_.types.begin();
     };
     symbol("types");
-    size_t firstField = 0;
+    size_t fields = 0, variants = 0;
     for (size_t i = 0; i < module_.types.size(); ++i) {
       const Type& type = *module_.types[i];
+      size_t& first = type.is(Type::Kind::Enum) ? variants : fields;
+      size_t count = type.is(Type::Kind::Enum) ? type.variants.size() : type.fields.size();
       pointer(std::format("type_name_{}", i));
-      line(std::format(".long {}, {}, {}, {}", static_cast<int>(type.kind),
-                       type.element ? indexOf(type.element) : -1, firstField, type.fields.size()));
-      firstField += type.fields.size();
+      line(std::format(".long {}, {}, {}, {}, {}, 0", static_cast<int>(type.kind),
+                       type.element ? indexOf(type.element) : -1, static_cast<int>(type.form),
+                       first, count));
+      first += count;
     }
     number("type_count", module_.types.size());
+
+    // The payloads of the variants come after the fields of all structs.
+    symbol("type_variants");
+    for (size_t i = 0; i < module_.types.size(); ++i) {
+      for (size_t v = 0; v < module_.types[i]->variants.size(); ++v) {
+        size_t count = module_.types[i]->variants[v].payload.size();
+        pointer(std::format("variant_name_{}_{}", i, v));
+        line(std::format(".long {}, {}", fields, count));
+        fields += count;
+      }
+    }
     symbol("type_fields");
     for (size_t i = 0; i < module_.types.size(); ++i) {
       for (size_t f = 0; f < module_.types[i]->fields.size(); ++f) {
@@ -126,7 +144,21 @@ class DataWriter {
         line(std::format(".quad {}", indexOf(module_.types[i]->fields[f].type)));
       }
     }
+    for (const Type* type : module_.types) {
+      for (const Variant& variant : type->variants) {
+        for (const Type* part : variant.payload) line(std::format(".quad 0, {}", indexOf(part)));
+      }
+    }
     line(".quad 0");
+  }
+
+  // Only the number of an empty variant is ever read, so it can do without its type.
+  void emptyVariants() {
+    for (size_t i = 0; i < module_.emptyVariants.size(); ++i) {
+      symbol(std::format("empty_variant_{}", i));
+      line(std::format(".quad {}, 0, {}", layout::kStructHeader | layout::kConstant,
+                       module_.emptyVariants[i]));
+    }
   }
 
   // A function that captures nothing needs only one closure object, which is a constant.

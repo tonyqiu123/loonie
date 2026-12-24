@@ -94,6 +94,12 @@ enum Trait : unsigned {
   X(CheckNotNil, "check.not_nil", kGuard) /* imm: 1 if it is for a write */     \
   X(FieldGet, "field.get", kRead) /* type: the struct; imm: which field */      \
   X(FieldSet, "field.set", kWrite) /* struct, value */                          \
+  /* An enum never changes, so nothing here counts as a read of memory. The last */ \
+  /* two are right only behind a match that has found this variant */           \
+  X(EmptyVariant, "empty_variant", kPure) /* its number; imm: index in the module */ \
+  X(EnumNumber, "enum.number", kPure) /* which variant the object is */         \
+  X(EnumGet, "enum.get", kPure) /* type: Variant::layout; imm: which field */   \
+  X(Payload, "payload", kPure) /* of an enum that is null or else the payload */ \
   X(Capture, "capture", kPure) /* closure; imm: which captured value */         \
   X(CellGet, "cell.get", kRead)                                                 \
   X(CellSet, "cell.set", kWrite) /* cell, value */                              \
@@ -218,6 +224,9 @@ struct Module {
   std::vector<std::unique_ptr<Function>> functions;
   std::vector<std::string> strings;   // the string constants
   std::vector<Global> globals;
+  // Variants without a payload, of enums whose values are objects. One object is enough
+  // for each. This is the number that it contains.
+  std::vector<int> emptyVariants;
   std::vector<const Type*> types;     // those that values are created or printed with
   int entry = 0;  // the function with the script's top-level statements
 

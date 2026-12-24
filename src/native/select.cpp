@@ -185,7 +185,7 @@ class Selector {
     if (isNew) {
       // The collector has no business with objects in the data section.
       bool isConstant = instr->op == Op::String || instr->op == Op::ByteString ||
-                        instr->op == Op::StaticClosure;
+                        instr->op == Op::StaticClosure || instr->op == Op::EmptyVariant;
       bool isRef = instr->ty == Ty::Ref && !isConstant;
       found->second = out_.newRegister(instr->ty == Ty::F64, isRef);
     }
@@ -395,6 +395,10 @@ class Selector {
         emit({.op = MOp::Address, .def = define(&instr),
               .symbol = std::format("loonie_closure_{}", instr.imm)});
         return;
+      case Op::EmptyVariant:
+        emit({.op = MOp::Address, .def = define(&instr),
+              .symbol = std::format("loonie_empty_variant_{}", instr.imm)});
+        return;
       case Op::Closure:
         emit({.op = MOp::Move, .def = define(&instr), .a = target_.closure});
         return;
@@ -424,7 +428,9 @@ class Selector {
       case Op::NewArray: return newArray(instr);
       case Op::NewClosure: return newClosure(instr);
       case Op::NewCell: return newCell(instr);
-      case Op::FieldGet: return load(instr, layout::kStructFields + instr.imm * layout::kWord);
+      case Op::EnumNumber: return load(instr, layout::kStructFields);
+      case Op::FieldGet:
+      case Op::EnumGet: return load(instr, layout::kStructFields + instr.imm * layout::kWord);
       case Op::FieldSet:
         return store(reg(instr.args[0]), layout::kStructFields + instr.imm * layout::kWord,
                      instr.args[1]);
@@ -563,6 +569,7 @@ class Selector {
       }
       case Op::Unreachable: emit({.op = MOp::Trap}); return;
       case Op::Phi:
+      case Op::Payload:  // bypassed, like the checks
       case Op::LocalGet:
       case Op::LocalSet: break;
     }

@@ -35,12 +35,19 @@ struct TypeRecord {
   const char* name;
   int32_t kind;        // Type::Kind
   int32_t element;     // index of the type of the items of an array, or -1
-  int32_t firstField;  // index into loonie_type_fields
-  int32_t fieldCount;
+  int32_t form;        // EnumForm, for an enum
+  int32_t firstPart;   // the fields of a struct, an index into loonie_type_fields, or
+  int32_t partCount;   // the variants of an enum, an index into loonie_type_variants
 };
+static_assert(sizeof(TypeRecord) == 32);
 struct FieldRecord {
-  const char* name;
+  const char* name;  // null in the payload of a variant
   int64_t type;
+};
+struct VariantRecord {
+  const char* name;
+  int32_t firstField;
+  int32_t fieldCount;
 };
 
 // A top-level variable that functions use.
@@ -64,6 +71,7 @@ extern const int64_t loonie_call_site_count;
 extern const loonie::runtime::InlineSite loonie_inline_sites[];
 extern const int32_t loonie_stack_maps[];  // a count, then that many offsets from the frame pointer
 extern const loonie::runtime::TypeRecord loonie_types[];
+extern const loonie::runtime::VariantRecord loonie_type_variants[];
 extern const int64_t loonie_type_count;
 extern const loonie::runtime::FieldRecord loonie_type_fields[];
 extern const loonie::Type* loonie_type_pointers[];  // for StructObject::type. Set at the start

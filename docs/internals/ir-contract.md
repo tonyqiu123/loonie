@@ -73,6 +73,11 @@ Features that need nodes of their own, with the shape the native back end expect
 An enum object never changes after it was made: nothing writes to its number or its payload,
 and the payload symbols of a match are copies. `==` only works on the form `Index`.
 
+In the IR, `enum.number` reads which variant an object is, `enum.get` one value of its
+payload, and `payload` turns a `Nullable` enum into what it contains. The last two are right
+only in the arm that the match has chosen, so no pass moves them in front of a branch.
+Reading through a null pointer or a value of another type would be the result.
+
 ### match
 
 An arm of a `MatchStmt` has the numbers of the variants it is for, a symbol for each payload
@@ -139,5 +144,5 @@ Things that a pass has to respect:
 
 ## State
 
-Both back ends run the whole language, except that the native one has no enums and no `match`
-yet. It writes code for arm64 and x86-64, on macOS and Linux.
+Both back ends run the whole language. The native one writes code for arm64 and x86-64, on
+macOS and Linux.

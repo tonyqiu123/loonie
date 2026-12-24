@@ -39,9 +39,11 @@ std::string detail(const Function& function, const Instr& instr) {
     case Op::StaticClosure:
     case Op::NewClosure: return "@" + function.module->functions[instr.imm]->name;
     case Op::NewStruct:
+    case Op::EmptyVariant:
     case Op::NewArray: return instr.type->name;
     case Op::FieldGet:
     case Op::FieldSet: return instr.type->name + "." + instr.type->fields[instr.imm].name;
+    case Op::EnumGet: return std::format("{}.{}", instr.type->name, instr.imm - 1);
     case Op::Capture: return std::to_string(instr.imm);
     case Op::CheckGlobal:
     case Op::CheckGlobalSet:

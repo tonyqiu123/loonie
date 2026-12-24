@@ -35,7 +35,7 @@ Ty lowered(const Type* type) {
     case Type::Kind::Char: return Ty::I64;
     case Type::Kind::Float: return Ty::F64;
     case Type::Kind::Bool: return Ty::Bool;
-    default: return Ty::Ref;
+    default: return type->isRef() ? Ty::Ref : Ty::I64;  // some enums are plain numbers
   }
 }
 

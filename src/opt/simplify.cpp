@@ -118,7 +118,9 @@ bool isNeverNil(const Instr* instr) {
     case Op::NewCell:
     case Op::String:
     case Op::StaticClosure:
+    case Op::EmptyVariant:
     case Op::Closure:
+    case Op::Payload:
     case Op::CheckNotNil: return true;
     default: return false;
   }
@@ -146,9 +148,21 @@ Instr* simplify(Instr& instr, const MakeConst& makeConst) {
     case Op::Not: return simplifyNot(instr);
     case Op::Neg:
     case Op::FNeg: return instr.args[0]->op == instr.op ? instr.args[0]->args[0] : nullptr;
+    case Op::Payload:
     case Op::CheckNotNil: return isNeverNil(instr.args[0]) ? instr.args[0] : nullptr;
     case Op::CheckNonZero:
       return instr.args[0]->isConst() && instr.args[0]->imm != 0 ? instr.args[0] : nullptr;
+    case Op::EnumNumber: {
+      const Instr* object = instr.args[0];
+      bool isKnown = object->op == Op::NewStruct || object->op == Op::EmptyVariant;
+      return isKnown ? object->args[0] : nullptr;
+    }
+    case Op::EnumGet: {
+      // In code that never runs, the object can be another variant.
+      const Instr* object = instr.args[0];
+      bool isNew = object->op == Op::NewStruct && object->type == instr.type;
+      return isNew ? object->args[instr.imm] : nullptr;
+    }
     case Op::Capture:
       return instr.args[0]->op == Op::NewClosure ? instr.args[0]->args[instr.imm] : nullptr;
     default: return instr.args.size() == 2 ? simplifyBinary(instr, makeConst) : nullptr;

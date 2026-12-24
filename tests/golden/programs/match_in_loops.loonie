@@ -1,0 +1,44 @@
+// The value does not change in the loops, so the test of its variant can move in front of
+// them. What the arms read must stay behind the test: in another variant it is not there.
+enum Shape { Dot, Circle([int]), Label(string, float) }
+
+fn sizes(name: Option<string>, shape: Shape, rounds: int) -> int {
+  let total = 0;
+  for i in 0..rounds {
+    match name {
+      Some(text) => { total += len(text) + int(text[0]); }
+      None => { total -= 1; }
+    }
+    match shape {
+      Dot => { total += 1000; }
+      Circle(items) => { total += len(items) + items[0]; }
+      Label(text, size) => { total += len(text) + int(size); }
+    }
+  }
+  return total;
+}
+// Not called directly, so that the compiler does not know the arguments.
+let f = [sizes][0];
+for name in [Some("abc"), None] {
+  for shape in [Dot, Circle([7, 8]), Label("four", 2.5)] { print(f(name, shape, 3)); }
+}
+
+// The byte is only known to be a char behind the test.
+fn letters(n: int, rounds: int) -> int {
+  let total = 0;
+  for i in 0..rounds {
+    if n >= 0 && n < 256 { total += len(str(char(n))); }
+  }
+  return total;
+}
+let g = [letters][0];
+print(g(65, 4), g(123456789012, 4), g(-1, 4));
+
+// Matches inside of matches, with values that are kept in closures.
+fn counter(start: Option<int>) -> fn() -> int {
+  let count = match start { Some(n) => n, None => 100 };
+  return fn() -> int { count += 1; return count; };
+}
+let a = counter(Some(5));
+let b = counter(None);
+print(a(), a(), b(), a(), b());

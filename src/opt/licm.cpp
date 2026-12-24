@@ -58,6 +58,11 @@ bool canRunEarly(const Instr& instr) {
     // Before its let statement a global contains null, and whatever reads through that
     // would be moved next. Its check has to come first.
     case Op::GlobalGet: return instr.ty != ir::Ty::Ref;
+    // Harmless itself, but reading the string would be next.
+    case Op::ByteString: return instr.args[0]->isConst() || instr.args[0]->op == Op::CheckChar;
+    // Only the match in front of them tells that the enum is this variant.
+    case Op::EnumGet:
+    case Op::Payload: return false;
     case Op::StringByte:
     case Op::ItemGet: return instr.args[2]->op == Op::CheckIndex;
     default: return instr.has(ir::kPure | ir::kRead);

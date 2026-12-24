@@ -38,7 +38,9 @@ void removeChecks(ir::Function& function) {
 
 void bypassChecks(ir::Function& function) {
   auto operandOf = [](Instr* instr) {
-    while (instr->has(ir::kGuard) && !instr->args.empty()) instr = instr->args[0];
+    while ((instr->has(ir::kGuard) || instr->op == Op::Payload) && !instr->args.empty()) {
+      instr = instr->args[0];
+    }
     return instr;
   };
   for (const auto& block : function.blocks) {

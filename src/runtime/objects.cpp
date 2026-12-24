@@ -39,6 +39,14 @@ void markRoots() {
   });
 }
 
+Variant loadVariant(const VariantRecord& record) {
+  Variant variant{.name = record.name};
+  for (int32_t f = 0; f < record.fieldCount; ++f) {
+    variant.payload.push_back(&types[loonie_type_fields[record.firstField + f].type]);
+  }
+  return variant;
+}
+
 void loadTypes() {
   types.resize(loonie_type_count);
   for (int64_t i = 0; i < loonie_type_count; ++i) {
@@ -46,9 +54,14 @@ void loadTypes() {
     types[i].kind = static_cast<Type::Kind>(record.kind);
     types[i].name = record.name;
     if (record.element >= 0) types[i].element = &types[record.element];
-    for (int32_t f = 0; f < record.fieldCount; ++f) {
-      const FieldRecord& field = loonie_type_fields[record.firstField + f];
-      types[i].fields.push_back({field.name, &types[field.type]});
+    types[i].form = static_cast<EnumForm>(record.form);
+    for (int32_t part = record.firstPart; part < record.firstPart + record.partCount; ++part) {
+      if (types[i].is(Type::Kind::Enum)) {
+        types[i].variants.push_back(loadVariant(loonie_type_variants[part]));
+      } else {
+        const FieldRecord& field = loonie_type_fields[part];
+        types[i].fields.push_back({field.name, &types[field.type]});
+      }
     }
   }
   for (Type& type : types) {
