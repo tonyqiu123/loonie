@@ -1,0 +1,10 @@
+2
+runtime error: assertion failed
+ --> assert.loonie:2:3
+  |
+2 |   assert(n % 2 == 0);
+  |   ^~~~~~
+stack trace, most recent call first:
+  at half (assert.loonie:2:3)
+  at script (assert.loonie:6:7)
+exit code 70

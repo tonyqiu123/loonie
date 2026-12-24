@@ -559,6 +559,7 @@ class Lowering {
     Ty result = lowered(e.type);
     switch (n.target) {
       case Call::Target::Builtin: return builtin(n, args, e);
+      case Call::Target::Library: unsupported(e.loc, "a function of the library is");
       case Call::Target::Value: return emit(Op::CallClosure, result, std::move(args), 0, e.loc);
       case Call::Target::TopLevelFunction: {
         int callee = functions_.at(std::get<Name>(n.callee->node).symbol);

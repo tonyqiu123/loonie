@@ -30,7 +30,8 @@ std::unique_ptr<Function> Parser::function(Ident name, FunctionKind kind) {
   bool isLambda = kind == FunctionKind::Lambda;
   auto fn = std::make_unique<Function>();
   fn->name = std::move(name);
-  if (!isLambda) fn->typeParams = typeParameters();
+  fn->isExtern = kind == FunctionKind::Extern;
+  if (!isLambda && !fn->isExtern) fn->typeParams = typeParameters();
   expect(Tok::LeftParen, "to start the parameters");
   bool canHaveSelf = kind == FunctionKind::InImpl || kind == FunctionKind::InInterface;
   if (canHaveSelf && at(Tok::Identifier) && peek().text == "self") {
@@ -42,7 +43,7 @@ std::unique_ptr<Function> Parser::function(Ident name, FunctionKind kind) {
   if (accept(Tok::Arrow)) fn->returnType = type();
   if (isLambda && accept(Tok::FatArrow)) {
     fn->result = expression();
-  } else if (kind == FunctionKind::InInterface) {
+  } else if (kind == FunctionKind::InInterface || fn->isExtern) {
     expect(Tok::Semicolon, "after the function, which has no body here");
   } else {
     fn->body = block();

@@ -7,6 +7,7 @@
 
 #include "bytecode.h"
 #include "heap.h"
+#include "library.h"
 #include "runtime_error.h"
 
 namespace loonie {
@@ -48,6 +49,7 @@ class VM {
   size_t frameCount_ = 0;
   std::vector<Global> globals_;
   Heap heap_;
+  Library library_;
 };
 
 }  // namespace loonie

@@ -27,7 +27,7 @@ prints 5, 10 and 15.
 
 ## 1. Lexer: text to tokens
 
-[`tokenize` src/syntax/lexer.h:116](../src/syntax/lexer.h#L116) splits the text
+[`tokenize` src/syntax/lexer.h:117](../src/syntax/lexer.h#L117) splits the text
 into tokens. Line 9 becomes `let`, `limit`, `=`, `2`, `+`, `1`, `;`. Each token
 remembers its kind, its text, and its line, column and length. The position is kept
 through all later stages, which is how an error can point at the right place.
@@ -41,7 +41,7 @@ program as it was written, where `makeCounter` is only a name and nobody knows a
 Nothing changes it after this stage.
 
 After an error the parser skips to the place where the next statement starts and goes on
-([`Parser::skipToNextStatement` src/syntax/parse_statements.cpp:125](../src/syntax/parse_statements.cpp#L125)),
+([`Parser::skipToNextStatement` src/syntax/parse_statements.cpp:126](../src/syntax/parse_statements.cpp#L126)),
 so one run reports every mistake.
 
 ## 3. Checker: a second tree, with names and types
@@ -354,7 +354,7 @@ as CPython on the six benchmarks. It is also what the native code is compared wi
 
 **3. How is an instruction encoded?**
 One 32-bit word: 8 bits of opcode and then three 8-bit operands, or one 8-bit and one
-16-bit operand, or a 24-bit jump distance ([`class Instr` src/bytecode.h:127](../src/bytecode.h#L127)). Every
+16-bit operand, or a 24-bit jump distance ([`class Instr` src/bytecode.h:129](../src/bytecode.h#L129)). Every
 word can be decoded without looking at the ones before it, which keeps the disassembler
 and the peephole pass simple. The cost is a limit of 255 registers per function, and the
 compiler reports an error when a function needs more.
@@ -370,7 +370,7 @@ different set of types each time.
 The set of node types is fixed, and there are many passes over it, which is the case a
 variant fits. A pass that forgets a node type does not compile. A pass can also replace a
 node in place, and that is all constant folding has to do
-([`using ExprNode` src/tree.h:112](../src/tree.h#L112)).
+([`using ExprNode` src/tree.h:115](../src/tree.h#L115)).
 
 ## Front end
 
@@ -455,7 +455,7 @@ boxing, which leaves only about 50 bits for an int.
 **16. Without tags, how does the collector find the pointers?**
 From the static types. Each register holds one kind for the whole function, reference or
 not, and the compiler lists the reference registers
-([`refRegisters` src/bytecode.h:184](../src/bytecode.h#L184)). Struct types list their
+([`refRegisters` src/bytecode.h:186](../src/bytecode.h#L186)). Struct types list their
 reference fields, and arrays, cells and captures have a flag. So the collector is precise:
 an int that happens to look like an address is never followed.
 
@@ -464,7 +464,7 @@ Only right before memory is taken, when the heap would pass a threshold: twice w
 survived the last collection, but at least 1 MiB
 ([`Heap::prepare` src/heap.cpp:189](../src/heap.cpp#L189)). The roots are the reference
 registers of all active calls, the closures they run, and the globals that hold
-references ([`VM::markRoots` src/vm.cpp:46](../src/vm.cpp#L46)).
+references ([`VM::markRoots` src/vm.cpp:47](../src/vm.cpp#L47)).
 
 **18. Why mark-sweep and not reference counting or a copying collector?**
 Reference counting makes every copy of a reference more expensive, and it needs extra
@@ -497,20 +497,20 @@ is on the heap and can grow. A unit test marks a chain of 300,000 cells.
 A variable that is never assigned after its declaration is copied into the closure, since
 nobody could notice the difference. A variable that is both captured and assigned lives in
 a heap cell, and the closure copies the pointer to the cell
-([`needsCell` src/tree.h:86](../src/tree.h#L86)). Lua instead leaves the variable on the stack and
+([`needsCell` src/tree.h:87](../src/tree.h#L87)). Lua instead leaves the variable on the stack and
 moves it to the heap when its function ends; that needs a list of open variables at run
 time, while here the checker decides everything before the program starts.
 
 **22. How can a local function call itself, when the closure does not exist yet?**
 The function gets its register before its body is compiled, and `CLOSURE` stores the new
 closure in that register before it copies the captures
-([`OP(CLOSURE)` src/vm.cpp:281](../src/vm.cpp#L281)). So the closure finds itself in the register it
+([`OP(CLOSURE)` src/vm.cpp:289](../src/vm.cpp#L289)). So the closure finds itself in the register it
 captures from.
 
 **23. What happens in a call?**
 The new frame's registers start right after the caller's. The `ARGS` words name up to
 three argument registers each, and the VM copies those values to registers 0, 1, 2 and so
-on ([`enter : {` src/vm.cpp:251](../src/vm.cpp#L251)). It sets the other reference registers to nil, so the
+on ([`enter : {` src/vm.cpp:252](../src/vm.cpp#L252)). It sets the other reference registers to nil, so the
 collector never sees leftovers, and pushes a frame with the function, the return address
 and the register for the result. A call to a top-level function names it directly and
 creates no closure.
@@ -525,7 +525,7 @@ nothing at run time.
 
 **25. What does computed goto buy?**
 Every instruction ends with its own jump through a table of label addresses
-([`#define NEXT` src/vm.cpp:96](../src/vm.cpp#L96)), so the branch predictor can learn what
+([`#define NEXT` src/vm.cpp:97](../src/vm.cpp#L97)), so the branch predictor can learn what
 usually follows each opcode. With the `switch` build, clang produced one shared indirect
 jump with a range check; with computed goto it produced 29. Measured on an M4, the
 `switch` build took 21% longer on fib, 18% on spectral_norm, 15% on nbody, and 3% or less

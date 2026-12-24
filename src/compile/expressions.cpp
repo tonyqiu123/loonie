@@ -179,6 +179,8 @@ void Compiler::compile(const Call& n, const Expr& e, Reg dst) {
   for (const auto& arg : n.args) args.push_back(value(*arg));
   if (n.target == Call::Target::Value) {
     emit(Instr::abc(Op::CALL, dst, callee), e.loc);
+  } else if (n.target == Call::Target::Library) {
+    emit(Instr::abc(Op::CALL_LIBRARY, dst, n.library, args.size()), e.loc);
   } else if (n.target == Call::Target::TopLevelFunction) {
     emit(Instr::abx(Op::CALL_FN, dst, std::get<Name>(n.callee->node).symbol->slot), e.loc);
   } else {

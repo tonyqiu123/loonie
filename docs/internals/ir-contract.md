@@ -17,7 +17,8 @@ The `Block` that `Session::analyze` returns, after the checker and the tree opti
 2. Every `Name::symbol` is set. `Symbol::captured`, `Symbol::assigned`, `Symbol::depth` and
    `Symbol::topLevel` are final. Two different variables never share a `Symbol`.
 3. `Call::target` says what is called, and `Field::slot` is the index of the field.
-   `Call::callee` is null for a builtin and for a new struct, whose type is `Expr::type`.
+   `Call::callee` is null for a builtin, for a library function and for a new struct, whose
+   type is `Expr::type`.
 4. Types are unique, so comparing pointers compares types.
 5. A `Loc` is enough to find the source line. `Loc::file` is a number in `Program::sources`.
 6. `Symbol::global` and `Symbol::slot` belong to the bytecode compiler. The native back end
@@ -50,7 +51,7 @@ or by a pass right after it. Then both back ends support it at once.
 | `~x` | `x ^ -1` |
 | `int(c)` of a char | the same expression with the type int |
 | `match` on literals and structs, guards, `if let`, `while let`, `let ... else`, `e?` | `IfStmt`, `MatchStmt`, `BlockExpr` and variables, see below |
-| Map, set, heap, sort | ordinary generic Loonie code in `std/` on arrays and structs, plus a `hash` builtin |
+| Map, set, heap, sort | ordinary generic Loonie code in `std/` on arrays and structs |
 
 Features that need nodes of their own, with the shape the native back end expects:
 
@@ -59,7 +60,16 @@ Features that need nodes of their own, with the shape the native back end expect
 | `break`, `continue` | `BreakStmt`, `ContinueStmt`, always inside a loop of the same function |
 | Enums | `Type::Kind::Enum` and `EnumLit { variant, args }` |
 | `match` | `MatchStmt { subject, arms, otherwise }`, only on the variants of one enum |
+| Library functions | `Call` with the target `Library` |
 | A match as a value | `BlockExpr { stmts, value }`: the statements run first, then `value` is the result. `value` is null if the type is void |
+
+### Library functions
+
+What Loonie code cannot do is written in C++ in `src/library.cpp`, and `std/` declares it with
+its types, as in `extern fn assert(condition: bool);`. Both back ends call the same functions:
+`Call::library` is the place in `libraryFunctions()`, and the arguments travel as an array of
+`Value`. A function throws `std::runtime_error` to stop the program at the call. One with
+`neverReturns` always does, and then nothing behind the call runs.
 
 ### Enums
 

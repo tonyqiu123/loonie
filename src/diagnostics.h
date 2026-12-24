@@ -35,6 +35,7 @@ namespace loonie {
   X(NotAValue, "E206")            \
   X(UnknownVariant, "E207")       \
   X(AmbiguousVariant, "E208")     \
+  X(NotExternal, "E209")          \
   X(WrongType, "E301")            \
   X(OperatorType, "E302")         \
   X(WrongArgumentCount, "E303")   \

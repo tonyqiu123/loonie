@@ -6,6 +6,11 @@ enum Option<T> { Some(T), None }
 // What an operation gives that can fail: a value, or an error that says why not.
 enum Result<T, E> { Ok(T), Err(E) }
 
+// Stops the program with a run-time error, for what can only be a mistake in the program.
+extern fn panic(message: string);
+// Stops the program if the condition is false.
+extern fn assert(condition: bool);
+
 // What `==` and `!=` need for a type parameter, and for the items of an array.
 interface Equal { fn equals(self, other: Self) -> bool; }
 

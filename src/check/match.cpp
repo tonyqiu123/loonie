@@ -7,6 +7,7 @@
 
 #include "check/checker.h"
 #include "check/lower_match.h"
+#include "library.h"
 
 namespace loonie {
 namespace {
@@ -30,6 +31,15 @@ ExprPtr Checker::infer(const syntax::Match& n, const syntax::Expr& e, const Type
   return matchValue(n, e, expected, false);
 }
 
+// Whether this is a call of panic. As the value of an arm it fits every type.
+bool Checker::neverReturns(const syntax::Expr& e) {
+  const auto* call = std::get_if<syntax::Call>(&e.node);
+  const auto* name = call ? std::get_if<syntax::Name>(&call->callee->node) : nullptr;
+  const Symbol* symbol = name ? lookup(name->name) : nullptr;
+  return symbol && symbol->kind == Symbol::Kind::Library &&
+         libraryFunctions()[symbol->library].neverReturns;
+}
+
 // Opens a scope with the variables of the pattern. The caller closes it.
 Checker::Arm Checker::startArm(const syntax::Pattern& pattern, const Type* type) {
   scopes_.emplace_back();
@@ -51,6 +61,9 @@ ExprPtr Checker::matchValue(const syntax::Match& n, const syntax::Expr& e, const
     waits.push_back(!result && arm.value && needsExpectedType(*arm.value));
   }
 
+  auto statement = [](Loc loc, Range range, StmtNode node) {
+    return std::make_unique<Stmt>(Stmt{loc, range, std::move(node)});
+  };
   bool before = reachable_;
   bool after = n.arms.empty();
   std::vector<Arm> arms(n.arms.size());
@@ -68,6 +81,12 @@ ExprPtr Checker::matchValue(const syntax::Match& n, const syntax::Expr& e, const
       }
       if (!source.value) {
         arms[i].body = block(source.body);
+      } else if (neverReturns(*source.value)) {
+        ExprPtr call = inferAllowVoid(*source.value, nullptr);
+        // Read first, because a compiler may move `call` before it evaluates the others.
+        Loc loc = call->loc;
+        Range range = call->range;
+        arms[i].body.push_back(statement(loc, range, ExprStmt{std::move(call)}));
       } else if (result && !result->is(Kind::Void)) {
         values[i] = expect(*source.value, result, "the value of this arm");
       } else {
@@ -84,14 +103,11 @@ ExprPtr Checker::matchValue(const syntax::Match& n, const syntax::Expr& e, const
 
   BlockExpr whole;
   Symbol* value = nullptr;
-  auto statement = [](const Expr& at, StmtNode node) {
-    return std::make_unique<Stmt>(Stmt{at.loc, at.range, std::move(node)});
-  };
   if (!result->is(Kind::Void)) {
     value = newSymbol("value", result, Symbol::Kind::Variable, e.loc);
     value->assigned = true;
     whole.value = makeExpr(e, result, Name{value});
-    whole.stmts.push_back(statement(*whole.value, LetStmt{nullptr, value}));
+    whole.stmts.push_back(statement(e.loc, e.range, LetStmt{nullptr, value}));
   }
   for (size_t i = 0; i < arms.size(); ++i) {
     if (!values[i]) {
@@ -103,13 +119,14 @@ ExprPtr Checker::matchValue(const syntax::Match& n, const syntax::Expr& e, const
       }
       continue;
     }
-    const Expr& at = *values[i];
+    Loc loc = values[i]->loc;
+    Range range = values[i]->range;
     if (value) {
       ExprPtr target = makeExpr(*n.arms[i].value, result, Name{value});
       arms[i].body.push_back(
-          statement(at, AssignStmt{std::move(target), std::move(values[i]), std::nullopt}));
+          statement(loc, range, AssignStmt{std::move(target), std::move(values[i]), std::nullopt}));
     } else {
-      arms[i].body.push_back(statement(at, ExprStmt{std::move(values[i])}));
+      arms[i].body.push_back(statement(loc, range, ExprStmt{std::move(values[i])}));
     }
   }
   std::ranges::move(lower(std::move(subject), std::move(arms), e.loc, true),

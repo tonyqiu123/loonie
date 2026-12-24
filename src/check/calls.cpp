@@ -2,6 +2,7 @@
 
 #include "check/builtins.h"
 #include "check/checker.h"
+#include "library.h"
 
 namespace loonie {
 namespace {
@@ -20,7 +21,9 @@ ExprPtr Checker::infer(const syntax::Call& n, const syntax::Expr& e, const Type*
     return callOf(*callee, *n.callee, n.args, e, expected);
   }
   const auto* name = std::get_if<syntax::Name>(&n.callee->node);
-  if (name && !lookup(name->name)) {
+  Symbol* known = name ? lookup(name->name) : nullptr;
+  if (known && known->kind == Symbol::Kind::Library) return libraryCall(*known, n, e);
+  if (name && !known) {
     if (const BuiltinInfo* builtin = builtinNamed(name->name)) {
       if (!name->typeArgs.empty()) infer(*n.callee);  // reports that there cannot be any
       return builtinCall(n, e, builtin->id);
@@ -80,6 +83,14 @@ ExprPtr Checker::builtinCall(const syntax::Call& call, const syntax::Expr& e, Bu
   const Type* type = builtinResult(builtin, call, result.args);
   if (builtin == Builtin::Int) return toInt(e, std::move(result.args[0]));
   return makeExpr(e, type, std::move(result));
+}
+
+ExprPtr Checker::libraryCall(const Symbol& symbol, const syntax::Call& call,
+                             const syntax::Expr& e) {
+  Call result{Call::Target::Library, nullptr, arguments(call, e.loc, symbol.name, symbol.type->params)};
+  result.library = symbol.library;
+  if (libraryFunctions()[symbol.library].neverReturns) reachable_ = false;
+  return makeExpr(e, symbol.type->returnType, std::move(result));
 }
 
 // Checks the arguments, whose number is right, and returns the type of the result.

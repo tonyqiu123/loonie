@@ -8,6 +8,7 @@
 #include "check/builtins.h"
 #include "check/checker.h"
 #include "check/suggest.h"
+#include "library.h"
 #include "optimizer.h"
 
 namespace loonie {
@@ -144,7 +145,9 @@ void Checker::declareFunctions(const syntax::Block& program) {
   for (const auto& stmt : program) {
     if (const auto* fn = std::get_if<syntax::FnStmt>(&stmt->node)) {
       const syntax::Function& function = *fn->function;
-      if (function.typeParams.empty()) {
+      if (function.isExtern) {
+        declareExtern(function);
+      } else if (function.typeParams.empty()) {
         functions_[&function] = declare(function.name, signature(function), Symbol::Kind::Function);
       } else {
         declareGenericFunction(function);
@@ -153,6 +156,17 @@ void Checker::declareFunctions(const syntax::Block& program) {
       declareMethods(*impl);
     }
   }
+}
+
+void Checker::declareExtern(const syntax::Function& fn) {
+  int number = libraryNumber(fn.name.text);
+  if (fn.name.loc.file != preludeFile_ || number < 0) {
+    error({Code::NotExternal, fn.name.loc,
+           "only the standard library can declare external functions",
+           "the compiler has to know what is behind them"});
+    return;
+  }
+  declare(fn.name, signature(fn), Symbol::Kind::Library)->library = number;
 }
 
 Symbol* Checker::declare(const syntax::Ident& name, const Type* type, Symbol::Kind kind) {
@@ -165,7 +179,7 @@ Symbol* Checker::declare(const syntax::Ident& name, const Type* type, Symbol::Ki
            std::format("'{}' is already the name of {}", name.text, kindOf(other->enumeration)), "",
            {{other->loc, "declared here"}}});
   } else if (auto found = scope.find(name.text); found != scope.end() && !(repl_ && topLevel) &&
-             !found->second->type->hasError) {
+             !found->second->type->hasError && found->second->loc.file != preludeFile_) {
     error({Code::AlreadyDeclared, name.loc,
            std::format("'{}' is already declared in this scope", name.text), "",
            {{found->second->loc, "first declared here"}}});

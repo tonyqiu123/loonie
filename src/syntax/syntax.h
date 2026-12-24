@@ -117,6 +117,7 @@ struct Function {
   std::optional<Type> returnType;  // empty means void, or unknown if there is a `result`
   Block body;
   ExprPtr result;  // of a lambda fn(x) => result, which has no body
+  bool isExtern = false;  // `extern fn` in std/: the body is in src/library.cpp
   bool hasSelf = false;  // a method, whose first parameter is `self`
 };
 

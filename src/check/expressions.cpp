@@ -117,6 +117,10 @@ ExprPtr Checker::infer(const syntax::Name& n, const syntax::Expr& e, const Type*
                     std::format("'{}' takes no type arguments", n.name)});
   }
   if (!symbol) return undefined(e, n.name);
+  if (symbol->kind == Symbol::Kind::Library) {
+    return fail(e, {Code::NotAValue, e.loc, std::format("'{}' can only be called", n.name),
+                    "put the call into a function, as in fn(x) => ..."});
+  }
   if (symbol->kind != Symbol::Kind::Constant) return makeExpr(e, symbol->type, Name{symbol});
   ExprPtr value = makeExpr(e, symbol->type, NilLit{});
   std::visit(

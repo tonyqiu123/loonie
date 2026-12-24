@@ -112,6 +112,7 @@ class Checker {
   void declareConstants(const syntax::Block& program);
   void declareConstant(const syntax::ConstStmt& decl);
   void declareFunctions(const syntax::Block& program);
+  void declareExtern(const syntax::Function& fn);
   Symbol* declare(const syntax::Ident& name, const Type* type, Symbol::Kind kind);
   // A variable that the program does not name.
   Symbol* newSymbol(std::string name, const Type* type, Symbol::Kind kind, Loc loc);
@@ -261,6 +262,9 @@ class Checker {
   ExprPtr infer(const syntax::Lambda& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::Match& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::Try& n, const syntax::Expr& e, const Type* expected);
+
+  bool neverReturns(const syntax::Expr& e);
+  ExprPtr libraryCall(const Symbol& symbol, const syntax::Call& call, const syntax::Expr& e);
 
   // Operators (operators.cpp)
   const Type* binaryType(BinaryOp op, const Type* left, const Type* right, Loc loc);
