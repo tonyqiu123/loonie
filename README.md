@@ -171,7 +171,7 @@ ctest --test-dir build -j4
 python3 tests/fuzz/fuzz.py build/loonie --native --seconds 60
 ```
 
-The tests reach 94.8% of the lines and 89.5% of the branches of the compiler (measured on
+The tests reach 96.0% of the lines and 91.1% of the branches of the compiler (measured on
 2026-12-24; the nightly run measures it again).
 
 ## Known limits

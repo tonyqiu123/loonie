@@ -675,9 +675,10 @@ def main():
     parser.add_argument("--native", action="store_true")
     args = parser.parse_args()
     root = pathlib.Path(__file__).parent.parent
-    # The golden programs that compile.
+    # The golden programs that compile. A damaged one must not write files or wait for input.
     corpus = [p.read_text() for folder in ("programs", "runtime_errors")
               for p in sorted(root.glob(f"golden/{folder}/*.loonie"))]
+    corpus = [text for text in corpus if "std.io" not in text and "std.time" not in text]
     path = pathlib.Path(f"fuzz-{args.seed}.loonie")
     module = pathlib.Path(f"fuzz_{args.seed}_types.loonie")
     module.write_text(DECLARATIONS)
