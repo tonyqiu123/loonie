@@ -59,7 +59,7 @@ jobs:
     if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     name: macOS arm64
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 40  # three cores for what Linux does in two jobs with four
     steps:
       - uses: actions/checkout@v5
       - name: Release build and tests
