@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Times every benchmark and prints a table of medians.
+"""Times every benchmark and prints a table.
 
-  bench/run.py [--runs 11] [--only fib,sieve] [--json FILE] [--before PATH]
+  bench/run.py [--rounds 3] [--only fib,sieve] [--json FILE] [--before PATH]
                [--column NAME=COMMAND ...]
 
 By default it compares seven ways to run the same algorithm on the same input:
@@ -22,6 +22,10 @@ commit. Two runs on two machines would not tell what a change has done.
 
 --column compares other commands instead; the .loonie file is added at the end of each.
 
+Native code and C are built four times, each time at another place in memory (see places.py),
+and the runs go through the places in turn: run i is at place i % 4. The number in the table is
+the mean over the places of the median at each.
+
 The columns take turns, so a busy moment on the machine hits all of them alike. Times
 are for the whole process with its start-up. Compiling counts for the VM and CPython, but
 not for native and C, which are built before the clock starts. The table shows CPU time
@@ -36,11 +40,12 @@ import os
 import pathlib
 import platform
 import shutil
-import statistics
 import subprocess
 import sys
 import tempfile
 import time
+
+import places
 
 HERE = pathlib.Path(__file__).resolve().parent
 PROGRAMS = ["fib", "nbody", "spectral_norm", "sieve", "binary_trees", "strings"]
@@ -49,24 +54,32 @@ PROGRAMS = ["fib", "nbody", "spectral_norm", "sieve", "binary_trees", "strings"]
 @dataclasses.dataclass
 class Column:
     """One way to run the programs. In the commands, {loonie} is the compiler, {source} the
-    file of the program and {output} a place for what `build` makes of it."""
+    file of the program and {output} what `build` makes of it, or `link` of the assembly."""
     id: str
     name: str
     how: str                  # for the reader
     source: str               # the file in this folder; {} is the name of the program
     run: list[str]
     build: list[str] = None   # runs before the clock starts
+    assembly: list[str] = None  # or this prints assembly, and `link` builds it at each place
+    link: list[str] = None
     version: list[str] = None
 
     def tool(self):
-        return (self.build or self.run)[0]
+        return (self.build or self.assembly or self.run)[0]
 
 
-COLUMNS = [
-    Column("native", "Loonie native", "loonie build", "{}.loonie", ["{output}"],
-           build=["{loonie}", "build", "{source}", "-o", "{output}"]),
+def native(id, name, loonie, **more):
+    return Column(id, name, "loonie build", "{}.loonie", ["{output}"],
+                  assembly=[str(loonie), "--dump-asm", "{source}"],
+                  link=places.link_loonie(loonie), **more)
+
+
+# Behind Loonie's native code.
+OTHERS = [
     Column("c", "C", "clang -O2", "{}.c", ["{output}"],
-           build=["clang", "-O2", "{source}", "-o", "{output}", "-lm"],
+           assembly=["clang", "-O2", "-S", "{source}", "-o", "-"],
+           link=["clang", "{assembly}", "-o", "{output}", "-lm"],
            version=["clang", "--version"]),
     Column("go", "Go", "go build", "go/{}.go", ["{output}"],
            build=["go", "build", "-o", "{output}", "{source}"], version=["go", "version"]),
@@ -136,15 +149,15 @@ def commit():
 
 
 def table(columns, benchmarks, kind):
-    """Medians in milliseconds, and each column as a multiple of the first one."""
+    """Milliseconds, and each column as a multiple of the first one."""
     first = columns[0].name
     heads = ["Benchmark", *(f"{c.name} (ms)" for c in columns),
              *(f"{c.name} / {first}" for c in columns[1:])]
     print("| " + " | ".join(heads) + " |\n|" + "---|" * len(heads))
     for benchmark in benchmarks:
-        medians = [statistics.median(benchmark[kind][c.id]) for c in columns]
-        cells = [*(f"{m * 1000:.1f}" for m in medians),
-                 *(f"{m / medians[0]:.2f}x" for m in medians[1:])]
+        times = [places.typical(benchmark[kind][c.id]) for c in columns]
+        cells = [*(f"{t * 1000:.1f}" for t in times),
+                 *(f"{t / times[0]:.2f}x" for t in times[1:])]
         print(f"| {benchmark['name']} | " + " | ".join(cells) + " |")
     print()
 
@@ -152,20 +165,21 @@ def table(columns, benchmarks, kind):
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--runs", type=int, default=11)
+    parser.add_argument("--rounds", type=int, default=3, help="runs at each place in memory")
     parser.add_argument("--only", default=",".join(PROGRAMS), metavar="NAMES")
     parser.add_argument("--json", metavar="FILE")
     parser.add_argument("--loonie", default=HERE.parent / "build" / "loonie", metavar="PATH")
     parser.add_argument("--before", metavar="PATH", type=pathlib.Path)
     parser.add_argument("--column", action="append", default=[], metavar="NAME=COMMAND")
     args = parser.parse_args()
+    runs = args.rounds * len(places.PLACES)
 
-    columns = [column_from(text) for text in args.column] or list(COLUMNS)
+    loonie = pathlib.Path(args.loonie).resolve()
+    columns = ([column_from(text) for text in args.column]
+               or [native("native", "Loonie native", loonie), *OTHERS])
     if args.before:
-        compiler = str(args.before.resolve())
-        columns.append(dataclasses.replace(COLUMNS[0], id="before", name="Loonie before",
-                                           version=[compiler, "--version"],
-                                           build=[compiler, *COLUMNS[0].build[1:]]))
+        before = args.before.resolve()
+        columns.append(native("before", "Loonie before", before, version=[before, "--version"]))
     for column in columns:
         if column.tool() != "{loonie}" and not shutil.which(column.tool()):
             print(f"{column.name} is left out: there is no {column.tool()}", file=sys.stderr)
@@ -173,21 +187,30 @@ def main():
 
     load = os.getloadavg()[0]
     with tempfile.TemporaryDirectory() as folder:
-        def command(column, words, program):
-            return [word.format(loonie=args.loonie, source=HERE / column.source.format(program),
-                                output=f"{folder}/{program}-{column.id}") for word in words]
+        def fill(words, column, program, output):
+            source = HERE / column.source.format(program)
+            return [str(word).format(loonie=loonie, source=source, output=output)
+                    for word in words]
+
+        def build(column, program):
+            """The commands that run it, one for each place."""
+            output = f"{folder}/{program}-{column.id}"
+            built = [output]
+            if column.build:
+                subprocess.run(fill(column.build, column, program, output), check=True)
+            if column.assembly:
+                assembly = text_of(fill(column.assembly, column, program, output))
+                built = places.build(assembly, column.link, output)
+            return [fill(column.run, column, program, path) for path in built]
 
         benchmarks = []
         for program in args.only.split(","):
-            for column in columns:
-                if column.build:
-                    subprocess.run(command(column, column.build, program), check=True)
-            commands = {c.id: command(c, c.run, program) for c in columns}
+            commands = {c.id: build(c, program) for c in columns}
             times = {"cpu": {c.id: [] for c in columns}, "wall": {c.id: [] for c in columns}}
             outputs = {}  # each different one, with the first column that printed it
-            for _ in range(args.runs):
-                for id, words in commands.items():
-                    cpu, wall, output = measure(words)
+            for run in range(runs):
+                for id, at_places in commands.items():
+                    cpu, wall, output = measure(at_places[run % len(at_places)])
                     times["cpu"][id].append(cpu)
                     times["wall"][id].append(wall)
                     outputs.setdefault(output, id)
@@ -201,8 +224,8 @@ def main():
     versions = {c.id: text_of(c.version).splitlines()[0] if c.version else "" for c in columns}
     report = {
         "machine": machine(), "arch": platform.machine(), "ci": in_ci,
-        "date": datetime.date.today().isoformat(), "commit": commit(), "runs": args.runs,
-        "load": round(load, 1),
+        "date": datetime.date.today().isoformat(), "commit": commit(), "runs": runs,
+        "places": len(places.PLACES), "load": round(load, 1),
         "columns": [{"id": c.id, "name": c.name, "version": versions[c.id], "how": c.how}
                     for c in columns],
         "benchmarks": benchmarks,
@@ -211,8 +234,8 @@ def main():
         pathlib.Path(args.json).write_text(json.dumps(report, indent=1) + "\n")
 
     print(report["machine"] + (", a shared GitHub runner" if in_ci else ""))
-    print(f"Commit {report['commit'] or 'unknown'}, {report['date']}. Median of {args.runs} "
-          f"runs, load average {load:.1f} at the start.")
+    print(f"Commit {report['commit'] or 'unknown'}, {report['date']}. {runs} runs "
+          f"at {len(places.PLACES)} places in memory, load average {load:.1f} at the start.")
     for column in columns:
         version = versions[column.id]
         print(f"{column.name}: {column.how}" + (f", {version}" if version else ""))

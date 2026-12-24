@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Measures what each pass of the native optimizer is worth.
 
-  bench/passes.py [--loonie PATH] [--runs 11] [--json FILE]
+  bench/passes.py [--loonie PATH] [--rounds 3] [--json FILE]
 
 Builds every program once with all passes, once with --no-opt, and once for each pass with
 only that one turned off. The table shows how much longer the program takes then:
 
-  +12%      the median is that much higher, and the slowest quarter of the runs with all
-            passes is still faster than the fastest quarter without this one. -12% means that
-            the program is faster without the pass
-  ~         there is a difference, but it is not larger than the noise
+  +12%      it takes that much more time on average over four places in memory, and even at
+            its worst place it is faster with the pass than without it at the best one. -12%
+            means that the program is faster without the pass
+  ~         the times at the four places overlap, so the difference may be luck. Two versions
+            that are equally fast pass for different ones in 1 of 35 cases
   (empty)   the machine code is the same, so there is nothing to measure
 
 One pass often makes work for another, so the numbers do not add up to the last row, and a
@@ -20,7 +21,8 @@ the measurement, and other numbers of that size in the same column mean as littl
 
 A pass also moves the code behind it, and that alone can matter. On a Neoverse N2, the same
 loops of the sieve have 1.3 million wrongly predicted branches or up to 11 million, depending
-on where they are in memory. If many passes show the same number for a program, it is that.
+on where they are in memory. So every version is built four times, with its functions 0, 16, 32
+and 48 bytes behind a multiple of 64 (see places.py), and the runs take turns.
 
 All versions of a program have to print the same. They take turns in a random order, and the
 times are CPU time, as in run.py. Short programs run several times for each number.
@@ -35,6 +37,7 @@ import subprocess
 import sys
 import tempfile
 
+import places
 from run import HERE, commit, machine, measure, text_of
 
 ROOT = HERE.parent
@@ -63,20 +66,20 @@ def passes_of(loonie, folder):
 
 
 def cell(times, without):
-    base = statistics.quantiles(times, n=4)
-    other = statistics.quantiles(without, n=4)
-    if base[0] <= other[2] and other[0] <= base[2]:
+    base, other = places.medians(times), places.medians(without)
+    if min(base) <= max(other) and min(other) <= max(base):
         return "~"
-    return f"{(statistics.median(without) / statistics.median(times) - 1) * 100:+.0f}%"
+    return f"{(places.typical(without) / places.typical(times) - 1) * 100:+.0f}%"
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--loonie", default=ROOT / "build" / "loonie", metavar="PATH")
-    parser.add_argument("--runs", type=int, default=11)
+    parser.add_argument("--rounds", type=int, default=3, help="runs at each place in memory")
     parser.add_argument("--json", metavar="FILE")
     args = parser.parse_args()
+    runs = args.rounds * len(places.PLACES)
     loonie = str(pathlib.Path(args.loonie).resolve())
 
     times = {}  # by program and by the pass that is turned off
@@ -89,33 +92,35 @@ def main():
                 code[name] = text_of([loonie, "--dump-asm", *option, str(source)])
                 if name != ALL and code[name] == code[ALL]:
                     continue
-                output = f"{folder}/{program}-{name.replace(' ', '-')}"
-                subprocess.run([loonie, "build", *option, str(source), "-o", output], check=True)
-                commands[name] = [output, *arguments]
+                built = places.build(code[name], places.link_loonie(loonie),
+                                     f"{folder}/{program}-{name.replace(' ', '-')}",
+                                     move_functions=True)
+                commands[name] = [[output, *arguments] for output in built]
             commands[AGAIN] = commands[ALL]
             times[program] = {name: [] for name in commands}
-            repeat = math.ceil(SHORTEST / measure(commands[ALL])[0])
+            repeat = math.ceil(SHORTEST / measure(commands[ALL][0])[0])
             printed = set()
-            for _ in range(args.runs):
+            for run in range(runs):
                 for name in random.sample(list(commands), len(commands)):
-                    results = [measure(commands[name]) for _ in range(repeat)]
+                    results = [measure(commands[name][run % len(places.PLACES)])
+                               for _ in range(repeat)]
                     times[program][name].append(statistics.mean(cpu for cpu, _, _ in results))
                     printed.update(output for _, _, output in results)
             if len(printed) != 1:
                 sys.exit(f"{program} does not always print the same")
             print(f"{program} done", file=sys.stderr)
 
-    report = {"machine": machine(), "commit": commit(), "runs": args.runs, "passes": passes,
-              "times": times}
+    report = {"machine": machine(), "commit": commit(), "runs": runs,
+              "places": len(places.PLACES), "passes": passes, "times": times}
     if args.json:
         pathlib.Path(args.json).write_text(json.dumps(report, indent=1) + "\n")
     print(f"{report['machine']}, commit {report['commit'] or 'unknown'}, "
-          f"median of {args.runs} runs.\n")
+          f"{runs} runs at {len(places.PLACES)} places in memory.\n")
     print("| Without | " + " | ".join(PROGRAMS) + " |\n|---|" + "---|" * len(PROGRAMS))
     for name in [AGAIN, *passes, NONE]:
         cells = [cell(t[ALL], t[name]) if name in t else "" for t in times.values()]
         print(f"| {name} | " + " | ".join(cells) + " |")
-    base = [f"{statistics.median(t[ALL]) * 1000:.0f} ms" for t in times.values()]
+    base = [f"{places.typical(t[ALL]) * 1000:.0f} ms" for t in times.values()]
     print(f"| {ALL} | " + " | ".join(base) + " |")
 
 
