@@ -219,7 +219,7 @@ gc: 2 collections, 0 objects freed, 64 bytes in use, 64 at peak
 `c = a + b` on local variables is one instruction here and four on a stack machine: push,
 push, add, store. Fewer instructions means fewer dispatches, and dispatch is a large part
 of an interpreter's time. The price is wider instructions and a compiler that has to
-assign registers, which [`Compiler::take` src/compile/functions.cpp:142](../src/compile/functions.cpp#L142)
+assign registers, which [`Compiler::take` src/compile/functions.cpp:144](../src/compile/functions.cpp#L144)
 does with simple free lists.
 
 **2. Why bytecode and not a tree walker or machine code?**
@@ -297,14 +297,14 @@ boxing, which leaves only about 50 bits for an int.
 **12. Without tags, how does the collector find the pointers?**
 From the static types. Each register holds one kind for the whole function, reference or
 not, and the compiler lists the reference registers
-([`refRegisters` src/bytecode.h:182](../src/bytecode.h#L182)). Struct types list their
+([`refRegisters` src/bytecode.h:183](../src/bytecode.h#L183)). Struct types list their
 reference fields, and arrays, cells and captures have a flag. So the collector is precise:
 an int that happens to look like an address is never followed.
 
 **13. When does the collector run, and what are its roots?**
 Only right before memory is taken, when the heap would pass a threshold: twice what
 survived the last collection, but at least 1 MiB
-([`Heap::prepare` src/heap.cpp:131](../src/heap.cpp#L131)). The roots are the reference
+([`Heap::prepare` src/heap.cpp:134](../src/heap.cpp#L134)). The roots are the reference
 registers of all active calls, the closures they run, and the globals that hold
 references ([`VM::markRoots` src/vm.cpp:45](../src/vm.cpp#L45)).
 
@@ -313,7 +313,7 @@ Reference counting makes every copy of a reference more expensive, and it needs 
 work for cycles, such as a list whose tail points at its head. A copying collector makes
 allocation very cheap, but it moves objects, so every pointer in the C++ code would have
 to be updated. Mark-sweep handles cycles and never moves anything; the price is a pause
-that grows with the heap ([`Heap::collect` src/heap.cpp:290](../src/heap.cpp#L290)).
+that grows with the heap ([`Heap::collect` src/heap.cpp:303](../src/heap.cpp#L303)).
 
 **15. What stops the collector from freeing an object that is still being built?**
 The order of steps. A collection can only start before the new object exists, and every
@@ -323,7 +323,7 @@ needed. `--gc-stress` collects at every chance and would expose a mistake here.
 
 **16. Why does marking use a work list?**
 Recursion would use one C++ stack frame per object in a chain, so a linked list with a
-million nodes could crash the VM. The work list ([`pending_` src/heap.h:163](../src/heap.h#L163))
+million nodes could crash the VM. The work list ([`pending_` src/heap.h:175](../src/heap.h#L175))
 is on the heap and can grow. A unit test marks a chain of 300,000 cells.
 
 ## Closures and calls
@@ -339,13 +339,13 @@ time, while here the checker decides everything before the program starts.
 **18. How can a local function call itself, when the closure does not exist yet?**
 The function gets its register before its body is compiled, and `CLOSURE` stores the new
 closure in that register before it copies the captures
-([`OP(CLOSURE)` src/vm.cpp:277](../src/vm.cpp#L277)). So the closure finds itself in the register it
+([`OP(CLOSURE)` src/vm.cpp:275](../src/vm.cpp#L275)). So the closure finds itself in the register it
 captures from.
 
 **19. What happens in a call?**
 The new frame's registers start right after the caller's. The `ARGS` words name up to
 three argument registers each, and the VM copies those values to registers 0, 1, 2 and so
-on ([`enter : {` src/vm.cpp:247](../src/vm.cpp#L247)). It sets the other reference registers to nil, so the
+on ([`enter : {` src/vm.cpp:245](../src/vm.cpp#L245)). It sets the other reference registers to nil, so the
 collector never sees leftovers, and pushes a frame with the function, the return address
 and the register for the result. A call to a top-level function names it directly and
 creates no closure.
@@ -400,7 +400,7 @@ quadratic: 30 times slower than CPython at building a string of 200,000 characte
 string is a pointer, a length and an owner, and the bytes can sit in a buffer with room at
 the end. If a string ends exactly where the used part of its buffer ends, the new bytes go
 right behind it, and the result is a new, longer view of the same buffer
-([`Heap::newConcat` src/heap.cpp:168](../src/heap.cpp#L168)). The old string still sees
+([`Heap::newConcat` src/heap.cpp:171](../src/heap.cpp#L171)). The old string still sees
 only its own part, so nobody can notice. If two strings grow from the same start, the
 second one no longer ends at the used part, and it is copied. The price is memory: a short
 string can keep a long buffer alive.

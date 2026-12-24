@@ -1,0 +1,86 @@
+// Loops in loops, conditions made of && and ||, and early returns.
+fn gcd(a: int, b: int) -> int {
+  while b != 0 {
+    let rest = a % b;
+    a = b;
+    b = rest;
+  }
+  return a;
+}
+
+fn isPrime(n: int) -> bool {
+  if n < 2 { return false; }
+  let i = 2;
+  while i * i <= n {
+    if n % i == 0 { return false; }
+    i = i + 1;
+  }
+  return true;
+}
+
+fn collatz(n: int) -> int {
+  let steps = 0;
+  while n != 1 {
+    if n % 2 == 0 { n = n / 2; } else { n = 3 * n + 1; }
+    steps = steps + 1;
+  }
+  return steps;
+}
+
+fn escapes(re: float, im: float) -> int {
+  let x = 0.0;
+  let y = 0.0;
+  for i in 0..100 {
+    let next = x * x - y * y + re;
+    y = 2.0 * x * y + im;
+    x = next;
+    if x * x + y * y > 4.0 { return i; }
+  }
+  return 100;
+}
+
+fn sideEffect(n: int) -> bool {
+  print("called", n);
+  return n > 2;
+}
+
+let sum = 0;
+for i in 1..60 {
+  for j in 1..60 {
+    if gcd(i, j) == 1 && (i % 2 == 0 || j % 3 == 0) && !(i > j) { sum = sum + i * j; }
+  }
+}
+print("coprime", sum);
+
+let primes = 0;
+for n in 0..2000 { if isPrime(n) { primes = primes + 1; } }
+print("primes", primes);
+
+let longest = 0;
+let at = 0;
+for n in 1..3000 {
+  let steps = collatz(n);
+  if steps > longest { longest = steps; at = n; }
+}
+print("collatz", at, longest);
+
+let inside = 0;
+for row in 0..40 {
+  for column in 0..40 {
+    inside = inside + escapes(float(column) / 20.0 - 1.5, float(row) / 20.0 - 1.0);
+  }
+}
+print("mandelbrot", inside);
+
+for i in 0..5 {
+  let both = sideEffect(i) && sideEffect(i + 2);
+  let either = sideEffect(i) || sideEffect(i + 2);
+  print(i, both, either, !both, both == either, both != either);
+}
+for i in 5..5 { print("never"); }
+for i in 5..2 { print("never"); }
+let n = 0;
+while n < 3 { for i in n..3 { print(n, i); } n = n + 1; }
+print(1.0 / 0.0, -1.0 / 0.0, 0.0 / 0.0 == 0.0 / 0.0, 0.0 / 0.0 < 1.0, !(0.0 / 0.0 < 1.0));
+print(-9223372036854775807 - 1, (-9223372036854775807 - 1) / -1, (-9223372036854775807 - 1) % -1);
+print(-7 / 2, -7 % 2, 7 / -2, 7 % -2);

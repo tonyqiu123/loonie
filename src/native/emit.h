@@ -1,0 +1,32 @@
+// Turns machine-level IR with real registers into assembly text.
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "ir/ir.h"
+#include "native/mir.h"
+
+namespace loonie::native {
+
+// The assembly of one function, with the source position each line came from.
+std::vector<ir::Line> emitArm64(const MFunction& function, const Target& target);
+
+struct Listing {
+  struct Part {
+    std::string name;
+    std::vector<ir::Line> lines;
+  };
+  std::vector<Part> functions;
+  std::string data;  // constants and the tables for the runtime
+
+  std::string text() const;
+};
+
+// Everything after the optimizer: selection, register allocation and emission.
+Listing generate(const ir::Module& module, const Target& target);
+
+// The label behind call or check number `position` of a function.
+std::string siteLabel(const MFunction& function, int position, const Target& target);
+
+}  // namespace loonie::native

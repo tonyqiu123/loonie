@@ -46,7 +46,8 @@ namespace loonie {
   X(NotInALoop, "E403")           \
   X(TooManyRegisters, "E501")     \
   X(ProgramTooLarge, "E502")      \
-  X(NestedTooDeeply, "E503")
+  X(NestedTooDeeply, "E503")      \
+  X(NotInNativeBackend, "E504")
 
 enum class Code {
 #define X(name, number) name,

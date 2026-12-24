@@ -65,15 +65,13 @@ reference to an object whose first word is the index of the variant.
 
 `src/ir/lower.cpp` visits the same variants, so a new node does not compile until it is
 handled there. If the native side is not ready, add one line that calls `unsupported(loc,
-"what it is")`. The user then sees "... is not supported by the native backend yet", with the
+"what it is")` (error E504). The user then sees "... is not supported by the native backend yet", with the
 position. Nothing may be skipped silently.
 
-Every golden program also runs as a native program. One that uses an unsupported feature is
-listed in `tests/native/unsupported.txt`; it must then fail with exactly that message. A
+Every golden program and every example of the language guide also runs as a native program.
+A golden program that uses an unsupported feature is listed in `tests/native/unsupported.txt`; it must then fail with exactly that message. A
 listed program that starts to work fails the test too, so the list can only shrink.
 
 ## State
 
-| Feature | VM | Native |
-|---|---|---|
-| Everything in v1 | yes | in progress, starting with ints, floats, bools, functions and loops |
+Both back ends run the whole language. The native one writes arm64 code only, so far.

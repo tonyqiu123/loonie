@@ -1,0 +1,504 @@
+#include "native/regalloc.h"
+
+#include <algorithm>
+#include <memory>
+#include <queue>
+#include <utility>
+
+#include "native/intervals.h"
+
+namespace loonie::native {
+namespace {
+
+// Where a value is: in a real register, or in a stack slot.
+struct Place {
+  bool inSlot = false;
+  int number = kNoReg;
+  bool operator==(const Place&) const = default;
+};
+
+struct PlaceMove {
+  Place to, from;
+  bool isFloat;
+};
+
+class Allocator {
+ public:
+  Allocator(MFunction& function, const Target& target)
+      : function_(function), target_(target), live_(analyzeLiveness(function)) {}
+
+  void run() {
+    collectHints();
+    findValuesInStackMaps();
+    scan();
+    assignSlots();
+    rewrite();
+  }
+
+ private:
+  static size_t index(Reg reg) { return reg - kFirstVirtual; }
+
+  // --- Preparation ---
+
+  // Registers that would save a move if a value got the same one.
+  void collectHints() {
+    hints_.resize(live_.values.size());
+    auto link = [&](Reg a, Reg b) {
+      if (isVirtual(a)) hints_[index(a)].push_back(b);
+      if (isVirtual(b)) hints_[index(b)].push_back(a);
+    };
+    for (const MBlock& block : function_.blocks) {
+      for (const MPhi& phi : block.phis) {
+        for (Reg arg : phi.args) link(phi.def, arg);
+      }
+      for (const MInstr& instr : block.instrs) {
+        if (instr.op == MOp::Move) link(instr.def, instr.a);
+      }
+    }
+  }
+
+  // A reference that is alive during a call that may collect garbage must be in its
+  // slot, where the collector finds it. It can be in a register as well, because
+  // objects do not move.
+  void findValuesInStackMaps() {
+    needsSlot_.resize(live_.values.size());
+    forEachCollectingCall([&](MInstr& call, int position) {
+      forEachReferenceDuring(call, position, [&](size_t i) { needsSlot_[i] = true; });
+    });
+  }
+
+  // References that are used after the call, or that the call itself keeps alive.
+  template <typename F>
+  void forEachReferenceDuring(const MInstr& call, int position, F body) const {
+    for (size_t i = 0; i < live_.values.size(); ++i) {
+      if (function_.isRef[i] && live_.values[i].covers(position + 1)) body(i);
+    }
+    for (Reg reg : call.keepAlive) {
+      if (!live_.values[index(reg)].covers(position + 1)) body(index(reg));
+    }
+  }
+
+  template <typename F>
+  void forEachCollectingCall(F body) {
+    for (size_t b = 0; b < function_.blocks.size(); ++b) {
+      int position = live_.blockStart[b];
+      for (MInstr& instr : function_.blocks[b].instrs) {
+        position += 2;
+        if (instr.collects) body(instr, position);
+      }
+    }
+  }
+
+  // --- The scan ---
+
+  struct StartsLater {
+    bool operator()(const Interval* a, const Interval* b) const {
+      return std::pair(a->start(), a->reg) > std::pair(b->start(), b->reg);
+    }
+  };
+
+  void scan() {
+    pieces_.resize(live_.values.size());
+    for (Interval& value : live_.values) {
+      if (value.ranges.empty()) continue;
+      add(value);
+    }
+    while (!unhandled_.empty()) {
+      Interval* current = unhandled_.top();
+      unhandled_.pop();
+      retire(current->start());
+      if (!takeFreeRegister(current)) takeBusyRegister(current);
+      if (current->assigned != kNoReg) active_.push_back(current);
+    }
+  }
+
+  Interval* add(Interval interval) {
+    auto& list = pieces_[index(interval.reg)];
+    list.push_back(std::make_unique<Interval>(std::move(interval)));
+    unhandled_.push(list.back().get());
+    return list.back().get();
+  }
+
+  void retire(int position) {
+    std::erase_if(active_, [&](Interval* i) { return i->end() <= position; });
+  }
+
+  bool isFloat(const Interval* interval) const { return function_.floatRegister(interval->reg); }
+
+  std::vector<Reg> candidates(const Interval* interval) const {
+    std::vector<Reg> out;
+    // Hints first, then the target's own order.
+    for (Reg hint : hints_[index(interval->reg)]) {
+      Reg real = isVirtual(hint) ? lastRegister(hint) : hint;
+      if (real != kNoReg && std::ranges::count(target_.allocatable, real)) out.push_back(real);
+    }
+    for (Reg reg : target_.allocatable) {
+      if ((reg >= kFirstFloat) == isFloat(interval)) out.push_back(reg);
+    }
+    return out;
+  }
+
+  Reg lastRegister(Reg value) const {
+    const auto& pieces = pieces_[index(value)];
+    for (auto piece = pieces.rbegin(); piece != pieces.rend(); ++piece) {
+      if ((*piece)->assigned != kNoReg) return (*piece)->assigned;
+    }
+    return kNoReg;
+  }
+
+  // Looks for a register that nobody needs for all of `current`, or at least for its
+  // first part. Then the rest is split off and gets another chance later.
+  bool takeFreeRegister(Interval* current) {
+    std::vector<int> freeUntil(kFirstVirtual, kNever);
+    for (const Interval* other : active_) {
+      int overlap = firstOverlap(other->ranges, current->ranges);
+      freeUntil[other->assigned] = std::min(freeUntil[other->assigned], overlap);
+    }
+    Reg best = kNoReg;
+    int bestUntil = -1;
+    for (Reg reg : candidates(current)) {
+      int until = std::min(freeUntil[reg], firstOverlap(live_.fixed[reg], current->ranges));
+      if (until >= current->end()) until = kNever;
+      if (until > bestUntil) {
+        best = reg;
+        bestUntil = until;
+      }
+    }
+    if (bestUntil != kNever) {
+      int at = splitPosition(current->start(), bestUntil);
+      // Not worth it if the register is gone before the value is used.
+      if (at <= current->start() || current->nextUse(current->start() + 1) >= at) return false;
+      add(split(current, at));
+    }
+    current->assigned = best;
+    return true;
+  }
+
+  // Every register is busy: the value that is needed last has to go to its slot.
+  void takeBusyRegister(Interval* current) {
+    int start = current->start();
+    std::vector<int> nextUse(kFirstVirtual, kNever);
+    for (const Interval* other : active_) {
+      if (firstOverlap(other->ranges, current->ranges) == kNever) continue;
+      int& next = nextUse[other->assigned];
+      // One that begins right here cannot be split any more.
+      next = std::min(next, other->start() == start ? start : other->nextUse(start));
+    }
+    Reg best = kNoReg;
+    int bestUse = -1;
+    int bestFixed = kNever;
+    for (Reg reg : candidates(current)) {
+      int fixed = firstOverlap(live_.fixed[reg], current->ranges);
+      int use = std::min(nextUse[reg], fixed);
+      if (use > bestUse) {
+        best = reg;
+        bestUse = use;
+        bestFixed = fixed;
+      }
+    }
+    int firstUse = current->nextUse(start);
+    if (bestUse <= firstUse || splitPosition(start, bestFixed) <= start) {
+      return spill(current);
+    }
+    if (bestFixed != kNever) add(split(current, splitPosition(start, bestFixed)));
+    current->assigned = best;
+    for (Interval* other : std::vector(active_)) {
+      if (other->assigned != best) continue;
+      int overlap = firstOverlap(other->ranges, current->ranges);
+      if (overlap == kNever) continue;
+      Interval rest = split(other, start);
+      if (rest.start() > start) {
+        add(std::move(rest));  // it was not needed here anyway
+      } else {
+        auto& pieces = pieces_[index(rest.reg)];
+        pieces.push_back(std::make_unique<Interval>(std::move(rest)));
+        spill(pieces.back().get());
+      }
+    }
+    retire(start);
+  }
+
+  // `piece` stays in its slot. A read right at its start takes the value from there,
+  // through a scratch register. From shortly before the next use on, the value gets
+  // another chance to be in a register.
+  void spill(Interval* piece) {
+    needsSlot_[index(piece->reg)] = true;
+    for (int use = piece->nextUse(piece->start()); use != kNever; use = piece->nextUse(use + 1)) {
+      int at = splitPosition(piece->start(), use);
+      if (at <= piece->start()) continue;
+      add(split(piece, at));
+      return;
+    }
+  }
+
+  // The best place for a split in (after, before]: outside of as many loops as
+  // possible, and there as late as possible. Moves go in front of an instruction, so
+  // the result is even.
+  int splitPosition(int after, int before) const {
+    if (before == kNever) return kNever;
+    int latest = before & ~1;
+    int best = latest;
+    int depth = function_.blocks[blockAt(latest)].loopDepth;
+    for (int b = blockAt(latest); b > blockAt(after); --b) {
+      if (function_.blocks[b - 1].loopDepth < depth) {
+        depth = function_.blocks[b - 1].loopDepth;
+        best = live_.blockStart[b];
+      }
+    }
+    return best;
+  }
+
+  int blockAt(int position) const {
+    auto after = std::ranges::upper_bound(live_.blockStart, position);
+    return std::min(static_cast<int>(after - live_.blockStart.begin()) - 1,
+                    static_cast<int>(function_.blocks.size()) - 1);
+  }
+
+  // Cuts `interval` at a position inside of it and returns the second part.
+  static Interval split(Interval* interval, int at) {
+    Interval rest{.reg = interval->reg, .ranges = {}, .uses = {}};
+    std::vector<Range> before;
+    for (Range range : interval->ranges) {
+      if (range.from < at) before.push_back({range.from, std::min(range.to, at)});
+      if (range.to > at) rest.ranges.push_back({std::max(range.from, at), range.to});
+    }
+    interval->ranges = std::move(before);
+    auto firstMoved = std::ranges::lower_bound(interval->uses, at);
+    rest.uses.assign(firstMoved, interval->uses.end());
+    interval->uses.erase(firstMoved, interval->uses.end());
+    return rest;
+  }
+
+  // --- Slots ---
+
+  // Values whose lives do not overlap can share a slot.
+  void assignSlots() {
+    slot_.assign(live_.values.size(), -1);
+    std::vector<size_t> order;
+    for (size_t i = 0; i < live_.values.size(); ++i) {
+      if (needsSlot_[i]) order.push_back(i);
+    }
+    std::ranges::sort(order, {}, [&](size_t i) { return live_.values[i].start(); });
+    std::vector<std::vector<size_t>> owners;  // by slot
+    for (size_t i : order) {
+      auto isFree = [&](const std::vector<size_t>& others) {
+        return std::ranges::all_of(others, [&](size_t other) {
+          return firstOverlap(live_.values[i].ranges, live_.values[other].ranges) == kNever;
+        });
+      };
+      auto found = std::ranges::find_if(owners, isFree);
+      if (found == owners.end()) found = owners.insert(owners.end(), std::vector<size_t>());
+      slot_[i] = static_cast<int>(found - owners.begin());
+      found->push_back(i);
+    }
+    function_.slotCount = static_cast<int>(owners.size());
+    forEachCollectingCall([&](MInstr& instr, int position) {
+      std::vector<int> slots;
+      forEachReferenceDuring(instr, position, [&](size_t i) { slots.push_back(slot_[i]); });
+      instr.stackMap = static_cast<int>(function_.stackMaps.size());
+      function_.stackMaps.push_back(std::move(slots));
+    });
+  }
+
+  // --- Putting the result into the code ---
+
+  Place placeAt(Reg reg, int position) const {
+    if (!isVirtual(reg)) return {false, reg};
+    for (const auto& piece : pieces_[index(reg)]) {
+      if (piece->covers(position)) {
+        if (piece->assigned != kNoReg) return {false, piece->assigned};
+        break;
+      }
+    }
+    return {true, slot_[index(reg)]};
+  }
+
+  void rewrite() {
+    // Moves where a value changes its place in the middle of a block. Going to the
+    // slot needs none: the slot is written once, where the value is defined.
+    std::vector<std::pair<int, PlaceMove>> changes;
+    for (auto& pieces : pieces_) {
+      std::ranges::sort(pieces, {}, [](const auto& piece) { return piece->start(); });
+      for (size_t i = 1; i < pieces.size(); ++i) {
+        const Interval& before = *pieces[i - 1];
+        const Interval& after = *pieces[i];
+        if (after.assigned == kNoReg || before.end() != after.start()) continue;
+        if (std::ranges::binary_search(live_.blockStart, after.start())) continue;
+        Place from = before.assigned != kNoReg ? Place{false, before.assigned}
+                                               : Place{true, slot_[index(after.reg)]};
+        changes.push_back({after.start(), {{false, after.assigned}, from, isFloat(&after)}});
+      }
+    }
+    std::ranges::sort(changes, {}, [](const auto& change) { return change.first; });
+
+    auto change = changes.begin();
+    for (size_t b = 0; b < function_.blocks.size(); ++b) {
+      std::vector<MInstr> old = std::exchange(function_.blocks[b].instrs, {});
+      output_ = &function_.blocks[b].instrs;
+      int position = live_.blockStart[b];
+      for (MInstr& instr : old) {
+        position += 2;
+        std::vector<PlaceMove> moves;
+        for (; change != changes.end() && change->first <= position; ++change) {
+          moves.push_back(change->second);
+        }
+        emitMoves(std::move(moves));
+        rewrite(std::move(instr), position);
+      }
+    }
+    connectBlocks();
+    for (const auto& pieces : pieces_) {
+      for (const auto& piece : pieces) {
+        if (piece->assigned != kNoReg) function_.savedRegisters |= maskOf(piece->assigned);
+      }
+    }
+    function_.savedRegisters &= ~target_.callerSaved;
+  }
+
+  void rewrite(MInstr instr, int position) {
+    int scratch = 0;
+    int floatScratch = 0;
+    std::vector<std::pair<Reg, Reg>> loaded;  // operands that have been loaded, and where to
+    auto read = [&](Reg& reg) {
+      if (reg == kNoReg) return;
+      for (auto [value, real] : loaded) {
+        if (value == reg) {
+          reg = real;
+          return;
+        }
+      }
+      Reg value = reg;
+      Place place = placeAt(reg, position);
+      if (!place.inSlot) {
+        reg = place.number;
+        return;
+      }
+      reg = function_.floatRegister(reg) ? target_.floatScratch[floatScratch++]
+                                         : target_.scratch[scratch++];
+      output_->push_back({.op = MOp::LoadSlot, .def = reg, .imm = place.number});
+      loaded.push_back({value, reg});
+    };
+    Reg def = instr.def;
+    Place to = def == kNoReg ? Place{} : placeAt(def, position + 1);
+    if (instr.op == MOp::Move) {
+      std::vector<PlaceMove> moves = {
+          {to, placeAt(instr.a, position), function_.floatRegister(def)}};
+      if (isVirtual(def) && !to.inSlot && needsSlot_[index(def)]) {
+        moves.push_back({{true, slot_[index(def)]}, moves[0].from, moves[0].isFloat});
+      }
+      return emitMoves(std::move(moves));
+    }
+    read(instr.a);
+    read(instr.b);
+    read(instr.c);
+    if (def != kNoReg) {
+      bool asFloat = function_.floatRegister(def);
+      instr.def = !to.inSlot ? to.number : asFloat ? target_.floatScratch[0] : target_.scratch[0];
+    }
+    Reg result = instr.def;
+    output_->push_back(std::move(instr));
+    if (isVirtual(def) && needsSlot_[index(def)]) {
+      output_->push_back({.op = MOp::StoreSlot, .a = result, .imm = slot_[index(def)]});
+    }
+  }
+
+  // Phis, and values that are in one place at the end of a block and in another one
+  // at the start of the next.
+  void connectBlocks() {
+    for (size_t b = 0; b < function_.blocks.size(); ++b) {
+      MBlock& block = function_.blocks[b];
+      int start = live_.blockStart[b];
+      for (size_t p = 0; p < block.preds.size(); ++p) {
+        int pred = block.preds[p];
+        int end = live_.blockStart[pred + 1] - 1;
+        std::vector<PlaceMove> moves;
+        for (Reg reg : live_.liveIn[b]) {
+          Place to = placeAt(reg, start);
+          if (!to.inSlot) moves.push_back({to, placeAt(reg, end), function_.floatRegister(reg)});
+        }
+        for (const MPhi& phi : block.phis) {
+          Place from = placeAt(phi.args[p], end);
+          Place to = placeAt(phi.def, start);
+          bool asFloat = function_.floatRegister(phi.def);
+          moves.push_back({to, from, asFloat});
+          if (!to.inSlot && needsSlot_[index(phi.def)]) {
+            moves.push_back({{true, slot_[index(phi.def)]}, from, asFloat});
+          }
+        }
+        // Edges have been split, so one of the two blocks belongs to this edge alone.
+        std::vector<MInstr> code;
+        output_ = &code;
+        emitMoves(std::move(moves));
+        if (function_.blocks[pred].succs.size() == 1) {
+          auto& instrs = function_.blocks[pred].instrs;
+          instrs.insert(instrs.end() - 1, code.begin(), code.end());
+        } else {
+          block.instrs.insert(block.instrs.begin(), code.begin(), code.end());
+        }
+      }
+      block.phis.clear();
+    }
+  }
+
+  // Does several moves "at the same time": no move may overwrite a place that another
+  // one still has to read.
+  void emitMoves(std::vector<PlaceMove> moves) {
+    std::erase_if(moves, [](const PlaceMove& move) { return move.to == move.from; });
+    while (!moves.empty()) {
+      auto ready = std::ranges::find_if(moves, [&](const PlaceMove& move) {
+        return std::ranges::none_of(
+            moves, [&](const PlaceMove& other) { return other.from == move.to; });
+      });
+      if (ready != moves.end()) {
+        emitMove(*ready);
+        moves.erase(ready);
+        continue;
+      }
+      // Only cycles are left. Free one place by moving its value to a scratch
+      // register. The other scratch register is for moves between slots.
+      Place blocked = moves.front().to;
+      bool asFloat = false;
+      for (const PlaceMove& move : moves) {
+        if (move.from == blocked) asFloat = move.isFloat;
+      }
+      Place helper{false, asFloat ? target_.floatScratch[1] : target_.scratch[1]};
+      emitMove({helper, blocked, asFloat});
+      for (PlaceMove& move : moves) {
+        if (move.from == blocked) move.from = helper;
+      }
+    }
+  }
+
+  void emitMove(const PlaceMove& move) {
+    if (move.to.inSlot && move.from.inSlot) {
+      Reg helper = move.isFloat ? target_.floatScratch[0] : target_.scratch[0];
+      output_->push_back({.op = MOp::LoadSlot, .def = helper, .imm = move.from.number});
+      output_->push_back({.op = MOp::StoreSlot, .a = helper, .imm = move.to.number});
+    } else if (move.to.inSlot) {
+      output_->push_back({.op = MOp::StoreSlot, .a = move.from.number, .imm = move.to.number});
+    } else if (move.from.inSlot) {
+      output_->push_back({.op = MOp::LoadSlot, .def = move.to.number, .imm = move.from.number});
+    } else {
+      output_->push_back({.op = MOp::Move, .def = move.to.number, .a = move.from.number});
+    }
+  }
+
+  MFunction& function_;
+  const Target& target_;
+  Liveness live_;
+  std::vector<std::vector<Reg>> hints_;  // by value
+  std::vector<bool> needsSlot_;          // by value
+  std::vector<int> slot_;                // by value, or -1
+  std::vector<std::vector<std::unique_ptr<Interval>>> pieces_;  // by value
+  std::priority_queue<Interval*, std::vector<Interval*>, StartsLater> unhandled_;
+  std::vector<Interval*> active_;        // have a register and end after the current position
+  std::vector<MInstr>* output_ = nullptr;
+};
+
+}  // namespace
+
+void allocateRegisters(MFunction& function, const Target& target) {
+  Allocator(function, target).run();
+}
+
+}  // namespace loonie::native

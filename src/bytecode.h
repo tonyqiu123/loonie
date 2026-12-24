@@ -162,7 +162,6 @@ static_assert(sizeof(Instr) == 4);
 struct Capture {
   bool fromRegister;  // a register of the enclosing function, or one of its own captures
   uint8_t index;
-  bool isRef;
 };
 
 // One compiled function.
@@ -176,6 +175,8 @@ struct Proto {
   std::vector<Value> constants;
   std::vector<const Type*> constantTypes;  // for the disassembler
   std::vector<Capture> captures;
+  std::vector<uint8_t> captureIsRef;
+  ClosureShape closureShape;  // the same for the collector, set when the function is complete
 
   // Which registers hold references. A register keeps one kind for the whole
   // function, so one list per function is enough for the garbage collector.

@@ -490,3 +490,8 @@ functions than an instruction can number.
 ## E503: code that is nested too deeply
 
 Expressions, blocks and types can be nested 200 levels deep.
+
+## E504: something that only the virtual machine can do
+
+`--native` and `loonie build` do not know this part of the language yet. Run the program
+without them.

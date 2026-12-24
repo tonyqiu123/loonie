@@ -14,8 +14,8 @@
 
 namespace loonie {
 
-struct Proto;
-
+// Compiled programs read and write these objects directly, so their fields are plain
+// data at offsets that src/native/layout.h knows.
 struct Object {
   enum class Kind : uint8_t { String, Buffer, Array, Struct, Closure, Cell };
 
@@ -24,6 +24,7 @@ struct Object {
   Object* next = nullptr;  // every heap object is in one linked list
   Kind kind;
   bool marked = false;
+  bool itemsAreRefs = false;  // for arrays and cells: whether the collector looks inside
 };
 
 // Text that never changes. The bytes are in one of three places: right behind the
@@ -61,9 +62,10 @@ struct BufferObject : Object {
 };
 
 struct ArrayObject : Object {
-  explicit ArrayObject(bool itemsAreRefs) : Object(Kind::Array), itemsAreRefs(itemsAreRefs) {}
-  bool itemsAreRefs;
-  std::vector<Value> items;
+  explicit ArrayObject(bool refs) : Object(Kind::Array) { itemsAreRefs = refs; }
+  Value* items = nullptr;  // from malloc, or null
+  int64_t size = 0;
+  int64_t capacity = 0;
 };
 
 // The field values sit in memory right behind the object, so creating a struct
@@ -74,16 +76,23 @@ struct StructObject : Object {
   const Type* type;
 };
 
+// What the collector has to know about the captured values of a function.
+struct ClosureShape {
+  int64_t count = 0;
+  const uint8_t* isRef = nullptr;  // one entry per captured value, 1 for references
+};
+
 struct ClosureObject : Object {
-  explicit ClosureObject(const Proto* proto) : Object(Kind::Closure), proto(proto) {}
+  ClosureObject(const void* code, const ClosureShape* shape)
+      : Object(Kind::Closure), code(code), shape(shape) {}
   Value* captures() { return reinterpret_cast<Value*>(this + 1); }
-  const Proto* proto;
+  const void* code;  // the Proto in the VM, machine code in a compiled program
+  const ClosureShape* shape;
 };
 
 // Holds one variable that a function and its closures share and change.
 struct CellObject : Object {
-  CellObject(Value value, bool isRef) : Object(Kind::Cell), isRef(isRef), value(value) {}
-  bool isRef;
+  CellObject(Value value, bool isRef) : Object(Kind::Cell), value(value) { itemsAreRefs = isRef; }
   Value value;
 };
 
@@ -127,16 +136,18 @@ class Heap {
   StringObject* oneByte(unsigned char byte) { return &oneByteStrings_[byte]; }
   // `whole`[from..to], which must be inside. A long slice shares the bytes.
   StringObject* newSlice(StringObject* whole, int64_t from, int64_t to);
-  ArrayObject* newArray(bool itemsAreRefs);
+  // The caller must set all items of a new array before anything else is allocated.
+  ArrayObject* newArray(bool itemsAreRefs, size_t length = 0);
   // A new array with a copy of the items whole[from..to].
   ArrayObject* newSlice(ArrayObject* whole, int64_t from, int64_t to);
   StructObject* newStruct(const Type* type);
-  ClosureObject* newClosure(const Proto* proto);
+  ClosureObject* newClosure(const void* code, const ClosureShape* shape);
   CellObject* newCell(Value value, bool isRef);
 
   // Array growth goes through the heap so that its bytes are counted.
   void push(ArrayObject* array, Value value);
   void fill(ArrayObject* array, Value value, size_t count);
+  void grow(ArrayObject* array);  // makes room for at least one more item
 
   void mark(Object* object);
   void collect();
@@ -154,6 +165,7 @@ class Heap {
   void add(size_t bytes);
   void markChildren(Object* object);
   void sweep();
+  void setCapacity(ArrayObject* array, size_t capacity);
   static size_t sizeOf(Object* object);
   static void destroy(Object* object);
 

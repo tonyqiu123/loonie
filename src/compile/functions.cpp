@@ -86,6 +86,8 @@ void Compiler::finish(FunctionState& fn) {
     fn.proto->refRegisters.push_back(static_cast<Reg>(reg));
     if (reg >= fn.proto->paramCount) fn.proto->clearOnEntry.push_back(static_cast<Reg>(reg));
   }
+  fn.proto->closureShape = {static_cast<int64_t>(fn.proto->captures.size()),
+                            fn.proto->captureIsRef.data()};
   if (options_.peephole) runPeephole(*fn.proto);
 }
 
@@ -215,7 +217,8 @@ Reg Compiler::captureIndex(FunctionState& fn, const Symbol& symbol) {
                        "this function captures more than 255 variables");
   }
   Reg index = static_cast<Reg>(captures.size());
-  captures.push_back({fromRegister, from, symbol.needsCell() || symbol.type->isRef()});
+  captures.push_back({fromRegister, from});
+  fn.proto->captureIsRef.push_back(symbol.needsCell() || symbol.type->isRef());
   return fn.captureIndex[&symbol] = index;
 }
 

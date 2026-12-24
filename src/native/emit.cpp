@@ -1,0 +1,272 @@
+#include "native/emit.h"
+
+#include <algorithm>
+#include <format>
+#include <set>
+
+#include "native/layout.h"
+#include "native/regalloc.h"
+#include "native/select.h"
+
+namespace loonie::native {
+namespace {
+
+// A string literal in assembler syntax, which knows octal escapes on every system.
+std::string quoted(std::string_view text) {
+  std::string out = "\"";
+  for (unsigned char c : text) {
+    if (c < ' ' || c > '~' || c == '"' || c == '\\') {
+      out += std::format("\\{:03o}", c);
+    } else {
+      out += static_cast<char>(c);
+    }
+  }
+  return out + "\"";
+}
+
+// Writes the constants and the tables declared in runtime/tables.h.
+class DataWriter {
+ public:
+  DataWriter(const ir::Module& module, const Target& target) : module_(module), target_(target) {}
+
+  std::string run(const std::vector<MFunction>& functions) {
+    bool macos = target_.system == Target::System::MacOS;
+    line(macos ? ".section __TEXT,__const" : ".section .rodata");
+    bytes("source_text", module_.functions[module_.entry]->source->text);
+    bytes("source_name_text", module_.functions[module_.entry]->source->name);
+    for (size_t i = 0; i < module_.strings.size(); ++i) {
+      bytes(std::format("string_bytes_{}", i), module_.strings[i]);
+    }
+    for (size_t i = 0; i < functions.size(); ++i) {
+      bytes(std::format("name_{}", i), module_.functions[i]->name);
+    }
+    for (size_t i = 0; i < module_.types.size(); ++i) {
+      bytes(std::format("type_name_{}", i), module_.types[i]->name);
+      for (size_t f = 0; f < module_.types[i]->fields.size(); ++f) {
+        bytes(std::format("field_name_{}_{}", i, f), module_.types[i]->fields[f].name);
+      }
+    }
+    for (size_t i = 0; i < module_.globals.size(); ++i) {
+      bytes(std::format("global_name_{}", i), module_.globals[i].name);
+    }
+    callSites(functions);
+
+    // Pointers have to be filled in when the program is loaded, so this part cannot
+    // be in the read-only section.
+    line(macos ? ".section __DATA,__const" : ".section .data.rel.ro,\"aw\"");
+    line(".p2align 3");
+    symbol("functions");
+    for (size_t i = 0; i < functions.size(); ++i) pointer(std::format("name_{}", i));
+    symbol("source_name");
+    pointer("source_name_text");
+    number("source_length", module_.functions[module_.entry]->source->text.size());
+    types();
+    closures();
+    globals();
+
+    line(".data");
+    line(".p2align 3");
+    strings();
+    symbol("globals");
+    line(std::format(".space {}", (module_.globals.size() + 1) * layout::kGlobalSize));
+    return std::move(out_);
+  }
+
+ private:
+  void line(std::string_view text) { (out_ += "  ") += std::string(text) + "\n"; }
+
+  std::string full(std::string_view name) const {
+    return std::format("{}loonie_{}", target_.symbolPrefix(), name);
+  }
+  void symbol(std::string_view name) {
+    line(".globl " + full(name));
+    out_ += full(name) + ":\n";
+  }
+  void pointer(std::string_view name) { line(".quad " + full(name)); }
+  void bytes(std::string_view name, std::string_view text) {
+    symbol(name);
+    line(".asciz " + quoted(text));
+  }
+
+  void number(std::string_view name, size_t value) {
+    symbol(name);
+    line(std::format(".quad {}", value));
+  }
+
+  // String constants are complete objects, so using one costs nothing.
+  void strings() {
+    for (size_t i = 0; i < module_.strings.size(); ++i) {
+      symbol(std::format("string_{}", i));
+      line(std::format(".quad 0, {}", layout::kStaticString));
+      pointer(std::format("string_bytes_{}", i));
+      line(std::format(".quad {}, 0", module_.strings[i].size()));
+    }
+  }
+
+  void types() {
+    auto indexOf = [&](const Type* type) {
+      return std::ranges::find(module_.types, type) - module_.types.begin();
+    };
+    symbol("types");
+    size_t firstField = 0;
+    for (size_t i = 0; i < module_.types.size(); ++i) {
+      const Type& type = *module_.types[i];
+      pointer(std::format("type_name_{}", i));
+      line(std::format(".long {}, {}, {}, {}", static_cast<int>(type.kind),
+                       type.element ? indexOf(type.element) : -1, firstField, type.fields.size()));
+      firstField += type.fields.size();
+    }
+    number("type_count", module_.types.size());
+    symbol("type_fields");
+    for (size_t i = 0; i < module_.types.size(); ++i) {
+      for (size_t f = 0; f < module_.types[i]->fields.size(); ++f) {
+        pointer(std::format("field_name_{}_{}", i, f));
+        line(std::format(".quad {}", indexOf(module_.types[i]->fields[f].type)));
+      }
+    }
+    line(".quad 0");
+  }
+
+  // One closure object for every function that is used as a value. If the function
+  // captures nothing, this is the value. Otherwise new closures are copies of it.
+  void closures() {
+    std::set<int64_t> used;
+    for (const auto& function : module_.functions) {
+      for (const auto& block : function->blocks) {
+        for (const ir::Instr* instr : block->instrs) {
+          if (instr->op == ir::Op::StaticClosure || instr->op == ir::Op::NewClosure) {
+            used.insert(instr->imm);
+          }
+        }
+      }
+    }
+    for (int64_t i : used) {
+      const ir::Function& function = *module_.functions[i];
+      symbol(std::format("closure_{}", i));
+      line(std::format(".quad 0, {}", layout::kStaticClosure));
+      line(std::format(".quad {}{}", target_.symbolPrefix(), symbolOf(function)));
+      pointer(std::format("shape_{}", i));
+      symbol(std::format("shape_{}", i));
+      line(std::format(".quad {}", function.captureIsRef.size()));
+      pointer(std::format("shape_refs_{}", i));
+      symbol(std::format("shape_refs_{}", i));
+      for (bool isRef : function.captureIsRef) line(std::format(".byte {}", isRef ? 1 : 0));
+      line(".p2align 3");
+      line(".quad 0");
+    }
+  }
+
+  void globals() {
+    symbol("global_records");
+    for (size_t i = 0; i < module_.globals.size(); ++i) {
+      pointer(std::format("global_name_{}", i));
+      line(std::format(".quad {}", module_.globals[i].isRef ? 1 : 0));
+    }
+    number("global_count", module_.globals.size());
+  }
+
+  static std::string place(Loc loc) {
+    return std::format("{}, {}, {}", loc.line, loc.column, loc.length);
+  }
+
+  void callSites(const std::vector<MFunction>& functions) {
+    line(".p2align 3");
+    std::string inlineSites;
+    std::string stackMaps;
+    int inlineCount = 0;
+    int mapWords = 0;
+    int64_t count = 0;
+    symbol("call_sites");
+    for (const MFunction& function : functions) {
+      // Which stack map each position has.
+      std::vector<int> mapOf(function.positions.size(), -1);
+      for (const MBlock& block : function.blocks) {
+        for (const MInstr& instr : block.instrs) {
+          if (instr.stackMap >= 0) mapOf[instr.position] = instr.stackMap;
+        }
+      }
+      std::vector<int> mapStart;
+      for (const auto& slots : function.stackMaps) {
+        mapStart.push_back(mapWords);
+        stackMaps += std::format("  .long {}", slots.size());
+        for (int slot : slots) stackMaps += std::format(", {}", frameOffset(function, slot));
+        stackMaps += "\n";
+        mapWords += static_cast<int>(slots.size()) + 1;
+      }
+      for (size_t i = 0; i < function.positions.size(); ++i) {
+        const Position& at = function.positions[i];
+        line(std::format(".long {} - {}, {}, {}, {}, {}",
+                         siteLabel(function, static_cast<int>(i), target_), full("text"),
+                         function.source->index, place(at.loc),
+                         at.inlinedAt < 0 ? -1 : inlineCount + at.inlinedAt,
+                         mapOf[i] < 0 ? -1 : mapStart[mapOf[i]]));
+        ++count;
+      }
+      for (const ir::InlineSite& site : function.source->inlineSites) {
+        inlineSites += std::format("  .long {}, {}, {}\n", site.callee, place(site.call),
+                                   site.parent < 0 ? -1 : inlineCount + site.parent);
+      }
+      inlineCount += static_cast<int>(function.source->inlineSites.size());
+    }
+    line(".p2align 3");
+    number("call_site_count", count);
+    symbol("inline_sites");
+    out_ += inlineSites;
+    line(".long 0");  // so that an empty table still has an address of its own
+    symbol("stack_maps");
+    out_ += stackMaps;
+    line(".long 0");
+  }
+
+  // Where a slot is, counted from the frame pointer.
+  int64_t frameOffset(const MFunction& function, int slot) const {
+    int saved = std::popcount(function.savedRegisters);
+    int64_t bytes = (function.outgoingWords + function.slotCount + saved) * 8;
+    return (function.outgoingWords + slot) * 8 - ((bytes + 15) & ~15);
+  }
+
+  const ir::Module& module_;
+  const Target& target_;
+  std::string out_;
+};
+
+}  // namespace
+
+std::string siteLabel(const MFunction& function, int position, const Target& target) {
+  return std::format("{}site_{}_{}", target.system == Target::System::MacOS ? "L" : ".L",
+                     function.source->index, position);
+}
+
+Listing generate(const ir::Module& module, const Target& target) {
+  Listing listing;
+  std::vector<MFunction> functions;
+  for (const auto& function : module.functions) {
+    MFunction& out = functions.emplace_back(select(*function, target));
+    allocateRegisters(out, target);
+    listing.functions.push_back({function->name, emitArm64(out, target)});
+  }
+  std::string prefix = target.symbolPrefix();
+  listing.data = std::format("  .globl {0}loonie_text_end\n{0}loonie_text_end:\n"
+                             "  .globl {0}loonie_main\n{0}loonie_main:\n  b {0}{1}\n", prefix,
+                             symbolOf(*module.functions[module.entry]));
+  listing.data += DataWriter(module, target).run(functions);
+  if (target.system == Target::System::Linux) {
+    listing.data += "  .section .note.GNU-stack,\"\",%progbits\n";
+  }
+  // The code starts with the label that all offsets in the tables count from.
+  listing.functions.front().lines.insert(
+      listing.functions.front().lines.begin(),
+      {{"  .text", {}}, {"  .p2align 2", {}}, {std::format("  .globl {}loonie_text", prefix), {}},
+       {prefix + "loonie_text:", {}}});
+  return listing;
+}
+
+std::string Listing::text() const {
+  std::string out;
+  for (const Part& part : functions) {
+    for (const ir::Line& line : part.lines) (out += line.text) += '\n';
+  }
+  return out + data;
+}
+
+}  // namespace loonie::native

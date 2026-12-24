@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Two fuzzers in one time-boxed run.
 
-  fuzz.py LOONIE [--seconds 60] [--seed 1]
+  fuzz.py LOONIE [--seconds 60] [--seed 1] [--native]
 
 generate: writes random programs that must pass the type checker, then runs each
 one with and without optimizations and with GC stress. All runs must print the
@@ -10,18 +10,25 @@ same thing.
 mutate: damages the golden programs and checks that the compiler and the VM
 still end in a clean way: success, a compile error or a run-time error.
 
+With --native every program that compiles also runs as machine code: once as it is,
+and once in another native mode.
+
 A program that fails is saved in the current directory. Build with
 -DLOONIE_SANITIZE=ON so that memory errors count as failures too.
 """
 import argparse
+import os
 import pathlib
 import random
 import re
+import signal
 import subprocess
 import sys
 import time
 
 MODES = [[], ["--no-opt"], ["--gc-stress"], ["--no-opt", "--gc-stress"]]
+NATIVE_MODES = [["--no-opt"], ["--gc-stress"], ["--few-registers"],
+                ["--few-registers", "--gc-stress"], ["--no-opt", "--few-registers"]]
 CLEAN_EXITS = (0, 65, 70)  # success, compile error, run-time error
 
 
@@ -316,6 +323,7 @@ def main():
     parser.add_argument("loonie")
     parser.add_argument("--seconds", type=float, default=60)
     parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--native", action="store_true")
     args = parser.parse_args()
     root = pathlib.Path(__file__).parent.parent
     # The golden programs that compile.
@@ -325,11 +333,16 @@ def main():
 
     def run(flags):
         command = [args.loonie, "--max-heap", "64", *flags, str(path)]
+        # A process group of its own, so that a timeout also stops a compiled program.
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   start_new_session=True)
         try:
-            result = subprocess.run(command, capture_output=True, timeout=5)
+            out, err = process.communicate(timeout=5)
         except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.communicate()
             return None
-        return result.returncode, result.stdout, result.stderr
+        return process.returncode, out, err
 
     counts = {"generated": 0, "mutated": 0, "mutants that compile": 0, "timeout": 0}
     deadline = time.monotonic() + args.seconds
@@ -342,19 +355,26 @@ def main():
         path.write_text(text, encoding="latin-1")
         counts["generated" if generated else "mutated"] += 1
 
-        results = [run(flags) for flags in MODES]
+        runs = [(flags, run(flags)) for flags in MODES]
+        first = runs[0][1]
+        # The VM limits the number of calls, compiled code the size of the stack. So a
+        # program that overflows in one may well work in the other.
+        if args.native and first and first[0] != 65 and b"stack overflow" not in first[2]:
+            for extra in ([], rng.choice(NATIVE_MODES)):
+                flags = ["--native", "--verify-ir", *extra]
+                runs.append((flags, run(flags)))
+        counts["timeout"] += any(result is None for _, result in runs)
+        runs = [(flags, result) for flags, result in runs if result]
         problem = None
-        if None in results:
-            counts["timeout"] += 1
-            results = [r for r in results if r is not None]
-        for flags, result in zip(MODES, results):
+        for flags, result in runs:
             if result[0] not in CLEAN_EXITS or (generated and result[0] == 65):
                 problem = f"exit code {result[0]} with {flags}\n{result[2].decode('utf-8', 'replace')[-3000:]}"
         # The heap limit is reached at different points in different modes.
-        if not problem and not any(b"out of memory" in r[2] for r in results):
-            if any(r != results[0] for r in results):
-                problem = "the modes print different things"
-        counts["mutants that compile"] += not generated and bool(results) and results[0][0] != 65
+        if not problem and not any(b"out of memory" in result[2] for _, result in runs):
+            for flags, result in runs:
+                if result != runs[0][1]:
+                    problem = f"it prints something else with {flags} than with {runs[0][0]}"
+        counts["mutants that compile"] += not generated and bool(runs) and runs[0][1][0] != 65
         if problem:
             saved = pathlib.Path(f"fuzz-failure-{args.seed}-{case}.loonie")
             path.rename(saved)

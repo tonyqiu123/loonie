@@ -1,0 +1,154 @@
+// The runtime functions that create objects, and the roots of the collector. The
+// heap itself is the one that the VM uses.
+#include "runtime/objects.h"
+
+#include <cstdlib>
+#include <deque>
+#include <format>
+#include <optional>
+
+#include "heap.h"
+#include "runtime/output.h"
+#include "runtime/tables.h"
+#include "runtime/trace.h"
+#include "runtime_error.h"
+#include "types.h"
+
+namespace loonie::runtime {
+namespace {
+
+std::optional<Heap> heap;
+std::vector<Type> types;  // by the index that compiled code uses
+
+// The roots are the shared top-level variables, and the references that the stack
+// maps list for every active call.
+void markRoots() {
+  for (int64_t i = 0; i < loonie_global_count; ++i) {
+    if (loonie_global_records[i].isRef) {
+      heap->mark(reinterpret_cast<Object*>(loonie_globals[i].value));
+    }
+  }
+  forEachCall(__builtin_frame_address(0), [](const CallSite& site, const char* frame) {
+    if (site.stackMap < 0) return;
+    const int32_t* map = &loonie_stack_maps[site.stackMap];
+    for (int32_t i = 1; i <= map[0]; ++i) {
+      heap->mark(*reinterpret_cast<Object* const*>(frame + map[i]));
+    }
+  });
+}
+
+void loadTypes() {
+  types.resize(loonie_type_count);
+  for (int64_t i = 0; i < loonie_type_count; ++i) {
+    const TypeRecord& record = loonie_types[i];
+    types[i].kind = static_cast<Type::Kind>(record.kind);
+    types[i].name = record.name;
+    if (record.element >= 0) types[i].element = &types[record.element];
+    for (int32_t f = 0; f < record.fieldCount; ++f) {
+      const FieldRecord& field = loonie_type_fields[record.firstField + f];
+      types[i].fields.push_back({field.name, &types[field.type]});
+    }
+  }
+  for (Type& type : types) {
+    for (size_t f = 0; f < type.fields.size(); ++f) {
+      if (type.fields[f].type->isRef()) type.refFields.push_back(static_cast<uint8_t>(f));
+    }
+  }
+}
+
+}  // namespace
+
+void startHeap() {
+  loadTypes();
+  Heap::Options options;
+  options.stress = std::getenv("LOONIE_GC_STRESS") != nullptr;
+  if (const char* megabytes = std::getenv("LOONIE_MAX_HEAP")) {
+    options.maxBytes = std::strtoull(megabytes, nullptr, 10) << 20;
+  }
+  heap.emplace(markRoots, options);
+}
+
+// `frame` belongs to the runtime function that compiled code has called.
+static void checkSlice(int64_t from, int64_t to, int64_t length, std::string_view what,
+                       const void* frame) {
+  if (from < 0 || from > to || to > length) fail(message::badSlice(from, to, length, what), frame);
+}
+
+}  // namespace loonie::runtime
+
+using namespace loonie;
+using runtime::checkSlice;
+using runtime::heap;
+
+// Runs `body`. If the heap is full, stops the program with an error at the place
+// that called the runtime. No exception may pass through compiled code.
+#define LOONIE_ALLOCATE(body)                                  \
+  try {                                                        \
+    body;                                                      \
+  } catch (const OutOfMemory& error) {                         \
+    runtime::fail(error.what(), __builtin_frame_address(0));   \
+  }
+
+extern "C" {
+
+void loonie_print_string(const StringObject* string) { runtime::write(string->view()); }
+
+void loonie_print_value(uint64_t bits, int64_t type) {
+  runtime::write(toString(std::bit_cast<Value>(bits), &runtime::types[type]));
+}
+
+Object* loonie_to_string(uint64_t bits, int64_t type) {
+  LOONIE_ALLOCATE(
+      return heap->newString(toString(std::bit_cast<Value>(bits), &runtime::types[type])));
+}
+
+int64_t loonie_string_equal(const StringObject* a, const StringObject* b) {
+  return a->view() == b->view();
+}
+
+Object* loonie_string_concat(StringObject* a, StringObject* b) {
+  LOONIE_ALLOCATE(return heap->newConcat(a, b));
+}
+
+Object* loonie_slice_string(StringObject* whole, int64_t from, int64_t to) {
+  checkSlice(from, to, whole->length, "a string", __builtin_frame_address(0));
+  LOONIE_ALLOCATE(return heap->newSlice(whole, from, to));
+}
+
+Object* loonie_slice_array(ArrayObject* whole, int64_t from, int64_t to) {
+  checkSlice(from, to, whole->size, "an array", __builtin_frame_address(0));
+  LOONIE_ALLOCATE(return heap->newSlice(whole, from, to));
+}
+
+Object* loonie_new_struct(int64_t type) {
+  LOONIE_ALLOCATE(return heap->newStruct(&runtime::types[type]));
+}
+
+Object* loonie_new_array(int64_t length, int64_t itemsAreRefs) {
+  LOONIE_ALLOCATE(return heap->newArray(itemsAreRefs != 0, length));
+}
+
+Object* loonie_new_cell(int64_t isRef) {
+  LOONIE_ALLOCATE(return heap->newCell(Value(), isRef != 0));
+}
+
+Object* loonie_new_closure(const ClosureObject* original) {
+  LOONIE_ALLOCATE(return heap->newClosure(original->code, original->shape));
+}
+
+Object* loonie_filled_array(uint64_t item, int64_t length, int64_t itemsAreRefs) {
+  if (length < 0) {
+    runtime::fail(message::negativeLength(length), __builtin_frame_address(0));
+  }
+  LOONIE_ALLOCATE({
+    ArrayObject* array = heap->newArray(itemsAreRefs != 0, static_cast<size_t>(length));
+    std::fill_n(array->items, length, std::bit_cast<Value>(item));
+    return array;
+  });
+}
+
+void loonie_grow_array(ArrayObject* array) {
+  LOONIE_ALLOCATE(heap->grow(array));
+}
+
+}  // extern "C"

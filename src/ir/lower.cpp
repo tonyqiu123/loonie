@@ -1,0 +1,649 @@
+#include "ir/lower.h"
+
+#include <algorithm>
+#include <bit>
+#include <format>
+#include <unordered_map>
+
+#include "diagnostics.h"
+#include "runtime/abi.h"
+
+namespace loonie::ir {
+namespace {
+
+using Kind = Type::Kind;
+using runtime::Fn;
+
+[[noreturn, maybe_unused]] void unsupported(Loc loc, std::string_view what) {
+  throw CompileError(Code::NotInNativeBackend, loc,
+                     std::format("{} not supported by the native backend yet", what),
+                     "run it without --native to use the virtual machine");
+}
+
+class Lowering {
+ public:
+  explicit Lowering(std::shared_ptr<const Source> source) : source_(std::move(source)) {}
+
+  std::unique_ptr<Module> run(const loonie::Block& script) {
+    // Functions and shared variables first, since they can be used before they are
+    // declared.
+    for (const auto& stmt : script) {
+      if (const auto* fn = std::get_if<FnStmt>(&stmt->node)) {
+        functions_[fn->symbol] = declare(*fn->function, fn->symbol->type)->index;
+      } else if (const auto* let = std::get_if<LetStmt>(&stmt->node)) {
+        if (!let->symbol->captured) continue;
+        globals_[let->symbol] = static_cast<int>(module_->globals.size());
+        module_->globals.push_back({let->symbol->name, let->symbol->type->isRef()});
+      }
+    }
+    Function* main = module_->addFunction("script");
+    main->source = source_;
+    module_->entry = main->index;
+    Scope scope{.function = main};
+    scope_ = &scope;
+    begin();
+    statements(script);
+    end();
+    // Printing a value needs the types inside of its type as well.
+    for (size_t i = 0; i < module_->types.size(); ++i) {
+      const Type* type = module_->types[i];
+      if (type->element) module_->typeIndex(type->element);
+      for (const FieldInfo& field : type->fields) module_->typeIndex(field.type);
+    }
+    return std::move(module_);
+  }
+
+ private:
+  // --- Functions ---
+
+  // The function that is being built.
+  struct Scope {
+    Function* function;
+    Scope* parent = nullptr;
+    int depth = 0;
+    const Symbol* self = nullptr;       // its own name, if it is a local function
+    Instr* closure = nullptr;           // the closure that it was called through
+    std::vector<const Symbol*> captures = {};
+    std::unordered_map<const Symbol*, int> locals = {};
+    struct Loop { Block *next, *after; };  // where continue and break go
+    std::vector<Loop> loops = {};
+  };
+
+  Function* declare(const loonie::Function& fn, const Type* type) {
+    Function* function = module_->addFunction(fn.name);
+    function->source = source_;
+    function->loc = fn.loc;
+    for (const Type* param : type->params) function->params.push_back(lowered(param));
+    function->result = lowered(type->returnType);
+    return function;
+  }
+
+  void begin() { block_ = scope_->function->addBlock(); }
+
+  void end() {
+    if (scope_->function->result == Ty::Void) {
+      emit(Op::Return, Ty::Void, {}, 0, scope_->function->loc);
+    } else {
+      emit(Op::Unreachable, Ty::Void);  // the checker has proved that every path returns
+    }
+    scope_->function->removeUnreachable();
+  }
+
+  // Builds the body while the function around it is unfinished, and returns the
+  // variables of outer functions that it uses.
+  std::vector<const Symbol*> body(Function* function, const loonie::Function& fn, bool isClosure,
+                                  const Symbol* self) {
+    Scope scope{.function = function, .parent = scope_, .depth = scope_->depth + 1, .self = self};
+    Block* outerBlock = block_;
+    scope_ = &scope;
+    begin();
+    std::vector<Instr*> params;
+    for (size_t i = 0; i < fn.params.size(); ++i) {
+      params.push_back(emit(Op::Param, function->params[i], {}, static_cast<int64_t>(i),
+                            fn.params[i]->loc));
+    }
+    function->isClosure = isClosure;
+    if (isClosure) scope.closure = emit(Op::Closure, Ty::Ref, {}, 0, fn.loc);
+    for (size_t i = 0; i < fn.params.size(); ++i) {
+      declareLocal(fn.params[i], params[i], fn.params[i]->loc);
+    }
+    statements(fn.body);
+    end();
+    for (const Symbol* symbol : scope.captures) {
+      function->captureIsRef.push_back(needsCell(symbol) || symbol->type->isRef());
+    }
+    scope_ = scope.parent;
+    block_ = outerBlock;
+    return std::move(scope.captures);
+  }
+
+  // A function that is not at the top level, as a value.
+  Instr* closure(const loonie::Function& fn, const Type* type, const Symbol* self, Loc loc) {
+    Function* function = declare(fn, type);
+    std::vector<Instr*> captured;
+    for (const Symbol* symbol : body(function, fn, true, self)) {
+      captured.push_back(shared(symbol, loc));
+    }
+    if (captured.empty()) return emit(Op::StaticClosure, Ty::Ref, {}, function->index, loc);
+    return emit(Op::NewClosure, Ty::Ref, std::move(captured), function->index, loc);
+  }
+
+  // --- Building blocks ---
+
+  Instr* emit(Op op, Ty ty, std::vector<Instr*> args = {}, int64_t imm = 0, Loc loc = {}) {
+    return scope_->function->append(block_, op, ty, std::move(args), imm, loc);
+  }
+
+  Instr* runtimeCall(Fn fn, std::vector<Instr*> args, Loc loc) {
+    std::string_view result = runtime::info(fn).result;
+    Ty ty = result == "i" ? Ty::I64 : result == "f" ? Ty::F64 : result == "r" ? Ty::Ref : Ty::Void;
+    return emit(Op::Runtime, ty, std::move(args), static_cast<int64_t>(fn), loc);
+  }
+
+  void jump(Block* target) {
+    emit(Op::Jump, Ty::Void);
+    connect(block_, target);
+  }
+
+  void branch(Instr* condition, Block* yes, Block* no, Loc loc) {
+    emit(Op::Branch, Ty::Void, {condition}, 0, loc);
+    connect(block_, yes);
+    connect(block_, no);
+  }
+
+  // Where code goes that follows a return: a block that nothing jumps to. It is
+  // dropped at the end of the function.
+  void startDeadBlock() { block_ = scope_->function->addBlock(); }
+
+  int addLocal(std::string name, Ty ty) {
+    scope_->function->locals.push_back({std::move(name), ty});
+    return static_cast<int>(scope_->function->locals.size()) - 1;
+  }
+
+  Instr* get(int local, Loc loc) {
+    return emit(Op::LocalGet, scope_->function->locals[local].ty, {}, local, loc);
+  }
+  void set(int local, Instr* value, Loc loc) { emit(Op::LocalSet, Ty::Void, {value}, local, loc); }
+
+  // --- Variables ---
+
+  // A variable that is both shared with a closure and changed later lives in a cell on
+  // the heap. Every other captured variable is simply copied into the closure.
+  bool needsCell(const Symbol* symbol) const {
+    return symbol->captured && symbol->assigned && !globals_.contains(symbol);
+  }
+
+  int declareLocal(const Symbol* symbol, Instr* value, Loc loc) {
+    if (needsCell(symbol)) value = emit(Op::NewCell, Ty::Ref, {value}, 0, loc);
+    int local = addLocal(symbol->name, value->ty);
+    scope_->locals[symbol] = local;
+    set(local, value, loc);
+    return local;
+  }
+
+  // The value of a variable that is not global, or its cell if it has one.
+  Instr* shared(const Symbol* symbol, Loc loc) {
+    if (symbol == scope_->self) return scope_->closure;
+    if (symbol->depth == scope_->depth) return get(scope_->locals.at(symbol), loc);
+    auto found = std::ranges::find(scope_->captures, symbol);
+    if (found == scope_->captures.end()) {
+      found = scope_->captures.insert(scope_->captures.end(), symbol);
+    }
+    Ty ty = needsCell(symbol) ? Ty::Ref : lowered(symbol->type);
+    return emit(Op::Capture, ty, {scope_->closure}, found - scope_->captures.begin(), loc);
+  }
+
+  Instr* read(const Symbol* symbol, Loc loc) {
+    Ty ty = lowered(symbol->type);
+    if (symbol->isTopLevelFunction()) {
+      return emit(Op::StaticClosure, Ty::Ref, {}, functions_.at(symbol), loc);
+    }
+    if (auto global = globals_.find(symbol); global != globals_.end()) {
+      checkGlobal(Op::CheckGlobal, global->second, loc);
+      return emit(Op::GlobalGet, ty, {}, global->second, loc);
+    }
+    Instr* value = shared(symbol, loc);
+    return needsCell(symbol) ? emit(Op::CellGet, ty, {value}, 0, loc) : value;
+  }
+
+  void write(const Symbol* symbol, Instr* value, Loc loc) {
+    if (auto global = globals_.find(symbol); global != globals_.end()) {
+      checkGlobal(Op::CheckGlobalSet, global->second, loc);
+      emit(Op::GlobalSet, Ty::Void, {value}, global->second, loc);
+    } else if (needsCell(symbol)) {
+      emit(Op::CellSet, Ty::Void, {shared(symbol, loc), value}, 0, loc);
+    } else {
+      set(scope_->locals.at(symbol), value, loc);
+    }
+  }
+
+  // Functions can run before the let statement of a global. The script itself cannot
+  // get ahead of its own statements.
+  void checkGlobal(Op op, int global, Loc loc) {
+    if (scope_->depth > 0) emit(op, Ty::Void, {}, global, loc);
+  }
+
+  // --- Statements ---
+
+  void statements(const loonie::Block& stmts) {
+    for (const auto& stmt : stmts) {
+      std::visit([&](const auto& node) { lower(node, stmt->loc); }, stmt->node);
+    }
+  }
+
+  void lower(const LetStmt& n, Loc loc) {
+    Instr* initial = value(*n.init);
+    if (auto global = globals_.find(n.symbol); global != globals_.end()) {
+      emit(Op::GlobalInit, Ty::Void, {initial}, global->second, loc);
+    } else {
+      declareLocal(n.symbol, initial, loc);
+    }
+  }
+
+  void lower(const AssignStmt& n, Loc loc) {
+    if (const auto* name = std::get_if<Name>(&n.target->node)) {
+      write(name->symbol, value(*n.value), loc);
+    } else if (const auto* index = std::get_if<Index>(&n.target->node)) {
+      Instr* array = value(*index->object);
+      Instr* position = value(*index->index);
+      Loc at = n.target->loc;
+      Instr* result = assignedValue(n, [&] {
+        return item(array, checkedIndex(array, position, at), lowered(n.target->type), at);
+      });
+      storeItem(array, checkedIndex(array, position, at), result, at);
+    } else {
+      const auto& field = std::get<Field>(n.target->node);
+      Instr* object = value(*field.object);
+      Instr* result = assignedValue(n, [&] {
+        return fieldOf(object, field, n.target->type, n.target->loc);
+      });
+      object = emit(Op::CheckNotNil, Ty::Ref, {object}, 1, n.target->loc);
+      Instr* set = emit(Op::FieldSet, Ty::Void, {object, result}, field.slot, n.target->loc);
+      set->type = field.object->type;
+    }
+  }
+
+  // What an assignment stores. `load` reads the old value, if the operator needs it.
+  template <typename F>
+  Instr* assignedValue(const AssignStmt& n, F load) {
+    if (!n.compound) return value(*n.value);
+    Instr* old = load();
+    Instr* amount = value(*n.value);
+    return binary(n.compound->op, old, amount, n.target->type, n.compound->loc);
+  }
+
+  void lower(const ExprStmt& n, Loc) { value(*n.expr); }
+
+  void lower(const IfStmt& n, Loc) {
+    Block* yes = scope_->function->addBlock();
+    Block* no = scope_->function->addBlock();
+    Block* after = n.elseBlock.empty() ? no : scope_->function->addBlock();
+    condition(*n.condition, yes, no);
+    block_ = yes;
+    statements(n.thenBlock);
+    jump(after);
+    if (!n.elseBlock.empty()) {
+      block_ = no;
+      statements(n.elseBlock);
+      jump(after);
+    }
+    block_ = after;
+  }
+
+  // Loops are built with the test at the bottom and a copy of it in front:
+  //
+  //   if (test) { preheader; do { body } while (test); }
+  //
+  // One jump less per round, and code that is moved to the preheader runs only if
+  // the body does.
+  void lower(const WhileStmt& n, Loc) {
+    Block* preheader = scope_->function->addBlock();
+    Block* top = scope_->function->addBlock();
+    Block* after = scope_->function->addBlock();
+    condition(*n.condition, preheader, after);
+    block_ = preheader;
+    jump(top);
+    loopBody(n.body, top, after);
+    condition(*n.condition, top, after);
+    block_ = after;
+  }
+
+  // Leaves off in the block that continue jumps to.
+  void loopBody(const loonie::Block& stmts, Block* top, Block* after) {
+    Block* next = scope_->function->addBlock();
+    scope_->loops.push_back({next, after});
+    block_ = top;
+    statements(stmts);
+    jump(next);
+    block_ = next;
+    scope_->loops.pop_back();
+  }
+
+  void lower(const BreakStmt&, Loc) {
+    jump(scope_->loops.back().after);
+    startDeadBlock();
+  }
+
+  void lower(const ContinueStmt&, Loc) {
+    jump(scope_->loops.back().next);
+    startDeadBlock();
+  }
+
+  void lower(const ForStmt& n, Loc loc) {
+    Instr* from = value(*n.from);
+    Instr* to = value(*n.to);
+    int i = declareLocal(n.symbol, from, loc);
+    Block* preheader = scope_->function->addBlock();
+    Block* top = scope_->function->addBlock();
+    Block* after = scope_->function->addBlock();
+    branch(emit(Op::Lt, Ty::Bool, {from, to}, 0, loc), preheader, after, loc);
+    block_ = preheader;
+    jump(top);
+    loopBody(n.body, top, after);
+    Instr* next = emit(Op::Add, Ty::I64, {get(i, loc), integer(1, loc)}, 0, loc);
+    set(i, next, loc);
+    branch(emit(Op::Lt, Ty::Bool, {next, to}, 0, loc), top, after, loc);
+    block_ = after;
+  }
+
+  void lower(const ReturnStmt& n, Loc loc) {
+    std::vector<Instr*> result;
+    if (n.value) result.push_back(value(*n.value));
+    emit(Op::Return, Ty::Void, std::move(result), 0, loc);
+    startDeadBlock();
+  }
+
+  void lower(const BlockStmt& n, Loc) { statements(n.body); }
+
+  void lower(const FnStmt& n, Loc loc) {
+    if (n.symbol->isTopLevelFunction()) {
+      body(module_->functions[functions_.at(n.symbol)].get(), *n.function, false, nullptr);
+    } else {
+      declareLocal(n.symbol, closure(*n.function, n.symbol->type, n.symbol, loc), loc);
+    }
+  }
+
+  // --- Expressions ---
+
+  Instr* value(const Expr& e) {
+    return std::visit([&](const auto& node) { return lower(node, e); }, e.node);
+  }
+
+  // Goes to `yes` or `no`, depending on a bool. &&, || and ! become control flow.
+  void condition(const Expr& e, Block* yes, Block* no) {
+    if (const auto* unary = std::get_if<Unary>(&e.node)) {
+      return condition(*unary->operand, no, yes);  // the only unary bool operator is !
+    }
+    const auto* binary = std::get_if<Binary>(&e.node);
+    if (binary && (binary->op == BinaryOp::And || binary->op == BinaryOp::Or)) {
+      Block* second = scope_->function->addBlock();
+      if (binary->op == BinaryOp::And) {
+        condition(*binary->left, second, no);
+      } else {
+        condition(*binary->left, yes, second);
+      }
+      block_ = second;
+      return condition(*binary->right, yes, no);
+    }
+    branch(value(e), yes, no, e.loc);
+  }
+
+  Instr* integer(int64_t n, Loc loc) { return emit(Op::Const, Ty::I64, {}, n, loc); }
+  Instr* boolean(bool b, Loc loc) { return emit(Op::Const, Ty::Bool, {}, b, loc); }
+
+  Instr* lower(const IntLit& n, const Expr& e) { return integer(n.value, e.loc); }
+  Instr* lower(const FloatLit& n, const Expr& e) {
+    return emit(Op::Const, Ty::F64, {}, std::bit_cast<int64_t>(n.value), e.loc);
+  }
+  Instr* lower(const BoolLit& n, const Expr& e) { return boolean(n.value, e.loc); }
+  Instr* lower(const StringLit& n, const Expr& e) {
+    auto [found, isNew] = strings_.try_emplace(n.value, module_->strings.size());
+    if (isNew) module_->strings.push_back(n.value);
+    return emit(Op::String, Ty::Ref, {}, found->second, e.loc);
+  }
+  Instr* lower(const NilLit&, const Expr& e) { return emit(Op::Const, Ty::Ref, {}, 0, e.loc); }
+
+  Instr* lower(const Name& n, const Expr& e) {
+    return read(n.symbol, e.loc);
+  }
+
+  Instr* lower(const Unary& n, const Expr& e) {
+    Instr* operand = value(*n.operand);
+    if (n.op == UnaryOp::Not) return emit(Op::Not, Ty::Bool, {operand}, 0, e.loc);
+    return emit(operand->ty == Ty::F64 ? Op::FNeg : Op::Neg, operand->ty, {operand}, 0, e.loc);
+  }
+
+  Instr* lower(const Binary& n, const Expr& e) {
+    if (n.op == BinaryOp::And || n.op == BinaryOp::Or) {
+      int result = addLocal(n.op == BinaryOp::And ? "and" : "or", Ty::Bool);
+      Block* yes = scope_->function->addBlock();
+      Block* no = scope_->function->addBlock();
+      Block* after = scope_->function->addBlock();
+      condition(e, yes, no);
+      block_ = yes;
+      set(result, boolean(true, e.loc), e.loc);
+      jump(after);
+      block_ = no;
+      set(result, boolean(false, e.loc), e.loc);
+      jump(after);
+      block_ = after;
+      return get(result, e.loc);
+    }
+    Instr* left = value(*n.left);
+    return binary(n.op, left, value(*n.right), n.left->type, e.loc);
+  }
+
+  // `type` is the type of the operands.
+  Instr* binary(BinaryOp op, Instr* left, Instr* right, const Type* type, Loc loc) {
+    if (type->is(Kind::String)) {
+      if (op == BinaryOp::Add) return runtimeCall(Fn::StringConcat, {left, right}, loc);
+      Instr* same = runtimeCall(Fn::StringEqual, {left, right}, loc);
+      Instr* differs = emit(Op::Eq, Ty::Bool, {same, integer(0, loc)}, 0, loc);
+      return op == BinaryOp::Ne ? differs : emit(Op::Not, Ty::Bool, {differs}, 0, loc);
+    }
+    bool isFloat = left->ty == Ty::F64;
+    auto arithmetic = [&](Op onInts, Op onFloats) {
+      return emit(isFloat ? onFloats : onInts, left->ty, {left, right}, 0, loc);
+    };
+    auto compare = [&](Op onInts, Op onFloats, Instr* a, Instr* b) {
+      return emit(isFloat ? onFloats : onInts, Ty::Bool, {a, b}, 0, loc);
+    };
+    auto checkDivisor = [&] {
+      if (!isFloat) right = emit(Op::CheckNonZero, Ty::I64, {right}, 0, loc);
+    };
+    switch (op) {
+      case BinaryOp::Add: return arithmetic(Op::Add, Op::FAdd);
+      case BinaryOp::Sub: return arithmetic(Op::Sub, Op::FSub);
+      case BinaryOp::Mul: return arithmetic(Op::Mul, Op::FMul);
+      case BinaryOp::Div: checkDivisor(); return arithmetic(Op::Div, Op::FDiv);
+      case BinaryOp::Mod: checkDivisor(); return arithmetic(Op::Mod, Op::Mod);
+      case BinaryOp::BitAnd: return arithmetic(Op::And, Op::And);
+      case BinaryOp::BitOr: return arithmetic(Op::Or, Op::Or);
+      case BinaryOp::BitXor: return arithmetic(Op::Xor, Op::Xor);
+      case BinaryOp::ShiftLeft: return arithmetic(Op::Shl, Op::Shl);
+      case BinaryOp::ShiftRight: return arithmetic(Op::Sar, Op::Sar);
+      case BinaryOp::ShiftRightZero: return arithmetic(Op::Shr, Op::Shr);
+      case BinaryOp::Lt: return compare(Op::Lt, Op::FLt, left, right);
+      case BinaryOp::Le: return compare(Op::Le, Op::FLe, left, right);
+      case BinaryOp::Gt: return compare(Op::Lt, Op::FLt, right, left);
+      case BinaryOp::Ge: return compare(Op::Le, Op::FLe, right, left);
+      case BinaryOp::Eq: return compare(Op::Eq, Op::FEq, left, right);
+      default:
+        return emit(Op::Not, Ty::Bool, {compare(Op::Eq, Op::FEq, left, right)}, 0, loc);
+    }
+  }
+
+  Instr* lower(const Call& n, const Expr& e) {
+    std::vector<Instr*> args;
+    if (n.target == Call::Target::Value) args.push_back(value(*n.callee));
+    for (const auto& arg : n.args) args.push_back(value(*arg));
+    Ty result = lowered(e.type);
+    switch (n.target) {
+      case Call::Target::Builtin: return builtin(n, args, e);
+      case Call::Target::Value: return emit(Op::CallClosure, result, std::move(args), 0, e.loc);
+      case Call::Target::TopLevelFunction: {
+        int callee = functions_.at(std::get<Name>(n.callee->node).symbol);
+        return emit(Op::Call, result, std::move(args), callee, e.loc);
+      }
+      case Call::Target::Struct: return create(Op::NewStruct, e.type, std::move(args), e.loc);
+    }
+    return nullptr;
+  }
+
+  Instr* create(Op op, const Type* type, std::vector<Instr*> contents, Loc loc) {
+    Instr* object = emit(op, Ty::Ref, std::move(contents), module_->typeIndex(type), loc);
+    object->type = type;
+    return object;
+  }
+
+  Instr* builtin(const Call& n, const std::vector<Instr*>& args, const Expr& e) {
+    const Type* first = n.args.empty() ? nullptr : n.args[0]->type;
+    switch (n.builtin) {
+      case Builtin::Print:
+        for (size_t i = 0; i < args.size(); ++i) {
+          print(args[i], n.args[i]->type, e.loc);
+          runtimeCall(Fn::PrintChar, {integer(i + 1 == args.size() ? '\n' : ' ', e.loc)}, e.loc);
+        }
+        return nullptr;
+      case Builtin::Len: return lengthOf(args[0], first, e.loc);
+      case Builtin::Push: push(args[0], args[1], e.loc); return nullptr;
+      case Builtin::Pop: return pop(args[0], lowered(e.type), e.loc);
+      case Builtin::Str: {
+        Instr* value = bits(args[0], e.loc);
+        return runtimeCall(Fn::ToString, {value, typeOf(first, e.loc)}, e.loc);
+      }
+      case Builtin::Int: {
+        Instr* checked = emit(Op::CheckFits, Ty::F64, {args[0]}, 0, e.loc);
+        return emit(Op::FloatToInt, Ty::I64, {checked}, 0, e.loc);
+      }
+      case Builtin::Char: return emit(Op::CheckChar, Ty::I64, {args[0]}, 0, e.loc);
+      case Builtin::Slice: {
+        Instr* to = args.size() == 3 ? args[2] : lengthOf(args[0], first, e.loc);
+        Fn fn = first->is(Kind::Array) ? Fn::SliceArray : Fn::SliceString;
+        return runtimeCall(fn, {args[0], args[1], to}, e.loc);
+      }
+      case Builtin::Float: return emit(Op::IntToFloat, Ty::F64, {args[0]}, 0, e.loc);
+      case Builtin::Sqrt: return emit(Op::FSqrt, Ty::F64, {args[0]}, 0, e.loc);
+      case Builtin::Clock: return runtimeCall(Fn::Clock, {}, e.loc);
+    }
+    return nullptr;
+  }
+
+  Instr* lengthOf(Instr* object, const Type* type, Loc loc) {
+    return emit(type->is(Kind::Array) ? Op::ArrayLen : Op::StringLen, Ty::I64, {object}, 0, loc);
+  }
+
+  void print(Instr* value, const Type* type, Loc loc) {
+    switch (type->kind) {
+      case Kind::Int: runtimeCall(Fn::PrintInt, {value}, loc); break;
+      case Kind::Float: runtimeCall(Fn::PrintFloat, {value}, loc); break;
+      case Kind::Bool: runtimeCall(Fn::PrintBool, {value}, loc); break;
+      case Kind::Char: runtimeCall(Fn::PrintChar, {value}, loc); break;
+      case Kind::String: runtimeCall(Fn::PrintString, {value}, loc); break;
+      default: runtimeCall(Fn::PrintValue, {value, typeOf(type, loc)}, loc); break;
+    }
+  }
+
+  // For runtime functions that take a value of any type.
+  Instr* bits(Instr* value, Loc loc) {
+    return value->ty == Ty::F64 ? emit(Op::FloatBits, Ty::I64, {value}, 0, loc) : value;
+  }
+  Instr* typeOf(const Type* type, Loc loc) { return integer(module_->typeIndex(type), loc); }
+
+  // --- Arrays ---
+
+  Instr* item(Instr* array, Instr* index, Ty ty, Loc loc) {
+    Instr* data = emit(Op::ArrayData, Ty::I64, {array}, 0, loc);
+    return emit(Op::ItemGet, ty, {array, data, index}, 0, loc);
+  }
+  void storeItem(Instr* array, Instr* index, Instr* value, Loc loc) {
+    Instr* data = emit(Op::ArrayData, Ty::I64, {array}, 0, loc);
+    emit(Op::ItemSet, Ty::Void, {array, data, index, value}, 0, loc);
+  }
+  Instr* checkedIndex(Instr* array, Instr* index, Loc loc) {
+    Instr* length = emit(Op::ArrayLen, Ty::I64, {array}, 0, loc);
+    return emit(Op::CheckIndex, Ty::I64, {index, length}, 0, loc);
+  }
+
+  // Written out here and not hidden in the runtime, so that the optimizer sees that
+  // only a full array needs a call.
+  void push(Instr* array, Instr* value, Loc loc) {
+    Instr* length = emit(Op::ArrayLen, Ty::I64, {array}, 0, loc);
+    Instr* capacity = emit(Op::ArrayCapacity, Ty::I64, {array}, 0, loc);
+    Block* full = scope_->function->addBlock();
+    Block* ready = scope_->function->addBlock();
+    branch(emit(Op::Eq, Ty::Bool, {length, capacity}, 0, loc), full, ready, loc);
+    block_ = full;
+    runtimeCall(Fn::GrowArray, {array}, loc);
+    jump(ready);
+    block_ = ready;
+    storeItem(array, length, value, loc);
+    Instr* next = emit(Op::Add, Ty::I64, {length, integer(1, loc)}, 0, loc);
+    emit(Op::ArraySetLen, Ty::Void, {array, next}, 0, loc);
+  }
+
+  Instr* pop(Instr* array, Ty ty, Loc loc) {
+    Instr* length = emit(Op::ArrayLen, Ty::I64, {array}, 0, loc);
+    length = emit(Op::CheckNotEmpty, Ty::I64, {length}, 0, loc);
+    Instr* last = emit(Op::Sub, Ty::I64, {length, integer(1, loc)}, 0, loc);
+    Instr* value = item(array, last, ty, loc);
+    emit(Op::ArraySetLen, Ty::Void, {array, last}, 0, loc);
+    return value;
+  }
+
+  Instr* lower(const Index& n, const Expr& e) {
+    Instr* object = value(*n.object);
+    Instr* index = value(*n.index);
+    if (n.object->type->is(Kind::String)) {
+      Instr* length = emit(Op::StringLen, Ty::I64, {object}, 0, e.loc);
+      index = emit(Op::CheckIndex, Ty::I64, {index, length}, 1, e.loc);
+      Instr* data = emit(Op::StringData, Ty::I64, {object}, 0, e.loc);
+      return emit(Op::StringByte, Ty::I64, {object, data, index}, 0, e.loc);
+    }
+    return item(object, checkedIndex(object, index, e.loc), lowered(e.type), e.loc);
+  }
+
+  Instr* lower(const Field& n, const Expr& e) {
+    return fieldOf(value(*n.object), n, e.type, e.loc);
+  }
+
+  Instr* fieldOf(Instr* object, const Field& n, const Type* type, Loc loc) {
+    object = emit(Op::CheckNotNil, Ty::Ref, {object}, 0, loc);
+    Instr* field = emit(Op::FieldGet, lowered(type), {object}, n.slot, loc);
+    field->type = n.object->type;
+    return field;
+  }
+
+  Instr* lower(const ArrayLit& n, const Expr& e) {
+    std::vector<Instr*> items;
+    for (const auto& item : n.items) items.push_back(value(*item));
+    return create(Op::NewArray, e.type, std::move(items), e.loc);
+  }
+
+  Instr* lower(const ArrayFill& n, const Expr& e) {
+    Instr* item = bits(value(*n.value), e.loc);
+    Instr* count = value(*n.count);
+    return runtimeCall(Fn::FilledArray, {item, count, integer(e.type->element->isRef(), e.loc)},
+                       e.loc);
+  }
+
+  Instr* lower(const Lambda& n, const Expr& e) {
+    return closure(*n.function, e.type, nullptr, e.loc);
+  }
+
+  std::shared_ptr<const Source> source_;
+  std::unique_ptr<Module> module_ = std::make_unique<Module>();
+  Scope* scope_ = nullptr;
+  Block* block_ = nullptr;  // where the next instruction goes
+  std::unordered_map<const Symbol*, int> functions_;
+  std::unordered_map<const Symbol*, int> globals_;
+  std::unordered_map<std::string, int64_t> strings_;
+};
+
+}  // namespace
+
+std::unique_ptr<Module> lower(const loonie::Block& script, std::shared_ptr<const Source> source) {
+  return Lowering(std::move(source)).run(script);
+}
+
+}  // namespace loonie::ir

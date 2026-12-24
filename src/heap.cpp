@@ -2,11 +2,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <cstring>
 #include <format>
 #include <new>
-
-#include "bytecode.h"
 
 namespace loonie {
 
@@ -87,11 +86,11 @@ void append(std::string& out, Value value, const Type* type, bool quoted, int de
         out += "[...]";
         break;
       }
-      const auto& items = value.as<ArrayObject>()->items;
+      auto* array = value.as<ArrayObject>();
       out += "[";
-      for (size_t i = 0; i < items.size(); ++i) {
+      for (int64_t i = 0; i < array->size; ++i) {
         if (i) out += ", ";
-        append(out, items[i], type->element, true, depth + 1);
+        append(out, array->items[i], type->element, true, depth + 1);
       }
       out += "]";
       break;
@@ -126,6 +125,10 @@ std::string toString(Value value, const Type* type, bool quoted) {
 }
 
 // --- Allocation ---
+
+// Array lengths are cut off here, which is far over any limit, so that computing
+// their size in bytes cannot overflow.
+static constexpr size_t kTooManyItems = size_t{1} << 48;
 
 // Called before memory is taken: the only place where a collection starts.
 void Heap::prepare(size_t bytes) {
@@ -206,18 +209,18 @@ StringObject* Heap::newSlice(StringObject* whole, int64_t from, int64_t to) {
 }
 
 ArrayObject* Heap::newSlice(ArrayObject* whole, int64_t from, int64_t to) {
-  size_t extra = static_cast<size_t>(to - from) * sizeof(Value);
-  prepare(sizeof(ArrayObject) + extra);
-  auto* slice = create<ArrayObject>(0, whole->itemsAreRefs);
-  size_t before = sizeOf(slice);
-  slice->items.assign(whole->items.begin() + from, whole->items.begin() + to);
-  add(sizeOf(slice) - before);
+  ArrayObject* slice = newArray(whole->itemsAreRefs, static_cast<size_t>(to - from));
+  std::copy(whole->items + from, whole->items + to, slice->items);
   return slice;
 }
 
-ArrayObject* Heap::newArray(bool itemsAreRefs) {
-  prepare(sizeof(ArrayObject));
-  return create<ArrayObject>(0, itemsAreRefs);
+ArrayObject* Heap::newArray(bool itemsAreRefs, size_t length) {
+  length = std::min(length, kTooManyItems);
+  prepare(sizeof(ArrayObject) + length * sizeof(Value));
+  auto* array = create<ArrayObject>(0, itemsAreRefs);
+  if (length > 0) setCapacity(array, length);
+  array->size = static_cast<int64_t>(length);
+  return array;
 }
 
 StructObject* Heap::newStruct(const Type* type) {
@@ -226,10 +229,10 @@ StructObject* Heap::newStruct(const Type* type) {
   return create<StructObject>(extra, type);
 }
 
-ClosureObject* Heap::newClosure(const Proto* proto) {
-  size_t extra = proto->captures.size() * sizeof(Value);
+ClosureObject* Heap::newClosure(const void* code, const ClosureShape* shape) {
+  size_t extra = shape->count * sizeof(Value);
   prepare(sizeof(ClosureObject) + extra);
-  return create<ClosureObject>(extra, proto);
+  return create<ClosureObject>(extra, code, shape);
 }
 
 CellObject* Heap::newCell(Value value, bool isRef) {
@@ -238,23 +241,33 @@ CellObject* Heap::newCell(Value value, bool isRef) {
 }
 
 void Heap::push(ArrayObject* array, Value value) {
-  auto& items = array->items;
-  if (items.size() == items.capacity()) {
-    size_t grown = std::max<size_t>(4, items.capacity() * 2);
-    prepare((grown - items.capacity()) * sizeof(Value));
-    size_t before = sizeOf(array);
-    items.reserve(grown);
-    add(sizeOf(array) - before);
-  }
-  items.push_back(value);
+  if (array->size == array->capacity) grow(array);
+  array->items[array->size++] = value;
+}
+
+void Heap::grow(ArrayObject* array) {
+  size_t capacity = std::max<size_t>(4, array->capacity * 2);
+  prepare((capacity - array->capacity) * sizeof(Value));
+  setCapacity(array, capacity);
 }
 
 void Heap::fill(ArrayObject* array, Value value, size_t count) {
-  // The cap keeps the multiplication from overflowing. It is over any limit.
-  prepare(std::min(count, size_t{1} << 48) * sizeof(Value));
-  size_t before = sizeOf(array);
-  array->items.assign(count, value);
-  add(sizeOf(array) - before);
+  if (count > 0) {
+    count = std::min(count, kTooManyItems);
+    prepare(count * sizeof(Value));
+    setCapacity(array, count);
+  }
+  std::fill_n(array->items, count, value);
+  array->size = static_cast<int64_t>(count);
+}
+
+// The caller has called prepare().
+void Heap::setCapacity(ArrayObject* array, size_t capacity) {
+  void* items = std::realloc(array->items, capacity * sizeof(Value));
+  if (!items) throw std::bad_alloc();
+  array->items = static_cast<Value*>(items);
+  add((capacity - array->capacity) * sizeof(Value));
+  array->capacity = static_cast<int64_t>(capacity);
 }
 
 size_t Heap::sizeOf(Object* object) {
@@ -267,13 +280,13 @@ size_t Heap::sizeOf(Object* object) {
       return sizeof(BufferObject) + static_cast<BufferObject*>(object)->capacity;
     case Object::Kind::Array:
       return sizeof(ArrayObject) +
-             static_cast<ArrayObject*>(object)->items.capacity() * sizeof(Value);
+             static_cast<ArrayObject*>(object)->capacity * sizeof(Value);
     case Object::Kind::Struct:
       return sizeof(StructObject) +
              static_cast<StructObject*>(object)->type->fields.size() * sizeof(Value);
     case Object::Kind::Closure:
       return sizeof(ClosureObject) +
-             static_cast<ClosureObject*>(object)->proto->captures.size() * sizeof(Value);
+             static_cast<ClosureObject*>(object)->shape->count * sizeof(Value);
     case Object::Kind::Cell: return sizeof(CellObject);
   }
   return 0;
@@ -281,7 +294,7 @@ size_t Heap::sizeOf(Object* object) {
 
 // Objects have no virtual destructor, so the kind decides what to run.
 void Heap::destroy(Object* object) {
-  if (object->kind == Object::Kind::Array) static_cast<ArrayObject*>(object)->~ArrayObject();
+  if (object->kind == Object::Kind::Array) std::free(static_cast<ArrayObject*>(object)->items);
   ::operator delete(object);
 }
 
@@ -315,7 +328,7 @@ void Heap::markChildren(Object* object) {
     case Object::Kind::Array: {
       auto* array = static_cast<ArrayObject*>(object);
       if (!array->itemsAreRefs) break;
-      for (Value item : array->items) mark(item.asRef());
+      for (int64_t i = 0; i < array->size; ++i) mark(array->items[i].asRef());
       break;
     }
     case Object::Kind::Struct: {
@@ -325,15 +338,14 @@ void Heap::markChildren(Object* object) {
     }
     case Object::Kind::Closure: {
       auto* closure = static_cast<ClosureObject*>(object);
-      const auto& captures = closure->proto->captures;
-      for (size_t i = 0; i < captures.size(); ++i) {
-        if (captures[i].isRef) mark(closure->captures()[i].asRef());
+      for (int64_t i = 0; i < closure->shape->count; ++i) {
+        if (closure->shape->isRef[i]) mark(closure->captures()[i].asRef());
       }
       break;
     }
     case Object::Kind::Cell: {
       auto* cell = static_cast<CellObject*>(object);
-      if (cell->isRef) mark(cell->value.asRef());
+      if (cell->itemsAreRefs) mark(cell->value.asRef());
       break;
     }
   }

@@ -43,6 +43,8 @@ inline constexpr const char* kPopFromEmpty = "pop from an empty array";
 inline constexpr const char* kReadNil = "cannot read a field of nil";
 inline constexpr const char* kWriteNil = "cannot set a field of nil";
 std::string floatTooBig(double value);
+std::string usedTooEarly(std::string_view variable);
+std::string assignedTooEarly(std::string_view variable);
 std::string negativeLength(int64_t length);
 std::string badChar(int64_t value);
 std::string badIndex(int64_t index, int64_t length, std::string_view what);

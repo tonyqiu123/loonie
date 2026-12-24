@@ -27,6 +27,14 @@ namespace message {
 
 std::string floatTooBig(double value) { return std::format("{} does not fit in an int", value); }
 
+std::string usedTooEarly(std::string_view variable) {
+  return std::format("'{}' is used before its let statement has run", variable);
+}
+
+std::string assignedTooEarly(std::string_view variable) {
+  return std::format("'{}' is assigned before its let statement has run", variable);
+}
+
 std::string negativeLength(int64_t length) {
   return std::format("an array cannot have length {}", length);
 }

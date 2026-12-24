@@ -203,7 +203,7 @@ TEST(heap_copies_a_slice_of_an_array) {
   for (int i = 0; i < 10; ++i) f.heap.push(array, Value::ofInt(i));
   ArrayObject* slice = f.heap.newSlice(array, 2, 5);
   slice->items[0] = Value::ofInt(99);
-  CHECK_EQ(slice->items.size(), 3u);
+  CHECK_EQ(slice->size, 3);
   CHECK_EQ(array->items[2].asInt(), 2);
   f.roots.clear();
   f.heap.collect();

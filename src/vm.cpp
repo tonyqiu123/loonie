@@ -145,8 +145,7 @@ next:
   OP(GET_GLOBAL) : {
     const Global& global = globals_[in.bx()];
     if (!global.initialized) [[unlikely]] {
-      FAIL(std::format("'{}' is used before its let statement has run",
-                       program_.globals[in.bx()].name));
+      FAIL(message::usedTooEarly(program_.globals[in.bx()].name));
     }
     A = global.value;
     NEXT;
@@ -154,8 +153,7 @@ next:
   OP(SET_GLOBAL) : {
     Global& global = globals_[in.bx()];
     if (!global.initialized) [[unlikely]] {
-      FAIL(std::format("'{}' is assigned before its let statement has run",
-                       program_.globals[in.bx()].name));
+      FAIL(message::assignedTooEarly(program_.globals[in.bx()].name));
     }
     global.value = A;
     NEXT;
@@ -237,7 +235,7 @@ next:
 
   OP(CALL) : {
     calleeClosure = B.as<ClosureObject>();
-    callee = calleeClosure->proto;
+    callee = static_cast<const Proto*>(calleeClosure->code);
     goto enter;
   }
   OP(CALL_FN) : {
@@ -277,7 +275,7 @@ next:
   OP(CLOSURE) : {
     SAVE_PC();
     const Proto* proto = program_.functions[in.bx()].get();
-    ClosureObject* closure = heap_.newClosure(proto);
+    ClosureObject* closure = heap_.newClosure(proto, &proto->closureShape);
     // Stored before the captures are copied: a recursive local function
     // captures its own register.
     A = Value::ofRef(closure);
@@ -300,30 +298,29 @@ next:
   }
   OP(PUSH) : SAVE_PC(); heap_.push(A.as<ArrayObject>(), B); NEXT;
   OP(POP) : {
-    auto& items = B.as<ArrayObject>()->items;
-    if (items.empty()) [[unlikely]] FAIL(message::kPopFromEmpty);
-    A = items.back();
-    items.pop_back();
+    auto* array = B.as<ArrayObject>();
+    if (array->size == 0) [[unlikely]] FAIL(message::kPopFromEmpty);
+    A = array->items[--array->size];
     NEXT;
   }
-  OP(LEN_ARRAY) : A = Value::ofInt(static_cast<int64_t>(B.as<ArrayObject>()->items.size())); NEXT;
+  OP(LEN_ARRAY) : A = Value::ofInt(B.as<ArrayObject>()->size); NEXT;
   OP(LEN_STRING) : A = Value::ofInt(B.as<StringObject>()->length); NEXT;
   OP(GET_INDEX) : {
-    const auto& items = B.as<ArrayObject>()->items;
+    const auto* array = B.as<ArrayObject>();
     uint64_t index = C.bits();  // a negative index becomes a huge one and fails the same test
-    if (index >= items.size()) [[unlikely]] {
-      FAIL(message::badIndex(C.asInt(), items.size(), "an array"));
+    if (index >= static_cast<uint64_t>(array->size)) [[unlikely]] {
+      FAIL(message::badIndex(C.asInt(), array->size, "an array"));
     }
-    A = items[index];
+    A = array->items[index];
     NEXT;
   }
   OP(SET_INDEX) : {
-    auto& items = A.as<ArrayObject>()->items;
+    auto* array = A.as<ArrayObject>();
     uint64_t index = B.bits();
-    if (index >= items.size()) [[unlikely]] {
-      FAIL(message::badIndex(B.asInt(), items.size(), "an array"));
+    if (index >= static_cast<uint64_t>(array->size)) [[unlikely]] {
+      FAIL(message::badIndex(B.asInt(), array->size, "an array"));
     }
-    items[index] = C;
+    array->items[index] = C;
     NEXT;
   }
   OP(CHAR_AT) : {
@@ -339,8 +336,8 @@ next:
     auto* array = B.as<ArrayObject>();
     int64_t from = C.asInt();
     int64_t to = r[pc++->a()].asInt();
-    if (from < 0 || from > to || to > static_cast<int64_t>(array->items.size())) [[unlikely]] {
-      FAIL(message::badSlice(from, to, array->items.size(), "an array"));
+    if (from < 0 || from > to || to > array->size) [[unlikely]] {
+      FAIL(message::badSlice(from, to, array->size, "an array"));
     }
     SAVE_PC();
     A = Value::ofRef(heap_.newSlice(array, from, to));

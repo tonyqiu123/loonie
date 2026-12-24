@@ -1,0 +1,8 @@
+// The error is several calls down, in a function that is called from two places.
+fn share(total: int, people: int) -> int { return total / people; }
+fn plan(day: int) -> int {
+  if day > 3 { return share(100, day - 5) + share(50, day - 4); }
+  return plan(day + 1) + 1;
+}
+print(share(10, 2));
+print(plan(0));
