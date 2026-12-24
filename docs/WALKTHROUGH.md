@@ -379,8 +379,8 @@ does with simple free lists.
 Walking the tree follows a pointer and makes a C++ call for every node, while bytecode is
 a flat array that the CPU reads in order. Machine code is much faster again, and Loonie makes
 that too, but it needs one code generator per processor and an assembler on the machine.
-Bytecode is portable, starts at once, runs in a browser, and is still more than twice as
-fast as CPython on all six benchmarks. It is also what the native code is compared with in the tests.
+Bytecode is portable, starts at once, runs in a browser, and is still about two to eight
+times as fast as CPython on the six benchmarks. It is also what the native code is compared with in the tests.
 
 **3. How is an instruction encoded?**
 One 32-bit word: 8 bits of opcode and then three 8-bit operands, or one 8-bit and one
@@ -740,6 +740,10 @@ Thread 2 "calls" hit Breakpoint 1.2, sum () at calls.loonie:8
 These six calls have only three real stack frames: #0 to #2 are one, #3 and #4 are the second,
 and `script` is the third. `sum` was copied into `walk`, and `walk` once into itself, so line 8 is
 in the program twice. Variables are not described: `print total` finds nothing.
+
+A call that returns early has no stack frame at all. So `-g` also describes how to find the
+caller from every place in the code. Without that, gdb on arm64 stops at such a call with
+"corrupt stack?" and shows nobody who called it.
 
 **44. How do you divide by 7 without dividing?**
 By multiplying with 2^65 / 7, rounded up, and taking the 128-bit product without its lower

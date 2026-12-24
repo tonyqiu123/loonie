@@ -22,7 +22,7 @@ tokens, its bytecode, its SSA form after each optimization and its machine code.
 </picture>
 
 <!-- numbers, written by bench/report.mjs -->
-On x86-64, native code takes 0.70 to 1.3 times as long as C compiled with clang -O2. It stays below 1.5 times on all 6 programs, and loses most on fib and strings.
+On x86-64, native code takes 0.61 to 1.3 times as long as C compiled with clang -O2. It stays below 1.5 times on all 6 programs, and loses most on strings and nbody.
 <!-- end -->
 
 On `binary_trees` it is faster than C, but uses about five times the memory. The
