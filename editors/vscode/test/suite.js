@@ -25,7 +25,7 @@ exports.run = async () => {
   assert.equal(document.languageId, "loonie");
 
   const errors = () => vscode.languages.getDiagnostics(document.uri);
-  await until("an unknown field is an error", () => errors()[0]?.code === "E205");
+  await until("an unknown field is an error", () => errors()[0]?.code.value === "E205");
   assert.equal(errors()[0].range.start.line, 2);
 
   await editor.edit((edit) => edit.replace(new vscode.Range(2, 9, 2, 10), "x"));
@@ -37,4 +37,24 @@ exports.run = async () => {
   const symbols = await vscode.commands.executeCommand("vscode.executeDocumentSymbolProvider", document.uri);
   assert.deepEqual(symbols.map((symbol) => symbol.name), ["P", "p"]);
   console.log("ok      the outline has the declarations");
+
+  // The x in print(p.x), in the three ways that need to know what it is.
+  const ask = (what, ...rest) =>
+    vscode.commands.executeCommand(what, document.uri, new vscode.Position(2, 8), ...rest);
+  const [hover] = await ask("vscode.executeHoverProvider");
+  assert.match(hover.contents[0].value, /P\.x: int/);
+  console.log("ok      hover shows the type of a field");
+
+  const [definition] = await ask("vscode.executeDefinitionProvider");
+  assert.deepEqual([definition.range.start.line, definition.range.start.character], [0, 11]);
+  console.log("ok      go to definition finds the field");
+
+  const { items } = await ask("vscode.executeCompletionItemProvider", ".");
+  assert.ok(items.some((item) => item.label === "x" && item.detail === "P.x: int"));
+  assert.ok(!items.some((item) => item.label === "while"));
+  console.log("ok      completion offers the field");
+
+  await vscode.workspace.applyEdit(await ask("vscode.executeDocumentRenameProvider", "wide"));
+  assert.equal(document.getText(), "struct P { wide: int }\nlet p = P(1);\nprint(p.wide);\n");
+  console.log("ok      rename changes the field and its use");
 };
