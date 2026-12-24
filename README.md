@@ -74,7 +74,7 @@ the largest is 6.0
 - Methods for every type, `impl<T> Stack<T> { fn push(self, item: T) { ... } }`, and interfaces
   that say what a type parameter must have, `fn largest<T: Ordered>(items: [T]) -> T?`. The
   comparison operators work on every type with the right methods.
-- Programs in several files with `import`, and a standard library written in Loonie.
+- Programs in several files with `import`, and `std.math`, the start of a standard library.
 - Enums with values inside, `enum Shape { Circle(float), Rect(float, float) }`, and `match` with
   nested patterns. It has to cover every value. `if let`, `while let` and `let ... else` test
   one pattern.
@@ -157,7 +157,7 @@ The tests reach 94.8% of the lines and 89.5% of the branches of the compiler (me
 
 ## Known limits
 
-- No modules and no maps yet.
+- No maps yet, and nothing that reads a file or the keyboard.
 - A function can use at most 255 registers. An array literal or a long expression is fine;
   about 250 variables alive at once are not.
 - Strings are bytes, not Unicode characters.
