@@ -1,0 +1,4 @@
+0 C:\temp\new "folder" {x} // no comment 38
+["one", "  two", "", "three"] true
+same
+x y

@@ -1,0 +1,4 @@
+let fine = `one
+two
+three`; let first = missing;
+let second = nowhere;

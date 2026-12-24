@@ -413,7 +413,7 @@ syntax has errors, the checker does not start.
 
 **11. How are generics compiled, and why not like in Java?**
 As copies: every set of type arguments in use gets a function of its own
-([`Checker::functionCopy` src/check/generics.cpp:79](../src/check/generics.cpp#L79)). Values have
+([`Checker::functionCopy` src/check/generics.cpp:81](../src/check/generics.cpp#L81)). Values have
 no tags and the collector finds pointers by static type, so code for "any type" could not
 know what it holds. Copies have real types and run as fast as code written by hand. The
 price is a larger program and more work for the compiler. The body is also checked once with
@@ -730,4 +730,4 @@ Linux and macOS. A fuzzer writes random programs that must pass the checker, dam
 existing ones, and compares the modes with each other; more than 40,000 programs gave no
 failure. To test the tests, four bugs were put in on purpose: three were caught, and the
 fourth showed that one root of the collector is redundant today, which a comment at
-[`VM::markRoots` src/vm.cpp:47](../src/vm.cpp#L47) now says.
+[`VM::markRoots` src/vm.cpp:51](../src/vm.cpp#L51) now says.

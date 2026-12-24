@@ -1,0 +1,12 @@
+error[E201]: undefined name 'missing'
+ --> raw_string_lines.loonie:3:21
+  |
+3 | three`; let first = missing;
+  |                     ^~~~~~~
+
+error[E201]: undefined name 'nowhere'
+ --> raw_string_lines.loonie:4:14
+  |
+4 | let second = nowhere;
+  |              ^~~~~~~
+exit code 65

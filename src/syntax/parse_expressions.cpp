@@ -258,6 +258,7 @@ int64_t Parser::intValue(const Token& token, bool isNegative) {
 }
 
 std::string Parser::stringValue(const Token& token) {
+  if (token.text[0] == '`') return std::string(token.text.substr(1, token.text.size() - 2));
   bool isText = token.text[0] == 'f';  // f"..." without any {value}
   return unescape(token, isText ? 2 : 1, token.text.size() - 1, isText);
 }

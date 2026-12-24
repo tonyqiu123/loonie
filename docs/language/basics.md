@@ -161,6 +161,19 @@ print(line[0], line[0..4], line[5..], line[..], line[4] == '=');
 n name loonie name=loonie true
 ```
 
+A string in backquotes can go over several lines, and a backslash or a quote in it is just that.
+
+```loonie
+let page = `<a href="index.html">
+  C:\new\home
+</a>`;
+print(page.lines());
+```
+
+```output
+["<a href=\"index.html\">", "  C:\\new\\home", "</a>"]
+```
+
 In a string that starts with `f"`, the values of the expressions in braces become part of
 the text, written as `str` writes them. `{{` and `}}` are braces.
 

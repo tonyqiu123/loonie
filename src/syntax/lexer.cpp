@@ -1,5 +1,6 @@
 #include "syntax/lexer.h"
 
+#include <algorithm>
 #include <format>
 #include <optional>
 
@@ -77,6 +78,7 @@ class Lexer {
     if (isLetter(c)) return word();
     if (isDigit(c)) return number();
     if (c == '"') return string();
+    if (c == '`') return rawString();
     if (c == '\'') return character();
     if (!holes_.empty()) {
       if (c == '{') ++holes_.back();
@@ -149,6 +151,27 @@ class Lexer {
     }
     ++pos_;
     return make(Tok::String);
+  }
+
+  // `...` can go over several lines, and a backslash has no meaning in it.
+  std::optional<Token> rawString() {
+    size_t end = text_.find('`', pos_ + 1);
+    pos_ = std::min(end, text_.size());
+    Token token = make(Tok::String);
+    // Errors show only the first of the lines.
+    token.loc.length = static_cast<int>(std::min(token.text.find('\n'), token.text.size()));
+    if (end == std::string_view::npos) {
+      diagnostics_.add({Code::UnclosedString, token.loc, "this string has no closing '`'"});
+      return std::nullopt;
+    }
+    ++pos_;
+    token.text = text_.substr(start_, pos_ - start_);
+    for (size_t i = start_; i < pos_; ++i) {
+      if (text_[i] != '\n') continue;
+      ++line_;
+      lineStart_ = i + 1;
+    }
+    return token;
   }
 
   std::optional<Token> unclosed() {
