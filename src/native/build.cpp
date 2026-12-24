@@ -24,8 +24,12 @@ const Target& hostTarget() {
 std::unique_ptr<ir::Module> compileToIr(Session& session, const Source& source,
                                         const BuildOptions& options) {
   Block tree = session.analyze(source);
-  std::unique_ptr<ir::Module> module = ir::lower(tree, session.program().sources, source.file);
-  opt::run(*module, options.passes);
+  opt::PassOptions passes = options.passes;
+  // The optimizer would have to keep track of them.
+  passes.keepVariables = options.debugInfo && !passes.optimize;
+  std::unique_ptr<ir::Module> module =
+      ir::lower(tree, session.program().sources, source.file, passes.keepVariables);
+  opt::run(*module, passes);
   return module;
 }
 

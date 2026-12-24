@@ -17,6 +17,9 @@ struct Listing {
   struct Part {
     std::string name;
     std::vector<ir::Line> lines;
+    // Where the first of ir::Function::locals is, counted from the frame pointer. The others
+    // follow. Only if they are still there after the passes.
+    int64_t variables = 0;
   };
   std::vector<Part> functions;
   std::string data;  // constants and the tables for the runtime

@@ -317,6 +317,8 @@ class Arm64Emitter : public Emitter {
       case MOp::StoreSlot:
         if (instr.isPair) return movePair(instr);
         return memory("str", instr.a, slotOffset(instr.imm));
+      case MOp::StoreVariable:
+        return memory("str", instr.a, slotOffset(function_.firstVariable + instr.imm));
       case MOp::LoadIncoming:
         return line("ldr {}, [x29, #{}]", name(instr.def), 16 + 8 * instr.imm);
       case MOp::StoreOutgoing: return memory("str", instr.a, 8 * instr.imm);

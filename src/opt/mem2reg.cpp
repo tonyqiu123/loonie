@@ -17,8 +17,11 @@ using ir::Op;
 // placed only where the variable is still going to be read ("pruned" SSA).
 class Promoter {
  public:
-  explicit Promoter(ir::Function& function)
-      : function_(function), dominators_(function), replacements_(function) {}
+  Promoter(ir::Function& function, bool keepVariables)
+      : function_(function),
+        keepVariables_(keepVariables),
+        dominators_(function),
+        replacements_(function) {}
 
   void run() {
     if (function_.locals.empty()) return;
@@ -27,9 +30,12 @@ class Promoter {
     rename();
     replacements_.apply();
     for (auto& block : function_.blocks) {
-      std::erase_if(block->instrs, [](Instr* instr) { return instr->op == Op::LocalSet; });
+      std::erase_if(block->instrs, [&](Instr* instr) {
+        return instr->op == Op::LocalSet &&
+               !(keepVariables_ && function_.locals[instr->imm].type);
+      });
     }
-    function_.locals.clear();
+    if (!keepVariables_) function_.locals.clear();
   }
 
  private:
@@ -129,6 +135,7 @@ class Promoter {
   }
 
   ir::Function& function_;
+  bool keepVariables_;
   ir::Dominators dominators_;
   Replacements replacements_;
   std::unordered_map<Block*, Facts> facts_;
@@ -137,6 +144,7 @@ class Promoter {
 
 }  // namespace
 
-void promoteLocals(ir::Function& function) { Promoter(function).run(); }
+void promoteLocals(ir::Function& function) { Promoter(function, false).run(); }
+void promoteAndKeepLocals(ir::Function& function) { Promoter(function, true).run(); }
 
 }  // namespace loonie::opt

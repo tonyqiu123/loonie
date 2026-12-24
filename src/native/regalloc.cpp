@@ -331,9 +331,15 @@ class Allocator {
     for (size_t i : order) {
       if (function_.isPair[i]) slot_[i] = singles + 2 * slot_[i];
     }
-    function_.slotCount = singles + 2 * static_cast<int>(pairOwners.size());
+    function_.firstVariable = singles + 2 * static_cast<int>(pairOwners.size());
+    int variables = static_cast<int>(function_.variableIsRef.size());
+    function_.slotCount = function_.firstVariable + variables;
     forEachCollectingCall([&](MInstr& instr, int position) {
       std::vector<int> slots;
+      // Even if the program does not need the object anymore: a debugger may show it.
+      for (int i = 0; i < variables; ++i) {
+        if (function_.variableIsRef[i]) slots.push_back(function_.firstVariable + i);
+      }
       forEachReferenceDuring(instr, position, [&](size_t i) { slots.push_back(slot_[i]); });
       instr.stackMap = static_cast<int>(function_.stackMaps.size());
       function_.stackMaps.push_back(std::move(slots));

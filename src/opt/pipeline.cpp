@@ -98,7 +98,8 @@ void run(ir::Module& module, const PassOptions& options) {
   };
 
   finished("lower");
-  run({"mem2reg", promoteLocals});  // not optional: the back end needs SSA form
+  // Not optional: the back end needs SSA form.
+  run({"mem2reg", options.keepVariables ? promoteAndKeepLocals : promoteLocals});
   for (const Pass& pass : kPipeline) {
     if (options.optimize && !options.disabled.contains(pass.name)) run(pass);
   }

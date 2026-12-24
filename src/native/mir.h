@@ -59,6 +59,7 @@ enum class MOp : uint8_t {
   Select,       // def = c if `cond` holds for a and (b or imm), else d
   LoadSlot,     // def = stack slot `imm`
   StoreSlot,    // stack slot `imm` = a
+  StoreVariable,  // the slot of variable `imm` = a, see MFunction::firstVariable
   LoadIncoming,   // def = argument word `imm` that the caller left on the stack
   StoreOutgoing,  // argument word `imm` of the next call = a
   Call,         // call `symbol`, or the address in a. The arguments are in `uses`,
@@ -148,6 +149,10 @@ struct MFunction {
   std::vector<std::vector<int>> stackMaps;   // the slots that hold live references
   RegMask savedRegisters = 0;                // callee-saved registers that are in use
   int outgoingWords = 0;                     // the most argument words that any call needs
+
+  // By variable, if every one has a slot of its own for debuggers: whether it is a reference.
+  std::vector<bool> variableIsRef;
+  int firstVariable = 0;                     // its slot. The others follow
 
   Reg newRegister(bool asFloat, bool asRef = false, bool asPair = false) {
     isFloat.push_back(asFloat || asPair);

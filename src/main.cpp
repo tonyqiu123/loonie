@@ -37,7 +37,8 @@ Without a file, starts a REPL. `build` compiles to a program for this machine.
   --native          compile to machine code and run that
   --dump-ir         print the IR of the native back end after each pass, do not run
   --dump-asm        print the assembly, do not run
-  -g                build with debug information, for debuggers and profilers
+  -g                build with debug information, for debuggers and profilers. Variables
+                    are in it with --no-opt only
   --no-pass NAME    turn off one pass of the native optimizer
   --verify-ir       check the IR after each pass
   --few-registers   leave the register allocator only a few, to test it

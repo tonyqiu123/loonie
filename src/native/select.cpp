@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 #include "ir/loops.h"
 #include "native/layout.h"
@@ -27,6 +28,9 @@ class Selector {
   }
 
   MFunction run() {
+    for (const ir::Local& local : source_.locals) {
+      out_.variableIsRef.push_back(local.ty == Ty::Ref);
+    }
     findUsers();
     layOutBlocks();
     for (const auto& block : source_.blocks) {
@@ -37,6 +41,8 @@ class Selector {
           block_->phis.push_back({define(instr), std::vector<Reg>(instr->args.size())});
         } else if (!isUnused(*instr) && !isFolded(instr)) {
           from_ = {instr->loc, instr->inlinedAt};
+          bool isInput = instr->op == Op::Param || instr->op == Op::Closure;
+          if (!isInput && block == source_.blocks[0]) clearVariables();
           select(*instr);
         }
       }
@@ -48,6 +54,17 @@ class Selector {
 
  private:
   // --- Setup ---
+
+  // The collector looks at them even before they have a value. Runs once, as soon as the
+  // parameters are safe.
+  void clearVariables() {
+    if (std::exchange(areCleared_, true) || out_.variableIsRef.empty()) return;
+    Reg zero = newRegister(Ty::I64);
+    emit({.op = MOp::MoveImm, .def = zero, .imm = 0});
+    for (size_t i = 0; i < out_.variableIsRef.size(); ++i) {
+      emit({.op = MOp::StoreVariable, .a = zero, .imm = static_cast<int64_t>(i)});
+    }
+  }
 
   void findUsers() {
     users_.resize(source_.instrCount());
@@ -696,10 +713,12 @@ class Selector {
         return;
       }
       case Op::Unreachable: emit({.op = MOp::Trap}); return;
+      case Op::LocalSet:  // still there for debuggers
+        emit({.op = MOp::StoreVariable, .a = reg(instr.args[0]), .imm = instr.imm});
+        return;
       case Op::Phi:
       case Op::Payload:  // bypassed, like the checks
-      case Op::LocalGet:
-      case Op::LocalSet: break;
+      case Op::LocalGet: break;
     }
     throw std::logic_error(std::format("cannot select {}", ir::name(instr.op)));
   }
@@ -906,6 +925,7 @@ class Selector {
   const ir::Block* current_ = nullptr;
   MBlock* block_ = nullptr;
   Position from_;  // of the instruction that is being selected
+  bool areCleared_ = false;  // see clearVariables()
   std::vector<std::vector<const Instr*>> users_;  // by Instr::id
   std::unordered_set<const Instr*> shared_;       // constants that get a register
   std::unordered_set<const ir::Block*> rare_;

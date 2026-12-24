@@ -64,6 +64,7 @@ add_library(loonie_core STATIC
   src/ir/dominators.cpp src/ir/ir.cpp src/ir/loops.cpp src/ir/lower.cpp src/ir/print.cpp
   src/ir/verify.cpp
   src/native/arm64.cpp src/native/build.cpp src/native/coalesce.cpp src/native/debug.cpp
+  src/native/debug_types.cpp src/native/dwarf.cpp
   src/native/early_exit.cpp
   src/native/emit.cpp src/native/emitter.cpp src/native/intervals.cpp src/native/mir.cpp
   src/native/regalloc.cpp src/native/select.cpp src/native/x64.cpp
@@ -168,7 +169,10 @@ function(mode_flags mode result)
   elseif(mode STREQUAL "default")
     set(mode "")
   endif()
-  if(mode)
+  if(mode STREQUAL "debug")
+    # Every variable has a place in the stack frame. The collector has to know them.
+    list(APPEND flags -g --no-opt --gc-stress)
+  elseif(mode)
     list(APPEND flags --${mode})
   endif()
   set(${result} ${flags} PARENT_SCOPE)
@@ -190,12 +194,13 @@ endfunction()
 # so little that it has to move values to the stack all the time.
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64|x86_64|AMD64")
   set(native_modes native native-no-opt native-gc-stress native-few-registers)
+  set(debug_mode native-debug)
 endif()
 
 file(GLOB running CONFIGURE_DEPENDS
   tests/golden/programs/*.loonie tests/golden/runtime_errors/*.loonie examples/*.loonie)
 foreach(program ${running})
-  add_golden_test(${program} default no-opt gc-stress saved ${native_modes})
+  add_golden_test(${program} default no-opt gc-stress saved ${native_modes} ${debug_mode})
 endforeach()
 file(GLOB rejected CONFIGURE_DEPENDS tests/golden/compile_errors/*.loonie)
 foreach(program ${rejected})

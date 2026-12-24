@@ -11,6 +11,13 @@
 namespace loonie::native {
 namespace {
 
+// Where a slot is, counted from the frame pointer.
+int64_t frameOffset(const MFunction& function, int slot) {
+  int saved = std::popcount(function.savedRegisters);
+  int64_t bytes = (function.outgoingWords + function.slotCount + saved) * 8;
+  return (function.outgoingWords + slot) * 8 - ((bytes + 15) & ~15);
+}
+
 // Writes the constants and the tables declared in runtime/tables.h.
 class DataWriter {
  public:
@@ -200,7 +207,7 @@ class DataWriter {
     symbol("global_records");
     for (size_t i = 0; i < module_.globals.size(); ++i) {
       pointer(std::format("global_name_{}", i));
-      line(std::format(".quad {}", module_.globals[i].isRef ? 1 : 0));
+      line(std::format(".quad {}", module_.globals[i].type->isRef() ? 1 : 0));
     }
     number("global_count", module_.globals.size());
   }
@@ -258,13 +265,6 @@ class DataWriter {
     line(".long 0");
   }
 
-  // Where a slot is, counted from the frame pointer.
-  int64_t frameOffset(const MFunction& function, int slot) const {
-    int saved = std::popcount(function.savedRegisters);
-    int64_t bytes = (function.outgoingWords + function.slotCount + saved) * 8;
-    return (function.outgoingWords + slot) * 8 - ((bytes + 15) & ~15);
-  }
-
   const ir::Module& module_;
   const Target& target_;
   std::vector<const Source*> sources_;  // the files that the functions come from
@@ -300,7 +300,8 @@ Listing generate(const ir::Module& module, const Target& target) {
     allocateRegisters(out, target);
     bool isX64 = target.arch == Target::Arch::X64;
     listing.functions.push_back(
-        {function->name, isX64 ? emitX64(out, target) : emitArm64(out, target)});
+        {function->name, isX64 ? emitX64(out, target) : emitArm64(out, target),
+         frameOffset(out, out.firstVariable)});
   }
   std::string prefix = target.symbolPrefix();
   listing.data = std::format("  .globl {0}loonie_text_end\n{0}loonie_text_end:\n"

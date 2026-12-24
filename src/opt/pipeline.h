@@ -13,6 +13,7 @@ namespace loonie::opt {
 struct PassOptions {
   bool optimize = true;            // false: only what the back end cannot do without
   std::set<std::string> disabled;  // names of single passes to leave out
+  bool keepVariables = false;      // for debuggers, and only without `optimize`
   // Called once with the freshly built module and once after every pass. The dumps
   // and the stage explorer use it.
   std::function<void(std::string_view pass, const ir::Module&)> observer;

@@ -178,6 +178,13 @@ struct Block {
 struct Local {
   std::string name;
   Ty ty;
+  // For debuggers, and only for variables of the program: null for those that the compiler
+  // has added.
+  const Type* type = nullptr;
+  bool isInCell = false;  // the variable has the address of a cell with the value
+  // It is visible to the code between these places. Parameters are visible everywhere.
+  Loc from = kNoLoc;
+  Loc to = kNoLoc;
 };
 
 // Remembers a call that the inliner has replaced by the body of the callee, so that
@@ -226,7 +233,7 @@ struct Function {
 // A top-level variable that functions use.
 struct Global {
   std::string name;
-  bool isRef;
+  const Type* type;
 };
 
 struct Module {

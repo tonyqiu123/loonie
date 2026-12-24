@@ -17,7 +17,8 @@ bool needsFrame(const MInstr& instr) {
     case MOp::LoadIncoming:
     case MOp::StoreOutgoing:
     case MOp::LoadSlot:
-    case MOp::StoreSlot: return true;
+    case MOp::StoreSlot:
+    case MOp::StoreVariable: return true;
     default: return false;
   }
 }

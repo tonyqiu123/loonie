@@ -5,6 +5,7 @@
 #include <format>
 #include <span>
 #include <unordered_map>
+#include <utility>
 
 #include "diagnostics.h"
 #include "library.h"
@@ -22,9 +23,14 @@ using runtime::Fn;
                      "the virtual machine can run it: loonie FILE");
 }
 
+bool isBehind(Loc a, Loc b) {
+  return a.line > 0 && std::pair(a.line, a.column) > std::pair(b.line, b.column);
+}
+
 class Lowering {
  public:
-  explicit Lowering(const Sources& sources) : sources_(sources) {}
+  Lowering(const Sources& sources, bool forDebugger)
+      : sources_(sources), forDebugger_(forDebugger) {}
 
   std::unique_ptr<Module> run(const loonie::Block& script, int file) {
     // Functions and shared variables first, since they can be used before they are
@@ -35,7 +41,7 @@ class Lowering {
       } else if (const auto* let = std::get_if<LetStmt>(&stmt->node)) {
         if (!let->symbol->captured) continue;
         globals_[let->symbol] = static_cast<int>(module_->globals.size());
-        module_->globals.push_back({let->symbol->name, let->symbol->type->isRef()});
+        module_->globals.push_back({let->symbol->name, let->symbol->type});
       }
     }
     Function* main = module_->addFunction("script");
@@ -73,6 +79,8 @@ class Lowering {
     struct Loop { Block *next, *after; };  // where continue and break go
     std::vector<Loop> loops = {};
     std::vector<Block*> exits = {};  // behind the blocks that have an exit, innermost last
+    std::vector<int> visible = {};   // the variables of the blocks around the current code
+    Loc reached = kNoLoc;            // the last place in the source that has code so far
   };
 
   Function* declare(const loonie::Function& fn, const Type* type) {
@@ -111,10 +119,13 @@ class Lowering {
     function->isClosure = isClosure;
     if (isClosure) scope.closure = emit(Op::Closure, Ty::Ref, {}, 0, fn.loc);
     for (size_t i = 0; i < fn.params.size(); ++i) {
-      declareLocal(fn.params[i], params[i], fn.params[i]->loc);
+      int local = declareLocal(fn.params[i], params[i], fn.params[i]->loc);
+      function->locals[local].from = kNoLoc;
     }
     statements(fn.body);
+    hideLocals(0);
     end();
+    if (forDebugger_) copyCaptures();
     for (const Symbol* symbol : scope.captures) {
       function->captureIsRef.push_back(needsCell(symbol) || symbol->type->isRef());
     }
@@ -138,6 +149,7 @@ class Lowering {
 
   Instr* emit(Op op, Ty ty, std::vector<Instr*> args = {}, int64_t imm = 0,
               Loc loc = kNoLoc) {
+    if (isBehind(loc, scope_->reached)) scope_->reached = loc;
     return scope_->function->append(block_, op, ty, std::move(args), imm, loc);
   }
 
@@ -191,10 +203,49 @@ class Lowering {
     if (needsCell(symbol)) {
       value = emitTyped(Op::NewCell, Ty::Ref, {value}, symbol->type, loc);
     }
-    int local = addLocal(symbol->name, value->ty);
-    scope_->locals[symbol] = local;
-    set(local, value, loc);
-    return local;
+    // The condition of a loop is there twice, together with the variables inside of it.
+    auto [found, isNew] = scope_->locals.try_emplace(symbol, -1);
+    if (isNew) {
+      found->second = addLocal(symbol->name, value->ty);
+      ir::Local& local = scope_->function->locals.back();
+      local.type = symbol->type;
+      local.isInCell = needsCell(symbol);
+      // Behind its first value, which cannot use it.
+      local.from = scope_->reached;
+      ++local.from.column;
+      scope_->visible.push_back(found->second);
+    }
+    set(found->second, value, loc);
+    return found->second;
+  }
+
+  // At the end of a block: all variables but the first `count` are gone.
+  void hideLocals(size_t count) {
+    for (; scope_->visible.size() > count; scope_->visible.pop_back()) {
+      scope_->function->locals[scope_->visible.back()].to = scope_->reached;
+    }
+  }
+
+  // Makes variables of what is in the closure, so that a debugger finds it. They are set at the
+  // start of the function: a copy never changes, and a cell stays the same.
+  void copyCaptures() {
+    if (scope_->captures.empty()) return;
+    Function& function = *scope_->function;
+    auto& instrs = function.entry()->instrs;
+    auto next = std::ranges::find(instrs, scope_->closure) - instrs.begin() + 1;
+    for (size_t i = 0; i < scope_->captures.size(); ++i) {
+      const Symbol* symbol = scope_->captures[i];
+      Ty ty = needsCell(symbol) ? Ty::Ref : lowered(symbol->type);
+      int local = addLocal(symbol->name, ty);
+      function.locals[local].type = symbol->type;
+      function.locals[local].isInCell = needsCell(symbol);
+      Instr* value = function.create(Op::Capture, ty, {scope_->closure}, static_cast<int64_t>(i));
+      Instr* set = function.create(Op::LocalSet, Ty::Void, {value}, local);
+      for (Instr* instr : {value, set}) {
+        instr->block = function.entry();
+        instrs.insert(instrs.begin() + next++, instr);
+      }
+    }
   }
 
   // The value of a variable that is not global, or its cell if it has one.
@@ -242,9 +293,11 @@ class Lowering {
   // --- Statements ---
 
   void statements(const loonie::Block& stmts) {
+    size_t outer = scope_->visible.size();
     for (const auto& stmt : stmts) {
       std::visit([&](const auto& node) { lower(node, stmt->loc); }, stmt->node);
     }
+    hideLocals(outer);
   }
 
   void lower(const LetStmt& n, Loc loc) {
@@ -349,7 +402,9 @@ class Lowering {
   void lower(const ForStmt& n, Loc loc) {
     Instr* from = value(*n.from);
     Instr* to = value(*n.to);
+    size_t outer = scope_->visible.size();
     int i = declareLocal(n.symbol, from, loc);
+    scope_->function->locals[i].from = loc;  // the next value is calculated there
     Block* preheader = scope_->function->addBlock();
     Block* top = scope_->function->addBlock();
     Block* after = scope_->function->addBlock();
@@ -360,6 +415,7 @@ class Lowering {
     Instr* next = emit(Op::Add, Ty::I64, {get(i, loc), integer(1, loc)}, 0, loc);
     set(i, next, loc);
     branch(emit(Op::Lt, Ty::Bool, {next, to}, 0, loc), top, after, loc);
+    hideLocals(outer);
     block_ = after;
   }
 
@@ -410,6 +466,7 @@ class Lowering {
 
     for (size_t i = 0; i < arms.size(); ++i) {
       const MatchStmt::Arm& arm = n.arms[i];
+      size_t outer = scope_->visible.size();
       block_ = arms[i];
       for (size_t part = 0; part < arm.payload.size(); ++part) {
         const Symbol* symbol = arm.payload[part];
@@ -425,6 +482,7 @@ class Lowering {
         declareLocal(symbol, content, loc);
       }
       statements(arm.body);
+      hideLocals(outer);
       jump(after);
     }
     block_ = otherwise;
@@ -776,6 +834,7 @@ class Lowering {
   }
 
   const Sources& sources_;
+  bool forDebugger_;
   std::unique_ptr<Module> module_ = std::make_unique<Module>();
   Scope* scope_ = nullptr;
   Block* block_ = nullptr;  // where the next instruction goes
@@ -787,8 +846,9 @@ class Lowering {
 
 }  // namespace
 
-std::unique_ptr<Module> lower(const loonie::Block& script, const Sources& sources, int file) {
-  return Lowering(sources).run(script, file);
+std::unique_ptr<Module> lower(const loonie::Block& script, const Sources& sources, int file,
+                              bool forDebugger) {
+  return Lowering(sources, forDebugger).run(script, file);
 }
 
 }  // namespace loonie::ir

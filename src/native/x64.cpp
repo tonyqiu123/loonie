@@ -410,6 +410,8 @@ class X64Emitter : public Emitter {
       case MOp::StoreSlot:
         if (instr.isPair) return storePair(onStack(slotOffset(instr.imm)), instr.a);
         return store(onStack(slotOffset(instr.imm)), instr.a);
+      case MOp::StoreVariable:
+        return store(onStack(slotOffset(function_.firstVariable + instr.imm)), instr.a);
       case MOp::LoadIncoming:
         return load(instr.def, std::format("[rbp + {}]", 16 + 8 * instr.imm));
       case MOp::StoreOutgoing: return store(onStack(8 * instr.imm), instr.a);

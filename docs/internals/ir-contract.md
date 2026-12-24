@@ -144,7 +144,7 @@ listed program that starts to work fails the test too, so the list can only shri
 
 | Pass | What it does |
 | --- | --- |
-| `mem2reg` | Puts variables into SSA form. Always runs. |
+| `mem2reg` | Puts variables into SSA form. Always runs. With `-g --no-opt`, the assignments stay as well, for debuggers. |
 | `simplify-cfg` | Removes blocks that nothing reaches, joins those that always follow each other, and skips empty ones. |
 | `gvn` | Simplifies, and computes everything only once. Also forwards what was just stored. |
 | `sccp` | Finds constants and branches that always go the same way, even through loops. |

@@ -28,7 +28,8 @@ import time
 
 MODES = [[], ["--no-opt"], ["--gc-stress"], ["--no-opt", "--gc-stress"]]
 NATIVE_MODES = [["--no-opt"], ["--gc-stress"], ["--few-registers"],
-                ["--few-registers", "--gc-stress"], ["--no-opt", "--few-registers"]]
+                ["--few-registers", "--gc-stress"], ["--no-opt", "--few-registers"],
+                ["-g", "--no-opt"], ["-g", "--no-opt", "--gc-stress"]]
 CLEAN_EXITS = (0, 65, 70)  # success, compile error, run-time error
 
 # The enums in every generated program: variants and the types inside.

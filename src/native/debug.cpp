@@ -6,6 +6,9 @@
 #include <utility>
 #include <vector>
 
+#include "native/debug_types.h"
+#include "native/dwarf.h"
+#include "native/layout.h"
 #include "native/select.h"
 
 namespace loonie::native {
@@ -16,48 +19,16 @@ struct Range {
   std::string from, to;
 };
 
-// Numbers from the DWARF standard. A kind of entry is a tag and a list of attributes, each
-// with the form that its value is written in.
-enum Tag { ProgramTag = 0x11, InlinedCallTag = 0x1d, FunctionTag = 0x2e };
-enum Attribute {
-  Name = 0x03, Lines = 0x10, Start = 0x11, Size = 0x12, Language = 0x13, Directory = 0x1b,
-  IsInlined = 0x20, Producer = 0x25, WhichFunction = 0x31, File = 0x3a, Line = 0x3b,
-  Ranges = 0x55, CallColumn = 0x57, CallFile = 0x58, CallLine = 0x59
-};
-enum Form {
-  Address = 0x01, TwoBytes = 0x05, EightBytes = 0x07, Text = 0x08, OneByte = 0x0b,
-  Number = 0x0f, Entry = 0x13, Offset = 0x17
-};
-
-struct KindInfo {
-  Tag tag;
-  bool canContainOthers;
-  std::vector<std::pair<Attribute, Form>> attributes;
-};
-
-// The entries of the tree in .debug_info.
-enum Kind { Program, Function, InlinedFunction, InlinedCall };
-const KindInfo kKinds[] = {
-    {ProgramTag, true,
-     {{Producer, Text}, {Language, TwoBytes}, {Name, Text}, {Directory, Text}, {Lines, Offset},
-      {Start, Address}, {Size, EightBytes}}},
-    {FunctionTag, true,
-     {{Name, Text}, {File, Number}, {Line, Number}, {Start, Address}, {Size, EightBytes}}},
-    // Without code: the calls that have been replaced by its body point here.
-    {FunctionTag, false, {{Name, Text}, {File, Number}, {Line, Number}, {IsInlined, OneByte}}},
-    {InlinedCallTag, true,
-     {{WhichFunction, Entry}, {Ranges, Offset}, {CallFile, Number}, {CallLine, Number},
-      {CallColumn, Number}}},
-};
-
 // Loonie has no number of its own there. With the one for C99, debuggers know what a line
 // and a call are, and need no more.
 constexpr int kLanguage = 0x0c;
 
+std::pair<int, int> place(Loc loc) { return {loc.line, loc.column}; }
+
 class DebugWriter {
  public:
   DebugWriter(Listing& listing, const ir::Module& module, const Target& target)
-      : listing_(listing), module_(module), target_(target) {}
+      : listing_(listing), module_(module), target_(target), out_(target), types_(out_) {}
 
   void run(const std::string& directory) {
     for (const auto& function : module_.functions) {
@@ -71,7 +42,7 @@ class DebugWriter {
       if (function->isUsed) describe(*function, *part++);
     }
     // Only for debuggers: nothing else needs a way through the frames.
-    if (!isMacOS()) names_ += "  .cfi_sections .debug_frame\n";
+    if (!out_.isMacOS()) names_ += "  .cfi_sections .debug_frame\n";
     listing_.functions.front().lines.insert(listing_.functions.front().lines.begin(),
                                             {names_.substr(0, names_.size() - 1)});
     write(directory);
@@ -102,8 +73,11 @@ class DebugWriter {
   }
 
   void describe(const ir::Function& function, Listing::Part& part) {
-    std::vector<std::vector<Range>> ranges(function.inlineSites.size());
-    std::vector<int> open;  // the inlined calls around the current instruction, outermost first
+    // The parts of the code for each inlined call, and behind them those where each variable is
+    // visible.
+    std::vector<std::vector<Range>> ranges(function.inlineSites.size() + function.locals.size());
+    std::vector<int> open;  // those around the current instruction, outermost first
+    std::vector<int> variables = findBlocks(function);
     std::vector<ir::Line> lines;
     Loc last = kNoLoc;
     auto locate = [&](Loc loc, std::string_view more) {
@@ -119,6 +93,10 @@ class DebugWriter {
     std::string start;
     ir::Frame frame = ir::Frame::None;
     bool isBody = false;  // behind the part that makes the stack frame
+    Loc parameters = kNoLoc;  // the last one
+    for (const ir::Instr* instr : function.entry()->instrs) {
+      if (instr->op == ir::Op::Param) parameters = instr->loc;
+    }
     for (ir::Line& line : part.lines) {
       bool isLabel = !line.text.starts_with(' ');
       if (isLabel && start.empty() && line.text.ends_with(symbolOf(function) + ":")) {
@@ -138,6 +116,11 @@ class DebugWriter {
           around.push_back(site);
         }
         std::ranges::reverse(around);
+        for (int i : variables) {
+          if (isVisible(function.locals[i], line.loc)) {
+            around.push_back(static_cast<int>(function.inlineSites.size()) + i);
+          }
+        }
         size_t same = std::ranges::mismatch(open, around).in1 - open.begin();
         closeTo(same);
         if (same < around.size()) {
@@ -147,8 +130,10 @@ class DebugWriter {
           }
           open = std::move(around);
         }
-        if (!isBody || line.loc != last) locate(line.loc, isBody ? "" : " prologue_end");
-        isBody = true;
+        // A debugger that stops at the function stops there, where the parameters are in place.
+        bool startsBody = !isBody && place(parameters) < place(line.loc);
+        if (startsBody || line.loc != last) locate(line.loc, startsBody ? " prologue_end" : "");
+        isBody |= startsBody;
       }
       lines.push_back(std::move(line));
     }
@@ -157,16 +142,22 @@ class DebugWriter {
     lines.push_back({"  .cfi_endproc"});
     part.lines = std::move(lines);
 
-    entry(Function);
-    text(function.name);
-    place(function);
-    out_ += std::format("  .quad {}, {} - {}\n", start, end, start);
+    out_.entry(dwarf::Function);
+    out_.text(function.name);
+    declaration(function);
+    out_.line(std::format(".quad {}, {} - {}", start, end, start));
+    out_.expression(dwarf::framePointer(target_));
+    for (size_t i = 0; i < function.locals.size(); ++i) {
+      if (isEverywhere(function.locals[i])) variable(function, i, part.variables);
+    }
     calls(function, ranges, -1);
-    out_ += "  .byte 0\n";
+    ranges.erase(ranges.begin(), ranges.begin() + function.inlineSites.size());
+    blocks(function, ranges, variables, part.variables);
+    out_.end();
   }
 
   std::string newLabel(std::vector<ir::Line>& lines) {
-    std::string label = local("range", labels_++);
+    std::string label = out_.local("range", labels_++);
     lines.push_back({label + ":"});
     return label;
   }
@@ -176,104 +167,150 @@ class DebugWriter {
   // The calls that were inlined into `parent`, which is one itself or -1.
   void calls(const ir::Function& function, const std::vector<std::vector<Range>>& ranges,
              int parent) {
-    for (size_t i = 0; i < ranges.size(); ++i) {
+    for (size_t i = 0; i < function.inlineSites.size(); ++i) {
       const ir::InlineSite& site = function.inlineSites[i];
       if (site.parent != parent || ranges[i].empty()) continue;
       inlined_.insert(site.callee);
-      entry(InlinedCall);
-      out_ += std::format("  .long {} - {}\n", local("inlined", site.callee), local("info", 0));
-      offsetOf(local("ranges", tables_));
-      out_ += std::format("  .uleb128 {}, {}, {}\n", fileNumber(site.call.file), site.call.line,
-                          site.call.column);
+      out_.entry(dwarf::InlinedCall);
+      out_.reference(out_.local("inlined", site.callee));
       rangeTable(ranges[i]);
+      out_.number(fileNumber(site.call.file));
+      out_.number(site.call.line);
+      out_.number(site.call.column);
       calls(function, ranges, static_cast<int>(i));
-      out_ += "  .byte 0\n";
+      out_.end();
     }
   }
 
-  // Counted from the start of the program.
+  // Refers to a new table, which counts from the start of the program.
   void rangeTable(const std::vector<Range>& ranges) {
-    ranges_ += std::format("{}:\n", local("ranges", tables_++));
+    std::string table = out_.local("ranges", ++tables_);
+    out_.offset(table, out_.local("ranges", 0));
+    ranges_ += table + ":\n";
     for (const Range& range : ranges) {
       ranges_ += std::format("  .quad {0} - {2}, {1} - {2}\n", range.from, range.to, begin());
     }
     ranges_ += "  .quad 0, 0\n";
   }
 
-  // Their numbers count from 1, because 0 means that there are no more.
-  void kinds() {
-    int number = 0;
-    for (const KindInfo& kind : kKinds) {
-      out_ += std::format("  .uleb128 {}, {}\n  .byte {}\n", ++number, static_cast<int>(kind.tag),
-                          kind.canContainOthers ? 1 : 0);
-      for (auto [attribute, form] : kind.attributes) {
-        out_ += std::format("  .uleb128 {}, {}\n", static_cast<int>(attribute),
-                            static_cast<int>(form));
-      }
-      out_ += "  .uleb128 0, 0\n";
+  void declaration(const ir::Function& function) {
+    out_.number(fileNumber(function.source->file));
+    out_.number(std::max(function.loc.line, 0));
+  }
+
+  // --- Variables ---
+
+  static bool isEverywhere(const ir::Local& local) { return local.type && local.from.line == 0; }
+  static bool isVisible(const ir::Local& local, Loc loc) {
+    return place(local.from) <= place(loc) && place(loc) <= place(local.to);
+  }
+
+  // The variables that are visible in a part of the function only, so that one comes behind all
+  // those that are visible wherever it is.
+  static std::vector<int> findBlocks(const ir::Function& function) {
+    std::vector<int> out;
+    for (size_t i = 0; i < function.locals.size(); ++i) {
+      const ir::Local& local = function.locals[i];
+      if (local.type && !isEverywhere(local)) out.push_back(static_cast<int>(i));
     }
-    out_ += "  .byte 0\n";
+    std::ranges::stable_sort(out, {}, [&](int i) { return place(function.locals[i].from); });
+    return out;
   }
 
-  void entry(Kind kind) { out_ += std::format("  .uleb128 {}\n", static_cast<int>(kind) + 1); }
-  void text(const std::string& value) { out_ += std::format("  .asciz {}\n", quoted(value)); }
-  void place(const ir::Function& function) {
-    out_ += std::format("  .uleb128 {}, {}\n", fileNumber(function.source->file),
-                        std::max(function.loc.line, 0));
+  // Each variable has a block of its own, from its declaration to the end of the block that it
+  // is in. So a debugger finds the right one of two with the same name. `variables` are in the
+  // order of findBlocks().
+  void blocks(const ir::Function& function, const std::vector<std::vector<Range>>& ranges,
+              const std::vector<int>& variables, int64_t offset) {
+    std::vector<int> open;
+    for (int i : variables) {
+      if (ranges[i].empty()) continue;
+      const ir::Local& local = function.locals[i];
+      while (!open.empty() && !isVisible(function.locals[open.back()], local.to)) {
+        out_.end();
+        open.pop_back();
+      }
+      out_.entry(dwarf::VariableBlock);
+      rangeTable(ranges[i]);
+      variable(function, i, offset);
+      open.push_back(i);
+    }
+    for (size_t i = 0; i < open.size(); ++i) out_.end();
   }
 
-  // Where something is in another section of debug information. On macOS every section of
-  // one assembly file starts at 0, and a tool that knows about files joins them later.
-  void offsetOf(const std::string& label) {
-    out_ += isMacOS() ? std::format("  .long {} - {}\n", label, local("ranges_start", 0))
-                      : std::format("  .long {}\n", label);
+  // `offset` is the place of the first one in the frame.
+  void variable(const ir::Function& function, size_t i, int64_t offset) {
+    const ir::Local& local = function.locals[i];
+    out_.entry(i < function.params.size() ? dwarf::Parameter : dwarf::Variable);
+    out_.text(local.name);
+    out_.reference(types_.labelOf(local.type));
+    dwarf::Expression steps =
+        dwarf::inFrame(offset + layout::kWord * static_cast<int64_t>(i));
+    if (local.isInCell) dwarf::follow(steps, layout::kCellValue);
+    out_.expression(steps);
+  }
+
+  // Those that functions share with the script.
+  void globals() {
+    for (size_t i = 0; i < module_.globals.size(); ++i) {
+      const ir::Global& global = module_.globals[i];
+      out_.entry(dwarf::Variable);
+      out_.text(global.name);
+      out_.reference(types_.labelOf(global.type));
+      out_.address(std::string(target_.symbolPrefix()) + "loonie_globals",
+                   layout::kGlobalSize * static_cast<int64_t>(i) + layout::kGlobalValue);
+    }
   }
 
   void write(const std::string& directory) {
-    std::string functions = std::move(out_);
-    out_ = section("line") + local("lines", 0) + ":\n";
-    out_ += section("abbrev") + local("kinds", 0) + ":\n";
-    kinds();
-    out_ += section("info") + local("info", 0) + ":\n";
-    out_ += std::format("  .long {} - {}\n{}:\n  .short 4\n", local("info_end", 0),
-                        local("info_start", 0), local("info_start", 0));
-    out_ += isMacOS() ? "  .long 0\n" : std::format("  .long {}\n", local("kinds", 0));
-    out_ += "  .byte 8\n";
-    entry(Program);
-    text("loonie");
-    out_ += std::format("  .short {}\n", kLanguage);
-    text(module_.functions[module_.entry]->source->name);
-    text(directory);
-    out_ += isMacOS() ? "  .long 0\n" : std::format("  .long {}\n", local("lines", 0));
-    out_ += std::format("  .quad {0}, {0}_end - {0}\n", begin());
+    globals();
+    types_.write();
+    std::string entries = out_.take();
+    auto section = [&](std::string_view name) {
+      out_.line(out_.startOf(name));
+      out_.label(out_.local(name, 0));
+    };
+    section("line");
+    section("abbrev");
+    std::string kinds = out_.take() + dwarf::kindTable();
+    section("info");
+    std::string start = out_.local("info_start", 0), end = out_.local("info_end", 0);
+    out_.line(std::format(".long {} - {}", end, start));
+    out_.label(start);
+    out_.line(".short 4");
+    out_.offset(out_.local("abbrev", 0), out_.local("abbrev", 0));
+    out_.byte(8);
+    out_.entry(dwarf::Program);
+    out_.text("loonie");
+    out_.line(std::format(".short {}", kLanguage));
+    out_.text(module_.functions[module_.entry]->source->name);
+    out_.text(directory);
+    out_.offset(out_.local("line", 0), out_.local("line", 0));
+    out_.line(std::format(".quad {0}, {0}_end - {0}", begin()));
     for (int callee : inlined_) {
-      out_ += local("inlined", callee) + ":\n";
-      entry(InlinedFunction);
-      text(module_.functions[callee]->name);
-      place(*module_.functions[callee]);
-      out_ += "  .byte 1\n";
+      out_.label(out_.local("inlined", callee));
+      out_.entry(dwarf::InlinedFunction);
+      out_.text(module_.functions[callee]->name);
+      declaration(*module_.functions[callee]);
+      out_.byte(1);
     }
-    out_ += functions + "  .byte 0\n" + local("info_end", 0) + ":\n";
-    out_ += section("ranges") + local("ranges_start", 0) + ":\n" + ranges_;
-    listing_.data += out_;
+    std::string info = out_.take() + entries;
+    out_.end();
+    out_.label(end);
+    section("ranges");
+    listing_.data += kinds + info + out_.take() + ranges_;
   }
 
-  bool isMacOS() const { return target_.system == Target::System::MacOS; }
   std::string begin() const { return std::string(target_.symbolPrefix()) + "loonie_text"; }
-  std::string section(std::string_view name) const {
-    return isMacOS() ? std::format("  .section __DWARF,__debug_{},regular,debug\n", name)
-                     : std::format("  .section .debug_{},\"\",%progbits\n", name);
-  }
-  std::string local(std::string_view kind, int number) const {
-    return std::format("{}debug_{}_{}", isMacOS() ? "L" : ".L", kind, number);
-  }
 
   Listing& listing_;
   const ir::Module& module_;
   const Target& target_;
   std::vector<int> files_;  // Source::file, in the order of their numbers in DWARF
   std::string names_;
-  std::string out_, ranges_;  // the sections
+  dwarf::Writer out_;  // the entries
+  std::string ranges_;
+  TypeWriter types_;
   std::set<int> inlined_;     // functions that have been inlined at least once
   int labels_ = 0;
   int tables_ = 0;
