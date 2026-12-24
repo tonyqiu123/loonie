@@ -26,6 +26,7 @@ Signature signature(Op op) {
     case Op::Mul:
     case Op::Div:
     case Op::Mod:
+    case Op::MulHigh:
     case Op::And:
     case Op::Or:
     case Op::Xor:

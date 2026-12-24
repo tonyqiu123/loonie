@@ -72,6 +72,38 @@ Every golden program and every example of the language guide also runs as a nati
 A golden program that uses an unsupported feature is listed in `tests/native/unsupported.txt`; it must then fail with exactly that message. A
 listed program that starts to work fails the test too, so the list can only shrink.
 
+## The native back end
+
+| Step | Files | What it does |
+| --- | --- | --- |
+| Lower | `ir/lower.cpp` | Turns the tree into a graph of blocks. Loops get their test at the end and a copy of it in front. Variables are still loads and stores. |
+| Optimize | `opt/` | SSA form, then the passes below. `--dump-ir` shows the IR after each one, `--no-pass NAME` leaves one out, `--verify-ir` checks the graph after each. |
+| Select | `native/select.cpp` | Chooses machine operations with any number of registers. |
+| Allocate registers | `native/regalloc.cpp` | Linear scan that splits lifetimes. Also makes the stack maps. |
+| Emit | `native/arm64.cpp`, `native/x64.cpp` | Writes assembly. The assembler and linker of the system do the rest. |
+
+| Pass | What it does |
+| --- | --- |
+| `mem2reg` | Puts variables into SSA form. Always runs. |
+| `simplify-cfg` | Removes blocks that nothing reaches, joins those that always follow each other, and skips empty ones. |
+| `gvn` | Simplifies, and computes everything only once. Also forwards what was just stored. |
+| `sccp` | Finds constants and branches that always go the same way, even through loops. |
+| `inline` | Copies small functions into their callers, and a small recursive one once into itself. |
+| `licm` | Moves work out of loops. |
+| `check-elimination` | Removes bounds checks and other checks that cannot fail. |
+| `strength-reduction` | Replaces division by a constant with a multiplication or shifts. |
+| `dce` | Removes what nobody uses. |
+| `bypass-checks` | Frees the remaining checks from the order that kept them safe. Always runs, last. |
+
+Things that a pass has to respect:
+
+- A check returns the value that it has checked, and whatever relies on the check uses that
+  result. So no pass can move the use in front of the check by mistake.
+- Everything that prints, fails or stores stays in order. A new object that nobody uses may
+  be dropped, so a program near its memory limit can behave differently in the VM.
+- References that live across a call that can collect are in stack slots, and the stack map
+  of the call lists those slots. Objects never move.
+
 ## State
 
 Both back ends run the whole language. The native one writes code for arm64 and x86-64, on

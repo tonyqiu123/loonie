@@ -1,9 +1,11 @@
 #include "native/select.h"
 
 #include <algorithm>
+#include <cctype>
 #include <format>
 #include <stdexcept>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "ir/loops.h"
 #include "native/layout.h"
@@ -19,15 +21,16 @@ using runtime::Fn;
 class Selector {
  public:
   Selector(const ir::Function& function, const Target& target)
-      : source_(function), target_(target) {
+      : source_(function), target_(target), loops_(function, ir::Dominators(function)) {
     out_.source = &function;
     out_.symbol = symbolOf(function);
   }
 
   MFunction run() {
-    countUses();
+    findUsers();
     layOutBlocks();
     for (const auto& block : source_.blocks) {
+      current_ = block.get();
       block_ = &out_.blocks[number_.at(block.get())];
       for (const Instr* instr : block->instrs) {
         if (instr->op == Op::Phi) {
@@ -45,19 +48,31 @@ class Selector {
  private:
   // --- Setup ---
 
-  void countUses() {
-    uses_.resize(source_.instrCount());
+  void findUsers() {
+    users_.resize(source_.instrCount());
     for (const auto& block : source_.blocks) {
       for (const Instr* instr : block->instrs) {
-        for (const Instr* arg : instr->args) ++uses_[arg->id];
+        for (size_t i = 0; i < instr->args.size(); ++i) {
+          const Instr* arg = instr->args[i];
+          users_[arg->id].push_back(instr);
+          const ir::Block* at = instr->op == Op::Phi ? block->preds[i] : block.get();
+          if (isSharedConstant(arg, at)) shared_.insert(arg);
+        }
       }
     }
+  }
+
+  // Constants are loaded where they are used, which keeps registers free. One that takes
+  // several instructions is loaded once in front of a loop that uses it.
+  bool isSharedConstant(const Instr* instr, const ir::Block* use) const {
+    return instr->isConst() && !target_.isCheap(instr->imm, instr->ty == Ty::F64) &&
+           loops_.depth(use) > loops_.depth(instr->block);
   }
 
   bool isUnused(const Instr& instr) const {
     bool droppable = instr.has(ir::kPure | ir::kRead) || instr.op == Op::Param ||
                      instr.op == Op::Closure;
-    return droppable && uses_[instr.id] == 0;
+    return droppable && users_[instr.id].empty();
   }
 
   // Numbers the blocks, and puts an empty block on every edge from a block with
@@ -114,8 +129,8 @@ class Selector {
       const Instr& phi = *block.instrs[i];
       for (size_t p = 0; p < phi.args.size(); ++p) {
         const Instr* arg = phi.args[p];
-        if (!arg->isConst()) {
-          to.phis[i].args[p] = reg(arg);
+        if (!arg->isConst() || isSharedConstant(arg, block.preds[p])) {
+          to.phis[i].args[p] = define(arg);
           continue;
         }
         // Load the constant at the end of the predecessor.
@@ -129,14 +144,13 @@ class Selector {
   }
 
   void setLoopDepths() {
-    ir::Loops loops(source_, ir::Dominators(source_));
     for (const auto& block : source_.blocks) {
-      out_.blocks[number_.at(block.get())].loopDepth = loops.depth(block.get());
+      out_.blocks[number_.at(block.get())].loopDepth = loops_.depth(block.get());
     }
     // The extra block on an edge is only in the loops that both ends are in.
     for (const auto& [edge, number] : edges_) {
       out_.blocks[number].loopDepth =
-          std::min(loops.depth(edge.first), loops.depth(edge.first->succs[edge.second]));
+          std::min(loops_.depth(edge.first), loops_.depth(edge.first->succs[edge.second]));
     }
   }
 
@@ -149,14 +163,15 @@ class Selector {
     auto [found, isNew] = registers_.try_emplace(instr, kNoReg);
     if (isNew) {
       // The collector has no business with objects in the data section.
-      bool isRef = instr->ty == Ty::Ref && instr->op != Op::String && instr->op != Op::StaticClosure;
+      bool isConstant = instr->op == Op::String || instr->op == Op::StaticClosure;
+      bool isRef = instr->ty == Ty::Ref && !isConstant;
       found->second = out_.newRegister(instr->ty == Ty::F64, isRef);
     }
     return found->second;
   }
 
   Reg reg(const Instr* instr) {
-    if (!instr->isConst()) return define(instr);
+    if (!instr->isConst() || isSharedConstant(instr, current_)) return define(instr);
     Reg temporary = newRegister(instr->ty);
     emit({.op = MOp::MoveImm, .def = temporary, .imm = instr->imm});
     return temporary;
@@ -187,14 +202,54 @@ class Selector {
     }
   }
 
-  // A comparison with one use, right in front of the branch that uses it, becomes a
-  // part of the branch.
-  bool isFolded(const Instr* instr) {
-    if (!isComparison(instr) || uses_[instr->id] != 1) return false;
-    const auto& instrs = instr->block->instrs;
-    auto next = std::ranges::find(instrs, instr) + 1;
-    if ((*next)->op == Op::Branch) return (*next)->args[0] == instr;
-    return (*next)->op == Op::Not && (*next)->args[0] == instr && isFolded(*next);
+  // A comparison that only decides branches becomes a part of them. Comparing twice is
+  // cheaper than turning the result into a bool and testing that.
+  bool isFolded(const Instr* instr) const {
+    const auto& users = users_[instr->id];
+    if (instr->op == Op::Mul || isSmallShift(*instr)) {
+      return users.size() == 1 && innerOperand(*users[0]) == instr;
+    }
+    return isComparison(instr) && std::ranges::all_of(users, [&](const Instr* user) {
+      return user->op == Op::Branch || (user->op == Op::Not && isFolded(user));
+    });
+  }
+
+  // arm64 can multiply or shift one operand of an addition and similar instructions on
+  // the way. Returns that operand, if nothing else needs its value. Shifts to the left by
+  // up to 4 cost nothing there, but others make the instruction slower.
+  const Instr* innerOperand(const Instr& instr) const {
+    bool isSum = instr.op == Op::Add || instr.op == Op::Sub;
+    bool isBitwise = instr.op == Op::And || instr.op == Op::Or || instr.op == Op::Xor;
+    if (target_.arch != Target::Arch::Arm64 || !(isSum || isBitwise)) return nullptr;
+    for (int i : {1, 0}) {
+      const Instr* operand = instr.args[i];
+      if (i == 0 && instr.op == Op::Sub) break;
+      if (instr.args[1 - i]->isConst() || operand->block != instr.block) continue;
+      if (users_[operand->id].size() != 1) continue;
+      if (isSmallShift(*operand) || (operand->op == Op::Mul && isSum)) return operand;
+    }
+    return nullptr;
+  }
+  static bool isSmallShift(const Instr& instr) {
+    return instr.op == Op::Shl && instr.args[1]->isConst() && (instr.args[1]->imm & 63) <= 4;
+  }
+
+  static MOp shiftOp(Op op) {
+    return op == Op::Shl ? MOp::Shl : op == Op::Sar ? MOp::Sar : MOp::Shr;
+  }
+
+  bool withInnerOperand(const Instr& instr, MOp op) {
+    const Instr* inner = innerOperand(instr);
+    if (!inner) return false;
+    const Instr* other = instr.args[instr.args[1] == inner ? 0 : 1];
+    if (inner->op == Op::Mul) {
+      emit({.op = op == MOp::Add ? MOp::MulAdd : MOp::MulSub, .def = define(&instr),
+            .a = reg(inner->args[0]), .b = reg(inner->args[1]), .c = reg(other)});
+    } else {
+      emit({.op = op, .def = define(&instr), .a = reg(other), .b = reg(inner->args[0]),
+            .imm = inner->args[1]->imm & 63, .bIsShifted = true});
+    }
+    return true;
   }
 
   // Fills in the condition and the operands of a Set or Branch for a bool value.
@@ -238,6 +293,7 @@ class Selector {
   // --- Instructions ---
 
   void binary(MOp op, const Instr& instr) {
+    if (withInnerOperand(instr, op)) return;
     const Instr* a = instr.args[0];
     const Instr* b = instr.args[1];
     bool swaps = op == MOp::Add || op == MOp::Mul || op == MOp::And || op == MOp::Or ||
@@ -252,28 +308,29 @@ class Selector {
     emit(std::move(out));
   }
 
-  void divide(MOp op, const Instr& instr) {
-    const Instr* divisor = instr.args[1];
-    MInstr out{.op = op, .divisorIsNotMinusOne = divisor->isConst() && divisor->imm != -1};
-    out.b = reg(divisor);
-    const auto& [dividend, remainder] = target_.division;
-    if (dividend == kNoReg) {
+  // Division, and multiplication with a 128-bit result. See Target::wide.
+  void wide(MOp op, const Instr& instr) {
+    const Instr* second = instr.args[1];
+    MInstr out{.op = op, .divisorIsNotMinusOne = second->isConst() && second->imm != -1};
+    out.b = reg(second);
+    const auto& [low, high] = target_.wide;
+    if (low == kNoReg) {
       out.a = reg(instr.args[0]);
       out.def = define(&instr);
       emit(std::move(out));
       return;
     }
-    moveTo(dividend, instr.args[0]);
-    out.uses = maskOf(dividend);
-    out.clobbers = maskOf(dividend) | maskOf(remainder);
+    moveTo(low, instr.args[0]);
+    out.uses = maskOf(low);
+    out.clobbers = maskOf(low) | maskOf(high);
     emit(std::move(out));
-    emit({.op = MOp::Move, .def = define(&instr), .a = op == MOp::Div ? dividend : remainder});
+    emit({.op = MOp::Move, .def = define(&instr), .a = op == MOp::Div ? low : high});
   }
 
   // Both processors use only the low 6 bits of a count in a register.
-  void shift(MOp op, const Instr& instr) {
+  void shift(const Instr& instr) {
     const Instr* count = instr.args[1];
-    MInstr out{.op = op, .def = define(&instr), .a = reg(instr.args[0])};
+    MInstr out{.op = shiftOp(instr.op), .def = define(&instr), .a = reg(instr.args[0])};
     if (count->isConst()) {
       out.imm = count->imm & 63;
     } else if (target_.shiftCount != kNoReg) {
@@ -297,21 +354,16 @@ class Selector {
   // A guard that compares its operand with zero.
   void guardZero(const Instr& instr, Cond cond, Fn fail) {
     guard(instr, reg(instr.args[0]), cond, kNoReg, 0, fail);
-    passThrough(instr);
-  }
-
-  // A guard's result is its operand. The two usually end up in the same register, and
-  // then this move disappears.
-  void passThrough(const Instr& instr) {
-    if (uses_[instr.id] == 0) return;
-    Reg a = reg(instr.args[0]);
-    emit({.op = MOp::Move, .def = define(&instr), .a = a});
   }
 
   void select(const Instr& instr) {
     switch (instr.op) {
       case Op::Param: return parameter(instr);
-      case Op::Const: return;  // loaded where it is used
+      case Op::Const:
+        if (shared_.contains(&instr)) {
+          emit({.op = MOp::MoveImm, .def = define(&instr), .imm = instr.imm});
+        }
+        return;
       case Op::String:
         emit({.op = MOp::Address, .def = define(&instr),
               .symbol = std::format("loonie_string_{}", instr.imm)});
@@ -326,14 +378,15 @@ class Selector {
       case Op::Add: return binary(MOp::Add, instr);
       case Op::Sub: return binary(MOp::Sub, instr);
       case Op::Mul: return binary(MOp::Mul, instr);
-      case Op::Div: return divide(MOp::Div, instr);
-      case Op::Mod: return divide(MOp::Mod, instr);
+      case Op::Div: return wide(MOp::Div, instr);
+      case Op::Mod: return wide(MOp::Mod, instr);
+      case Op::MulHigh: return wide(MOp::MulHigh, instr);
       case Op::And: return binary(MOp::And, instr);
       case Op::Or: return binary(MOp::Or, instr);
       case Op::Xor: return binary(MOp::Xor, instr);
-      case Op::Shl: return shift(MOp::Shl, instr);
-      case Op::Sar: return shift(MOp::Sar, instr);
-      case Op::Shr: return shift(MOp::Shr, instr);
+      case Op::Shl: return shift(instr);
+      case Op::Sar: return shift(instr);
+      case Op::Shr: return shift(instr);
       case Op::FAdd: return binary(MOp::FAdd, instr);
       case Op::FSub: return binary(MOp::FSub, instr);
       case Op::FMul: return binary(MOp::FMul, instr);
@@ -374,7 +427,7 @@ class Selector {
       case Op::ItemSet: {
         MInstr out{.op = MOp::Store};
         item(out, instr);
-        out.c = reg(instr.args[3]);
+        content(out, instr.args[3]);
         emit(std::move(out));
         return;
       }
@@ -405,17 +458,15 @@ class Selector {
       }
       case Op::CheckNonZero: return guardZero(instr, Cond::NotEqual, Fn::FailZero);
       case Op::CheckChar:
-        guard(instr, reg(instr.args[0]), Cond::Below, kNoReg, 256, Fn::FailChar);
-        return passThrough(instr);
+        return guard(instr, reg(instr.args[0]), Cond::Below, kNoReg, 256, Fn::FailChar);
       case Op::CheckNotEmpty: return guardZero(instr, Cond::NotEqual, Fn::FailEmpty);
       case Op::CheckNotNil:
         return guardZero(instr, Cond::NotEqual, instr.imm ? Fn::FailWriteNil : Fn::FailReadNil);
       case Op::CheckIndex: {
         // Compared without a sign, a negative index is a huge one.
         Reg index = reg(instr.args[0]);
-        guard(instr, index, Cond::Below, reg(instr.args[1]), 0,
-              instr.imm ? Fn::FailStringIndex : Fn::FailIndex);
-        return passThrough(instr);
+        return guard(instr, index, Cond::Below, reg(instr.args[1]), 0,
+                     instr.imm ? Fn::FailStringIndex : Fn::FailIndex);
       }
       case Op::CheckGlobal:
       case Op::CheckGlobalSet: {
@@ -434,8 +485,7 @@ class Selector {
         Reg value = reg(instr.args[0]);
         guard(instr, value, Cond::FLess, high, 0, Fn::FailFits);
         // `low <= value` would put the value second, but the failure needs it first.
-        guard(instr, value, Cond::FNotLess, low, 0, Fn::FailFits);
-        return passThrough(instr);
+        return guard(instr, value, Cond::FNotLess, low, 0, Fn::FailFits);
       }
       case Op::Call: {
         const ir::Function& callee = *source_.module->functions[instr.imm];
@@ -553,7 +603,7 @@ class Selector {
     for (auto [real, arg] : inRegisters) moveTo(real, arg);
     if (closure) moveTo(target_.closure, closure);
     emit(std::move(out));
-    if (instr.ty != Ty::Void && uses_[instr.id] > 0) {
+    if (instr.ty != Ty::Void && !users_[instr.id].empty()) {
       Reg result = instr.ty == Ty::F64 ? target_.floatResult : target_.intResult;
       emit({.op = MOp::Move, .def = define(&instr), .a = result});
     }
@@ -572,7 +622,17 @@ class Selector {
     emit({.op = MOp::Load, .def = define(&instr), .a = object, .imm = offset});
   }
   void store(Reg object, int64_t offset, const Instr* value) {
-    emit({.op = MOp::Store, .a = object, .c = reg(value), .imm = offset});
+    MInstr out{.op = MOp::Store, .a = object, .imm = offset};
+    content(out, value);
+    emit(std::move(out));
+  }
+  // What a store writes.
+  void content(MInstr& out, const Instr* value) {
+    if (value->isConst() && target_.canStore(value->imm)) {
+      out.constant = value->imm;
+    } else {
+      out.c = reg(value);
+    }
   }
 
   // The address of an array item, from the operands (array, data, index).
@@ -647,8 +707,11 @@ class Selector {
   const ir::Function& source_;
   const Target& target_;
   MFunction out_;
+  ir::Loops loops_;
+  const ir::Block* current_ = nullptr;
   MBlock* block_ = nullptr;
-  std::vector<int> uses_;  // by Instr::id
+  std::vector<std::vector<const Instr*>> users_;  // by Instr::id
+  std::unordered_set<const Instr*> shared_;       // constants that get a register
   std::unordered_map<const ir::Block*, int> number_;
   struct EdgeHash {
     size_t operator()(const std::pair<const ir::Block*, size_t>& edge) const {

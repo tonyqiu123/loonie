@@ -36,4 +36,16 @@ void removeChecks(ir::Function& function) {
   replacements.apply();
 }
 
+void bypassChecks(ir::Function& function) {
+  auto operandOf = [](Instr* instr) {
+    while (instr->has(ir::kGuard) && !instr->args.empty()) instr = instr->args[0];
+    return instr;
+  };
+  for (const auto& block : function.blocks) {
+    for (Instr* instr : block->instrs) {
+      for (Instr*& arg : instr->args) arg = operandOf(arg);
+    }
+  }
+}
+
 }  // namespace loonie::opt

@@ -8,7 +8,9 @@ namespace {
 using ir::Instr;
 
 bool hasEffect(const Instr& instr) {
-  if (instr.op == ir::Op::Runtime) return runtime::info(static_cast<runtime::Fn>(instr.imm)).hasEffect();
+  if (instr.op == ir::Op::Runtime) {
+    return runtime::info(static_cast<runtime::Fn>(instr.imm)).hasEffect();
+  }
   return instr.has(ir::kGuard | ir::kWrite | ir::kCall | ir::kTerminator);
 }
 

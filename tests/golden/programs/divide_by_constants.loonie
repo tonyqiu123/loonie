@@ -1,0 +1,56 @@
+// Division and multiplication by constants, for which a compiler can use shifts and
+// multiplications. Every result is checked against the same division by a variable.
+fn check(x: int, divisor: int, quotient: int, rest: int) {
+  if quotient != x / divisor || rest != x % divisor || quotient * divisor + rest != x {
+    print("wrong:", x, "by", divisor, "gives", quotient, rest);
+  }
+}
+
+fn test(x: int) {
+  check(x, 1, x / 1, x % 1);
+  check(x, 2, x / 2, x % 2);
+  check(x, 3, x / 3, x % 3);
+  check(x, 7, x / 7, x % 7);
+  check(x, 8, x / 8, x % 8);
+  check(x, 10, x / 10, x % 10);
+  check(x, 625, x / 625, x % 625);
+  check(x, 641, x / 641, x % 641);
+  check(x, 4096, x / 4096, x % 4096);
+  check(x, 1000000007, x / 1000000007, x % 1000000007);
+  check(x, 4611686018427387904, x / 4611686018427387904, x % 4611686018427387904);
+  check(x, 9223372036854775807, x / 9223372036854775807, x % 9223372036854775807);
+  check(x, -1, x / -1, x % -1);
+  check(x, -2, x / -2, x % -2);
+  check(x, -3, x / -3, x % -3);
+  check(x, -10, x / -10, x % -10);
+  check(x, -4096, x / -4096, x % -4096);
+  let smallest = -9223372036854775807 - 1;
+  check(x, smallest, x / (-9223372036854775807 - 1), x % (-9223372036854775807 - 1));
+}
+
+let step = 1;
+let tested = 0;
+while step > 0 {
+  for near in -3..4 {
+    test(step + near);
+    test(near - step);
+    test(step * 7 + near);
+    tested += 3;
+  }
+  step = step * 2;
+}
+print("tested", tested, "numbers");
+
+// Here the sign is known, which saves an instruction or two.
+let digits = 0;
+let evens = 0;
+for i in 0..100000 {
+  let rest = i;
+  while rest > 0 {
+    digits += rest % 10;
+    rest = rest / 10;
+  }
+  if i % 2 == 0 { evens += 1; }
+}
+print(digits, evens);
+print(3 * 8, step * 16, tested * 64);

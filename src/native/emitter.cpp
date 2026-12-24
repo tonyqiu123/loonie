@@ -10,12 +10,18 @@ Emitter::Emitter(const MFunction& function, const Target& target)
     if (function.savedRegisters & maskOf(reg)) saved_.push_back(reg);
   }
   frameBytes_ = (savedOffset(saved_.size()) + 15) & ~15;  // both processors want 16
+  hasFrame_ = frameBytes_ > 0;
+  for (const MBlock& block : function.blocks) {
+    for (const MInstr& instr : block.instrs) {
+      hasFrame_ |= instr.op == MOp::Call || instr.op == MOp::LoadIncoming;
+    }
+  }
 }
 
 std::vector<ir::Line> Emitter::run() {
   findJumpTargets();
   label(target_.symbolPrefix() + function_.symbol);
-  prologue();
+  if (hasFrame_) prologue();
   int count = static_cast<int>(function_.blocks.size());
   for (int b = 0; b < count; ++b) {
     if (isSkipped(b)) continue;
@@ -32,6 +38,7 @@ std::vector<ir::Line> Emitter::run() {
   for (const MInstr* guard : guards_) {
     loc_ = function_.positions[guard->position].loc;
     label(local("fail", guard->position));
+    if (!hasFrame_) linkFrame();
     fail(*guard);
     label(siteLabel(function_, guard->position, target_));
   }

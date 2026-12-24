@@ -11,6 +11,7 @@
 #include "opt/licm.h"
 #include "opt/mem2reg.h"
 #include "opt/sccp.h"
+#include "opt/strength.h"
 
 namespace loonie::opt {
 namespace {
@@ -40,6 +41,10 @@ const std::vector<Pass> kPipeline = {
     {"gvn", numberValues},
     // Loops have a block in front of them now, where the prover finds their entry test.
     {"check-elimination", removeChecks},
+    {"strength-reduction", reduceStrength},
+    // Without the checks, more is known to run in every round.
+    {"licm", hoistInvariants},
+    {"gvn", numberValues},
     {"dce", removeDeadInstructions},
     {"simplify-cfg", simplifyCfg},
 };
@@ -73,10 +78,10 @@ void run(ir::Module& module, const PassOptions& options) {
 
   finished("lower");
   run({"mem2reg", promoteLocals});  // not optional: the back end needs SSA form
-  if (!options.optimize) return;
   for (const Pass& pass : kPipeline) {
-    if (!options.disabled.contains(pass.name)) run(pass);
+    if (options.optimize && !options.disabled.contains(pass.name)) run(pass);
   }
+  run({"bypass-checks", bypassChecks});
 }
 
 }  // namespace loonie::opt

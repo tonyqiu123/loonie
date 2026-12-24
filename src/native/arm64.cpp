@@ -71,9 +71,13 @@ class Arm64Emitter : public Emitter {
  private:
   // --- Frame ---
 
-  void prologue() override {
+  void linkFrame() override {
     line("stp x29, x30, [sp, #-16]!");
     line("mov x29, sp");
+  }
+
+  void prologue() override {
+    linkFrame();
     // Touch every page on the way down, so that a large frame cannot jump over the
     // guard page at the end of the stack.
     int64_t left = frameBytes_;
@@ -82,14 +86,30 @@ class Arm64Emitter : public Emitter {
       line("str xzr, [sp]");
     }
     if (left > 0) line("sub sp, sp, #{}", left);
-    for (size_t i = 0; i < saved_.size(); ++i) memory("str", saved_[i], savedOffset(i));
+    savedRegisters("str", "stp");
   }
 
   void epilogue() {
-    for (size_t i = 0; i < saved_.size(); ++i) memory("ldr", saved_[i], savedOffset(i));
-    if (frameBytes_ > 0) line("mov sp, x29");
-    line("ldp x29, x30, [sp], #16");
+    if (hasFrame_) {
+      savedRegisters("ldr", "ldp");
+      if (frameBytes_ > 0) line("mov sp, x29");
+      line("ldp x29, x30, [sp], #16");
+    }
     line("ret");
+  }
+
+  // Two at a time where possible.
+  void savedRegisters(std::string_view single, std::string_view pair) {
+    for (size_t i = 0; i < saved_.size(); ++i) {
+      bool hasPartner = i + 1 < saved_.size() && savedOffset(i) <= 504 &&
+                        (saved_[i] >= kFirstFloat) == (saved_[i + 1] >= kFirstFloat);
+      if (!hasPartner) {
+        memory(single, saved_[i], savedOffset(i));
+        continue;
+      }
+      line("{} {}, {}, [sp, #{}]", pair, name(saved_[i]), name(saved_[i + 1]), savedOffset(i));
+      ++i;
+    }
   }
 
   // A load or store at sp + offset.
@@ -130,13 +150,16 @@ class Arm64Emitter : public Emitter {
   void moveImmediate(const MInstr& instr) {
     if (instr.def < kFirstFloat) return immediate(instr.def, instr.imm);
     if (instr.imm == 0) return line("fmov {}, xzr", name(instr.def));
+    double value = std::bit_cast<double>(instr.imm);
+    if (isSmallFloat(value)) return line("fmov {}, #{:.7f}", name(instr.def), value);
     immediate(kHelper, instr.imm);
     line("fmov {}, x{}", name(instr.def), kHelper);
   }
 
   // The second operand: a register or a number.
   std::string second(const MInstr& instr) const {
-    return instr.b == kNoReg ? std::format("#{}", instr.imm) : name(instr.b);
+    if (instr.b == kNoReg) return std::format("#{}", instr.imm);
+    return name(instr.b) + (instr.bIsShifted ? std::format(", lsl #{}", instr.imm) : "");
   }
 
   void three(std::string_view op, const MInstr& instr) {
@@ -180,6 +203,11 @@ class Arm64Emitter : public Emitter {
                     -instr.imm);
       }
       case MOp::Mul: return three("mul", instr);
+      case MOp::MulHigh: return three("smulh", instr);
+      case MOp::MulAdd:
+      case MOp::MulSub:
+        return line("{} {}, {}, {}, {}", instr.op == MOp::MulAdd ? "madd" : "msub", name(instr.def),
+                    name(instr.a), name(instr.b), name(instr.c));
       // The instruction wraps for the smallest int divided by -1, as the language wants.
       case MOp::Div: return three("sdiv", instr);
       case MOp::Mod:
@@ -205,7 +233,8 @@ class Arm64Emitter : public Emitter {
       case MOp::Load: return line("ldr {}, {}", name(instr.def), place(instr));
       case MOp::LoadByte:
         return line("ldrb w{}, [{}, {}]", instr.def, name(instr.a), second(instr));
-      case MOp::Store: return line("str {}, {}", name(instr.c), place(instr));
+      case MOp::Store:
+        return line("str {}, {}", name(instr.c == kNoReg ? kZero : instr.c), place(instr));
       case MOp::LoadStatic: return staticMemory("ldr", instr.def, instr);
       case MOp::StoreStatic: return staticMemory("str", instr.a, instr);
       case MOp::Set:

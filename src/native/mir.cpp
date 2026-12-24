@@ -1,6 +1,7 @@
 #include "native/mir.h"
 
 #include <bit>
+#include <cmath>
 
 namespace loonie::native {
 namespace {
@@ -18,6 +19,16 @@ bool isRepeatedRunOfOnes(int64_t value) {
 }
 
 }  // namespace
+
+// What arm64 can put into a float register directly: n / 16 * 2^e with n from 16 to 31
+// and e from -3 to 4.
+bool isSmallFloat(double value) {
+  int exponent;
+  double mantissa = std::abs(std::frexp(value, &exponent)) * 32;
+  // Zero, infinity and NaN have no such mantissa.
+  return mantissa >= 16 && mantissa < 32 && mantissa == std::floor(mantissa) && exponent >= -2 &&
+         exponent <= 5;
+}
 
 
 Cond negate(Cond cond) {
@@ -55,6 +66,23 @@ bool Target::fitsImmediate(MOp op, int64_t imm) const {
     case MOp::Store: return isX64 ? fits32 : imm >= 0 && imm <= 32760 && imm % 8 == 0;
     default: return false;
   }
+}
+
+bool Target::canStore(int64_t constant) const {
+  return arch == Arch::X64 ? constant == static_cast<int32_t>(constant) : constant == 0;
+}
+
+bool Target::isCheap(int64_t bits, bool isFloat) const {
+  // Even a short instruction keeps one of the float units busy in every round.
+  if (isFloat) return false;
+  if (arch == Arch::X64) return true;
+  // One 16-bit piece can be set, and all others are 0 or all others are 1.
+  auto piecesBesides = [&](int64_t filler) {
+    int count = 0;
+    for (int shift = 0; shift < 64; shift += 16) count += (bits >> shift & 0xffff) != filler;
+    return count;
+  };
+  return piecesBesides(0) <= 1 || piecesBesides(0xffff) <= 1;
 }
 
 Target Target::withFewRegisters() const {

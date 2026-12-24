@@ -57,6 +57,7 @@ class Facts {
   bool outOfTime();
   // On the way into the block of a phi, from its predecessor number `i`.
   Point edge(const ir::Instr* phi, size_t i) const;
+  bool comesBack(const ir::Instr* phi, size_t i) const;  // from inside the loop
   int64_t lowestSoFar(const ir::Instr* value, Point at);
   int64_t highestSoFar(const ir::Instr* value, Point at);
   // Whether value + offset < limit, computed without overflow.

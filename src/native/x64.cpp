@@ -35,7 +35,7 @@ Target makeX64(Target::System system) {
   target.closure = rax;
   target.scratch = {r10, r11, kHelper};
   target.floatScratch = {kFirstFloat + 14, kFloatHelper};
-  target.division = {.dividend = rax, .remainder = rdx};
+  target.wide = {.low = rax, .high = rdx};
   target.shiftCount = rcx;
   target.resultIsFirstOperand = true;
   return target;
@@ -95,9 +95,13 @@ class X64Emitter : public Emitter {
  private:
   // --- Frame ---
 
-  void prologue() override {
+  void linkFrame() override {
     line("push rbp");
     line("mov rbp, rsp");
+  }
+
+  void prologue() override {
+    linkFrame();
     // Touch every page on the way down, so that a large frame cannot jump over the
     // guard page at the end of the stack.
     int64_t left = frameBytes_;
@@ -115,7 +119,7 @@ class X64Emitter : public Emitter {
     for (size_t i = 0; i < saved_.size(); ++i) {
       line("mov {}, qword ptr [rsp + {}]", name(saved_[i]), savedOffset(i));
     }
-    line("{}", frameBytes_ > 0 ? "leave" : "pop rbp");
+    if (hasFrame_) line("{}", frameBytes_ > 0 ? "leave" : "pop rbp");
     line("ret");
   }
 
@@ -284,6 +288,7 @@ class X64Emitter : public Emitter {
       case MOp::Mul: return multiply(instr);
       case MOp::Div:
       case MOp::Mod: return divide(instr);
+      case MOp::MulHigh: return line("imul {}", name(instr.b));  // rdx:rax = rax * b
       case MOp::And: return two("and", instr, true);
       case MOp::Or: return two("or", instr, true);
       case MOp::Xor: return two("xor", instr, true);
@@ -308,7 +313,9 @@ class X64Emitter : public Emitter {
       case MOp::Load: return load(instr.def, place(instr, 8));
       case MOp::LoadByte:
         return line("movzx {}, byte ptr {}", name32(instr.def), place(instr, 1));
-      case MOp::Store: return store(place(instr, 8), instr.c);
+      case MOp::Store:
+        if (instr.c != kNoReg) return store(place(instr, 8), instr.c);
+        return line("mov qword ptr {}, {}", place(instr, 8), instr.constant);
       case MOp::LoadStatic: return load(instr.def, staticPlace(instr));
       case MOp::StoreStatic: return store(staticPlace(instr), instr.a);
       case MOp::Set: return set(instr);
@@ -322,9 +329,11 @@ class X64Emitter : public Emitter {
         return line("call {}{}", target_.symbolPrefix(), instr.symbol);
       case MOp::Return: return epilogue();
       case MOp::Trap: return line("ud2");
+      case MOp::MulAdd:
+      case MOp::MulSub:
       case MOp::Guard:
       case MOp::Jump:
-      case MOp::Branch: return;  // see Emitter
+      case MOp::Branch: return;  // not on this processor, or see Emitter
     }
   }
 

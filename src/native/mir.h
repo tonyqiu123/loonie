@@ -38,7 +38,9 @@ enum class MOp : uint8_t {
   Move,         // def = a. Both general or both float
   MoveImm,      // def = imm. A float register gets the bits of a double
   Address,      // def = address of `symbol`
-  Add, Sub, Mul, Div, Mod,        // def = a op (b or imm). See Target::division
+  Add, Sub, Mul, Div, Mod,        // def = a op (b or imm). See Target::wide
+  MulHigh,                        // the upper half of the product, in the same way
+  MulAdd, MulSub,                 // def = c + a * b, def = c - a * b. Only on arm64
   And, Or, Xor, Shl, Sar, Shr,
   Neg, Not,                       // Not is for bools: def = a ^ 1
   FAdd, FSub, FMul, FDiv, FNeg, FSqrt,
@@ -46,7 +48,7 @@ enum class MOp : uint8_t {
   FloatBits,    // def = the bits of the float a
   Load,         // def = the word at a + (b * 8 or imm)
   LoadByte,     // def = the byte at a + (b or imm)
-  Store,        // the word at a + (b * 8 or imm) = c
+  Store,        // the word at a + (b * 8 or imm) = c, or = constant if c is kNoReg
   LoadStatic,   // def = the word at `symbol` + imm
   StoreStatic,  // the word at `symbol` + imm = a
   Set,          // def = 1 if `cond` holds for a and (b or imm), else 0
@@ -68,8 +70,12 @@ struct MInstr {
   Reg def = kNoReg;
   Reg a = kNoReg;
   Reg b = kNoReg;  // kNoReg means: use imm
-  Reg c = kNoReg;  // stores only
+  Reg c = kNoReg;  // stores, MulAdd and MulSub only
   int64_t imm = 0;
+  int64_t constant = 0;
+  // b is first shifted to the left by `imm`. Only on arm64, and only for Add, Sub, And,
+  // Or and Xor.
+  bool bIsShifted = false;
   Cond cond = Cond::Equal;
   std::string symbol;
   runtime::Fn fail = {};
@@ -154,19 +160,27 @@ struct Target {
   std::array<Reg, 2> floatScratch;
 
   // Some processors want certain operands in certain registers. kNoReg: any will do.
-  // A division leaves its two results in `dividend` and `remainder`.
-  struct { Reg dividend = kNoReg, remainder = kNoReg; } division;
+  // Div and Mod take the dividend in `low` and leave the quotient there and the
+  // remainder in `high`. MulHigh takes a factor in `low` and leaves its result in `high`.
+  struct { Reg low = kNoReg, high = kNoReg; } wide;
   Reg shiftCount = kNoReg;
   // Instructions overwrite their first operand, so the two should share a register.
   bool resultIsFirstOperand = false;
 
   // Can `imm` be the second operand of this instruction?
   bool fitsImmediate(MOp op, int64_t imm) const;
+  // Can a store write this constant without a register?
+  bool canStore(int64_t constant) const;
+  // Does it take only one instruction to load this constant? For a float, `bits` are
+  // those of the double.
+  bool isCheap(int64_t bits, bool isFloat) const;
   // The same processor with only two registers of each kind that a call destroys and
   // two that it keeps.
   Target withFewRegisters() const;
   std::string symbolPrefix() const { return system == System::MacOS ? "_" : ""; }
 };
+
+bool isSmallFloat(double value);  // see Target::isCheap
 
 const Target& arm64(Target::System system);
 const Target& x64(Target::System system);

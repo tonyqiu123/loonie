@@ -22,7 +22,8 @@ class Emitter {
  protected:
   // Everything except jumps, branches, guards and the labels behind calls.
   virtual void emit(const MInstr& instr) = 0;
-  virtual void prologue() = 0;
+  virtual void prologue() = 0;  // called only if there is a frame
+  virtual void linkFrame() = 0;  // saves the frame pointer and sets the new one
   virtual void jumpTo(const std::string& label) = 0;
   // Compares and jumps if `cond` holds.
   virtual void branchIf(Cond cond, const MInstr& instr, const std::string& label) = 0;
@@ -50,6 +51,10 @@ class Emitter {
   const Target& target_;
   std::vector<Reg> saved_;  // the registers that this function has to keep for its caller
   int64_t frameBytes_ = 0;  // below the frame pointer
+  // A function that calls nothing and keeps nothing on the stack does without a frame.
+  // If one of its guards fails, it makes one before it calls the runtime, which needs
+  // the frames for the stack trace.
+  bool hasFrame_ = false;
 
  private:
   std::string local(std::string_view kind, int number) const;

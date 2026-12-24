@@ -37,7 +37,7 @@ class DataWriter {
     for (size_t i = 0; i < module_.strings.size(); ++i) {
       bytes(std::format("string_bytes_{}", i), module_.strings[i]);
     }
-    for (size_t i = 0; i < functions.size(); ++i) {
+    for (size_t i = 0; i < module_.functions.size(); ++i) {
       bytes(std::format("name_{}", i), module_.functions[i]->name);
     }
     for (size_t i = 0; i < module_.types.size(); ++i) {
@@ -56,7 +56,7 @@ class DataWriter {
     line(macos ? ".section __DATA,__const" : ".section .data.rel.ro,\"aw\"");
     line(".p2align 3");
     symbol("functions");
-    for (size_t i = 0; i < functions.size(); ++i) pointer(std::format("name_{}", i));
+    for (size_t i = 0; i < module_.functions.size(); ++i) pointer(std::format("name_{}", i));
     symbol("source_name");
     pointer("source_name_text");
     number("source_length", module_.functions[module_.entry]->source->text.size());
@@ -132,6 +132,7 @@ class DataWriter {
   void closures() {
     std::set<int64_t> used;
     for (const auto& function : module_.functions) {
+      if (!function->isUsed) continue;
       for (const auto& block : function->blocks) {
         for (const ir::Instr* instr : block->instrs) {
           if (instr->op == ir::Op::StaticClosure || instr->op == ir::Op::NewClosure) {
@@ -241,6 +242,8 @@ Listing generate(const ir::Module& module, const Target& target) {
   Listing listing;
   std::vector<MFunction> functions;
   for (const auto& function : module.functions) {
+    // Its name can still be needed, for calls that have been inlined.
+    if (!function->isUsed) continue;
     MFunction& out = functions.emplace_back(select(*function, target));
     allocateRegisters(out, target);
     bool isX64 = target.arch == Target::Arch::X64;

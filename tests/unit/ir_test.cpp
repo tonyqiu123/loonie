@@ -2,6 +2,7 @@
 #include "ir/ir.h"
 #include "ir/loops.h"
 #include "native/build.h"
+#include "opt/strength.h"
 #include "test.h"
 #include "tree.h"
 
@@ -121,4 +122,22 @@ TEST(ir_mem2reg_makes_no_phi_for_a_dead_variable) {
   std::string dump = dumpOf(
       "fn f(a: int) -> int { let x = 1; if a > 0 { x = 2; } return a; } print(f(1));", "f");
   CHECK(dump.find("phi") == std::string::npos);
+}
+
+TEST(ir_inverse_replaces_a_division) {
+  // Around every place where the quotient changes and at the ends of the range.
+  for (int64_t divisor : {2, 3, 5, 6, 7, 9, 10, 11, 25, 60, 100, 125, 625, 641, 1000, 10007,
+                          1000000007, 6700417, 2147483647}) {
+    opt::Inverse inverse = opt::inverseOf(divisor);
+    for (int64_t near : {int64_t{0}, divisor, 7 * divisor, INT64_MAX / divisor * divisor,
+                         INT64_MIN / divisor * divisor, INT64_MAX, INT64_MIN}) {
+      for (int64_t offset = -2; offset <= 2; ++offset) {
+        int64_t x;
+        if (__builtin_add_overflow(near, offset, &x)) continue;
+        auto high = static_cast<int64_t>(static_cast<__int128_t>(x) * inverse.multiplier >> 64);
+        if (inverse.multiplier < 0) high += x;
+        CHECK_EQ((high >> inverse.shift) + (x < 0 ? 1 : 0), x / divisor);
+      }
+    }
+  }
 }

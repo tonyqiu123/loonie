@@ -56,6 +56,7 @@ enum Trait : unsigned {
   X(Mul, "mul", kPure)                                                          \
   X(Div, "div", kPure)                                                          \
   X(Mod, "mod", kPure)                                                          \
+  X(MulHigh, "mul_high", kPure) /* the upper 64 bits of the 128-bit product */   \
   X(Neg, "neg", kPure)                                                          \
   X(And, "and", kPure)                                                          \
   X(Or, "or", kPure)                                                            \
@@ -181,6 +182,7 @@ struct Function {
   // For functions that are called through a closure: which captured values are references.
   std::vector<bool> captureIsRef;
   bool isClosure = false;
+  bool isUsed = true;  // false once all calls are gone. Then it needs no code
   std::vector<Local> locals;
   std::vector<InlineSite> inlineSites;
   std::vector<std::unique_ptr<Block>> blocks;  // the first one is the entry

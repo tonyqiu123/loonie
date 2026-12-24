@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <memory>
 #include <queue>
+#include <stdexcept>
 #include <utility>
 
 #include "native/intervals.h"
@@ -28,6 +29,10 @@ class Allocator {
       : function_(function), target_(target), live_(analyzeLiveness(function)) {}
 
   void run() {
+    // Reading a register that nothing has written would be a silent wrong result.
+    if (!live_.liveIn[0].empty()) {
+      throw std::logic_error(function_.symbol + ": a value is used before it is defined");
+    }
     collectHints();
     findValuesInStackMaps();
     scan();

@@ -39,7 +39,7 @@ add_library(loonie_core STATIC
   src/opt/cfg.cpp src/opt/checks.cpp src/opt/dce.cpp src/opt/evaluate.cpp src/opt/facts.cpp
   src/opt/gvn.cpp src/opt/inline.cpp src/opt/licm.cpp src/opt/mem2reg.cpp
   src/opt/memory.cpp src/opt/pipeline.cpp src/opt/rewrite.cpp src/opt/sccp.cpp
-  src/opt/simplify.cpp)
+  src/opt/simplify.cpp src/opt/strength.cpp)
 target_include_directories(loonie_core PUBLIC src)
 if(LOONIE_SWITCH_DISPATCH)
   target_compile_definitions(loonie_core PRIVATE LOONIE_SWITCH_DISPATCH)
