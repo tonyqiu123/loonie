@@ -188,8 +188,8 @@ Two back ends for one language check each other. Every test program runs in the 
 machine and as machine code, with and without optimizations, with a garbage collection
 before every allocation, and with few registers. All runs have to print the same. CI does this
 for every push on Linux with GCC and Clang, on x86-64 and arm64, and once a day on macOS, each
-time also under AddressSanitizer and UBSan. Random programs do the same for half an hour every
-night.
+time also under AddressSanitizer and UBSan. Before every release, random programs do the same for
+half an hour on x86-64 and arm64.
 
 ```
 ctest --test-dir build -j4

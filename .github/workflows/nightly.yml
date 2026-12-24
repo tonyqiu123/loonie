@@ -4,7 +4,8 @@ name: Nightly
 # the coverage of the tests.
 on:
   schedule:
-    - cron: "17 7 * * *"
+    # Twice a day, because GitHub may drop a date when it is busy.
+    - cron: "17 7,19 * * *"
   workflow_dispatch:
     inputs:
       seconds: { description: How long each fuzzer runs, default: "1800" }
