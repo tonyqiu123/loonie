@@ -30,6 +30,7 @@ test("markdown blocks", () => {
     '<div class="table"><table><thead><tr><th>a</th></tr></thead><tbody><tr><td><code>b | c</code></td></tr></tbody></table></div>');
   assert.equal(markdown("```x\n1\n```\n\n```output\n2\n```\nend"), "[x|1\n|2\n]\n<p>end</p>");
   assert.equal(markdown("```x\n1\n```\n```y\n2\n```"), "[x|1\n|2\n]\n[y|2\n|]");
+  assert.equal(markdown("a\n\n<!-- b -->\n\nc"), "<p>a</p>\n<p>c</p>");
   assert.throws(() => markdown("> quoted"), /does not know/);
 });
 

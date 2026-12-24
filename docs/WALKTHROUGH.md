@@ -1,8 +1,8 @@
 # Walkthrough
 
-One short program, followed through every stage. Every dump below is real output.
-After that come 31 questions an interviewer may ask, with short answers and links
-to the code.
+One short program, followed through every stage of both back ends. Every dump below is real
+output. After that come 45 questions an interviewer may ask, with short answers and links to
+the code. For the shape of the whole, read [how the compiler works](ARCHITECTURE.md) first.
 
 The program is [examples/walkthrough.loonie](../examples/walkthrough.loonie). It
 prints 5, 10 and 15.
@@ -50,6 +50,8 @@ The checker reads the syntax tree and builds the typed tree
 ([`struct Symbol` src/tree.h:63](../src/tree.h#L63)). This is the part for lines 9 to 15
 (`loonie --no-opt --dump-ast`):
 
+<!-- loonie --no-opt --dump-ast examples/walkthrough.loonie -->
+
 ```
 Let limit
   Binary + : int
@@ -90,6 +92,8 @@ Constant folding turns `2 + 1` into `3`. Since `limit` never changes, every use 
 becomes `3` too, and dead code removal then drops the variable. The tree now has no
 `Let limit`, and the loop condition reads:
 
+<!-- loonie --dump-ast examples/walkthrough.loonie -->
+
 ```
   Binary < : bool
     Name i : int
@@ -101,6 +105,8 @@ becomes `3` too, and dead code removal then drops the variable. The tree now has
 Without any optimization (`loonie --no-opt --dump-bytecode`) the script becomes this.
 The columns are the source line, the instruction's index, the instruction and its
 operands.
+
+<!-- loonie --no-opt --dump-bytecode examples/walkthrough.loonie -->
 
 ```
 fn script: 0 parameters, 5 registers
@@ -129,6 +135,8 @@ loop test is at the bottom, at 13, so each round runs one jump and not two.
 
 With all passes on, the same script is:
 
+<!-- loonie --dump-bytecode examples/walkthrough.loonie -->
+
 ```
 fn script: 0 parameters, 4 registers
    10    0  LOAD_INT      r1, 5
@@ -152,6 +160,8 @@ loop is now 5 steps in this function, down from 7.
 
 The two other functions:
 
+<!-- loonie --dump-bytecode examples/walkthrough.loonie -->
+
 ```
 fn makeCounter: 1 parameters, 4 registers
     2    0  LOAD_INT      r1, 0
@@ -159,6 +169,7 @@ fn makeCounter: 1 parameters, 4 registers
     3    2  CLOSURE       r3, f2          ; <lambda>
          3  RETURN        r3
 
+...
 fn <lambda>: 0 parameters, 4 registers, captures r2, r0
     4    0  GET_CAPTURE   r2, 0
          1  GET_CELL      r1, r2
@@ -211,7 +222,119 @@ $ loonie --gc-stress --gc-stats examples/walkthrough.loonie
 gc: 2 collections, 0 objects freed, 56 bytes in use, 56 at peak
 ```
 
-# 31 questions
+## 9. The other way down: SSA form
+
+`loonie --native` and `loonie build` take the typed tree from stage 4 and go another way.
+Lowering ([`class Lowering` src/ir/lower.cpp:24](../src/ir/lower.cpp#L24)) turns it into a
+graph of blocks, and `mem2reg` puts the variables into SSA form: each value is defined once.
+This is the script (`loonie --dump-ir`):
+
+<!-- loonie --dump-ir examples/walkthrough.loonie -->
+
+```
+; after mem2reg
+...
+fn script() -> void {
+b0:
+  %0: i64 = const 5
+  %1: ref = call @makeCounter, %0
+  %3: i64 = const 0
+  %6: i64 = const 3
+  %7: bool = lt %3, %6
+  branch %7, b1, b3
+b1:  ; from b0
+  jump b2
+b2:  ; from b1 b4
+  %25: i64 = phi b1: %3, b4: %17
+  %11: i64 = call.closure %1
+  runtime PrintInt, %11
+  %13: i64 = const 10
+  runtime PrintChar, %13
+  %16: i64 = const 1
+  %17: i64 = add %25, %16
+  jump b4
+b4:  ; from b2
+  %21: i64 = const 3
+  %22: bool = lt %17, %21
+  branch %22, b2, b3
+b3:  ; from b0 b4
+  return
+}
+```
+
+`%25` is the variable `i`. It is 0 on the way in from `b1`, and `%17` on the way back from
+`b4`, so a phi merges the two. The test of the loop is there twice: once in front, and once
+at the end. That saves a jump per round, and it gives code that leaves the loop a place to
+go.
+
+## 10. The optimizer
+
+After all passes, the script is this:
+
+<!-- loonie --dump-ir examples/walkthrough.loonie -->
+
+```
+; after bypass-checks
+...
+fn script() -> void {
+b0:
+  %0: i64 = const 5
+  %27: i64 = const 0
+  %28: ref = new.cell %27
+  %6: i64 = const 3
+  %13: i64 = const 10
+  %16: i64 = const 1
+  jump b2
+b2:  ; from b2 b0
+  %25: i64 = phi b2: %17, b0: %27
+  %33: i64 = cell.get %28
+  %35: i64 = add %33, %0
+  cell.set %28, %35
+  runtime PrintInt, %35
+  runtime PrintChar, %13
+  %17: i64 = add %25, %16
+  %22: bool = lt %17, %6
+  branch %22, b2, b3
+b3:  ; from b2
+  return
+}
+```
+
+Both calls are gone. First `makeCounter` was copied in, and with it the instruction that
+makes the closure. So the function behind `next()` was known, and it was copied in as well.
+Its captures became the values they were made from: `%28`, the cell of `count`, and `%0`,
+the 5 of `step`. Then nobody used the closure any more, and it was never made. The test in
+front of the loop, `0 < 3`, is always true, so it is gone too.
+
+The cell stayed. To put `count` into a register, the optimizer would have to prove that
+nobody else can see the cell. That is called escape analysis, and Loonie does not have it.
+
+## 11. Machine code
+
+Instruction selection, register allocation and the emitter make this of the loop (`loonie
+--dump-asm`, on an Apple M4):
+
+```
+Lblock_1_1:
+  ldr x0, [x19, #8]
+  add x0, x0, #5
+  str x0, [x19, #8]
+  bl _loonie_print_int
+Lsite_1_1:
+  movz x0, #10, lsl #0
+  bl _loonie_print_char
+Lsite_1_2:
+  add x20, x20, #1
+  cmp x20, #3
+  b.lt Lblock_1_1
+```
+
+`x19` is the cell and `x20` is `i`. Both have to survive the calls, so they got registers
+that a callee must give back unchanged. The new count is in `x0`, because that is where
+`print_int` wants its argument. The labels `Lsite` mark where each call returns to. The
+tables for stack traces and for the garbage collector refer to them.
+
+# 45 questions
 
 ## The big choices
 
@@ -224,10 +347,10 @@ does with simple free lists.
 
 **2. Why bytecode and not a tree walker or machine code?**
 Walking the tree follows a pointer and makes a C++ call for every node, while bytecode is
-a flat array that the CPU reads in order. Machine code would be much faster again, but it
-needs one code generator per processor and is much harder to debug. Bytecode is the
-middle: portable, easy to print, and here 2.2 to 5.8 times as fast as CPython on the six
-benchmarks.
+a flat array that the CPU reads in order. Machine code is much faster again, and Loonie makes
+that too, but it needs one code generator per processor and an assembler on the machine.
+Bytecode is portable, starts at once, runs in a browser, and is still 2.2 to 5.8 times as fast
+as CPython on the six benchmarks. It is also what the native code is compared with in the tests.
 
 **3. How is an instruction encoded?**
 One 32-bit word: 8 bits of opcode and then three 8-bit operands, or one 8-bit and one
@@ -447,13 +570,112 @@ only its own part, so nobody can notice. If two strings grow from the same start
 second one no longer ends at the used part, and it is copied. The price is memory: a short
 string can keep a long buffer alive.
 
+## Native code
+
+**31. Why SSA form?**
+Because "where does this value come from" has one answer. In the tree, `x` can mean
+different values at different places, and every optimization would have to find out which.
+In SSA form an operand is a pointer to the instruction that made it. Phis go to the
+dominance frontiers of the assignments, but only where the variable is still going to be
+read ([`void placePhis` src/opt/mem2reg.cpp:73](../src/opt/mem2reg.cpp#L73)).
+
+**32. How can a bounds check be removed safely?**
+By a proof that the index is at least 0 and below the length ([`bool cannotFail`
+src/opt/checks.cpp:12](../src/opt/checks.cpp#L12)). The facts come from the tests and checks
+that must have passed on the way there. A loop needs induction: the claim holds for the
+first index, and if it holds for one round, it holds for the next ([`class Facts`
+src/opt/facts.h:22](../src/opt/facts.h#L22)). Additions are only trusted if they cannot wrap
+around. If there is no proof, the check stays.
+
+**33. What stops an optimization from moving a read in front of its check?**
+The read does not use the index. It uses the result of the check, and a value cannot be used
+before it exists. Only at the very end, when nothing moves any more, `bypass-checks` lets
+the read use the index directly, so that the two do not need two registers ([`bypassChecks` src/opt/checks.cpp:39](../src/opt/checks.cpp#L39)).
+
+**34. When may code leave a loop?**
+If its operands do not change in the loop and nothing in the loop writes the kind of memory
+it reads. A `[int]` and a `[float]` can never be the same array, so the type often settles
+that. Code that can fail may only leave if every round starts with it, because otherwise a
+loop that never gets there would now stop with an error ([`bool canRunEarly`
+src/opt/licm.cpp:53](../src/opt/licm.cpp#L53)).
+
+**35. How does register allocation work?**
+Every value has a lifetime, from its definition to its last use. The allocator goes through
+them by their start and hands out free registers ([`void scan`
+src/native/regalloc.cpp:108](../src/native/regalloc.cpp#L108)). If none is free, the value
+that is needed last goes to the stack. Lifetimes can be cut, so a value can be on the stack
+around a call and in a register inside a loop. Coloring a graph can give better code, but it
+takes longer and is harder to combine with cutting. `--few-registers` leaves only a few
+registers, so that the tests go through the rare paths.
+
+**36. How does the collector find references in the registers of compiled code?**
+It never looks there. A reference that is needed after a call that can collect is also in
+its stack slot during that call, and a table says which slots those are ([`findValuesInStackMaps` src/native/regalloc.cpp:71](../src/native/regalloc.cpp#L71)). It can
+stay in a register at the same time, because objects never move. The price is one store per
+reference that lives across a call.
+
+**37. How is a stack overflow found without a check in every function?**
+The pages at the end of the stack are protected. A call that goes too deep faults, and a
+signal handler on a stack of its own prints the error with a trace ([`void onFault`
+src/runtime/stack.cpp:88](../src/runtime/stack.cpp#L88)). Functions of the runtime need more
+care, because one could be in the middle of a change. For them the first of the two zones is
+opened, and the error waits until compiled code goes on.
+
+**38. How can a stack trace name a function that was inlined?**
+Every instruction remembers the call that it was copied in for, and calls inside of calls
+form a chain ([`struct InlineSite` src/ir/ir.h:176](../src/ir/ir.h#L176)). The table in the
+program has these chains, and the trace prints one line for each link. So the trace is the
+same with and without optimizations, and the tests compare that.
+
+**39. How do you divide by 7 without dividing?**
+By multiplying with 2^65 / 7, rounded up, and taking the 128-bit product without its lower
+65 bits ([`Inverse inverseOf` src/opt/strength.cpp:120](../src/opt/strength.cpp#L120)). The
+rounding is so small that the result is right for every 64-bit number. Adding 1 for negative
+numbers makes it round towards zero.
+
+**40. Why is native code slower than C in some benchmarks?**
+Mostly not because of the instructions in the loop, but because of what the language
+promises. A string never changes, so adding a character is a call that makes a new object,
+where C stores a byte. The [benchmark
+page](https://tonyqiu123.github.io/loonie/benchmarks.html) has the reasons one by one, and
+each was checked by changing the C program.
+
+## Tools
+
+**41. How does the formatter keep comments, if they are not in the tree?**
+It prints tokens and not the tree. The tree only says what a token means, for example
+whether a `<` starts type arguments. Comments hang on the token next to them. How to break
+long lines is decided by groups: a group goes on one line if it fits, and otherwise all of
+its breaks become new lines ([`bool fits` tools/doc.cpp:108](../tools/doc.cpp#L108)).
+
+**42. How do you know that the formatter never changes a program?**
+It checks itself on every run. It reads its own output again, and if the tokens or the
+comments are not the same as before, it stops and writes nothing ([`std::string essence`
+tools/format.cpp:585](../tools/format.cpp#L585)). The tests also format programs whose line
+breaks and comments were scattered at random, and format the result again, which must not
+change it.
+
+**43. Why does the language server compile the whole file after every change?**
+Because it is fast enough. From a change to the new errors it takes 4 ms for a file of 2,100
+lines and 22 ms for one of 9,800 (Apple M4). Reusing parts of an old tree would be faster,
+and it is where such servers get their bugs. One detail matters more: editors count columns
+in UTF-16 units, and the compiler counts bytes ([`class Positions`
+tools/lsp/positions.h:13](../tools/lsp/positions.h#L13)).
+
+**44. How does the playground run without a server?**
+The compiler and the VM are compiled to WebAssembly and run in a worker, so an endless loop
+does not freeze the page, and Stop simply ends the worker. The stage explorer reads the
+output of `loonie explain`, which prints every stage as JSON with the place in the source
+for each row. Machine code is only shown there: a page cannot run it.
+
 ## Trust
 
-**31. How do you know it is correct?**
-Every golden program runs three ways (default, `--no-opt`, `--gc-stress`) and must print
-the same text. All tests also run under AddressSanitizer and UBSan on Linux and macOS. A
-fuzzer writes random programs that must pass the checker, damages existing ones, and
-compares four modes; more than 40,000 programs gave no failure. To test the tests, four bugs
-were put in on purpose: three were caught, and the fourth showed that one root of the
-collector is redundant today, which a comment at
+**45. How do you know it is correct?**
+Every golden program runs seven ways and must print the same text, errors included: in the
+VM and as machine code, each time also with `--no-opt` and with `--gc-stress`, and as
+machine code with few registers. All tests also run under AddressSanitizer and UBSan on
+Linux and macOS. A fuzzer writes random programs that must pass the checker, damages
+existing ones, and compares the modes with each other; more than 40,000 programs gave no
+failure. To test the tests, four bugs were put in on purpose: three were caught, and the
+fourth showed that one root of the collector is redundant today, which a comment at
 [`VM::markRoots` src/vm.cpp:46](../src/vm.cpp#L46) now says.

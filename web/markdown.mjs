@@ -49,7 +49,7 @@ export function renderMarkdown(source, { link = (target) => target, code }) {
 
   while (at < lines.length) {
     const line = lines[at];
-    if (blank()) {
+    if (blank() || /^<!--.*-->$/.test(line)) {
       ++at;
     } else if (line.startsWith("```")) {
       const { language, text } = fence();

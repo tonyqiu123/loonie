@@ -204,6 +204,10 @@ foreach(guide ${guides})
   endforeach()
 endforeach()
 
+# Links from the documentation into the code, the dumps that it shows, and the error codes.
+add_test(NAME docs.references COMMAND Python3::Interpreter
+  ${PROJECT_SOURCE_DIR}/docs/check_refs.py $<TARGET_FILE:loonie>)
+
 # Tests for the two features that docs/YOUR_TURN.md leaves open. They are listed
 # as disabled until the matching option is turned on.
 file(GLOB open_programs CONFIGURE_DEPENDS tests/your_turn/*.loonie)
