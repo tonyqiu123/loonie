@@ -264,10 +264,11 @@ class Lowering {
       Instr* array = value(*index->object);
       Instr* position = value(*index->index);
       Loc at = n.target->loc;
+      const Type* type = index->object->type->element;
       Instr* result = assignedValue(n, [&] {
-        return item(array, checkedIndex(array, position, at), n.target->type, at);
+        return item(array, checkedIndex(array, position, at), type, at);
       });
-      storeItem(array, checkedIndex(array, position, at), result, n.target->type, at);
+      storeItem(array, checkedIndex(array, position, at), result, type, at);
     } else {
       const auto& field = std::get<Field>(n.target->node);
       Instr* object = value(*field.object);
@@ -609,7 +610,7 @@ class Lowering {
         return nullptr;
       case Builtin::Len: return lengthOf(args[0], first, e.loc);
       case Builtin::Push: push(args[0], args[1], first->element, e.loc); return nullptr;
-      case Builtin::Pop: return pop(args[0], e.type, e.loc);
+      case Builtin::Pop: return pop(args[0], first->element, e.loc);
       case Builtin::Str: {
         if (first->kind == Type::Kind::Char) {
           return emit(Op::ByteString, Ty::Ref, {args[0]}, 0, e.loc);
@@ -706,7 +707,9 @@ class Lowering {
       Instr* data = emit(Op::StringData, Ty::I64, {object}, 0, e.loc);
       return emit(Op::StringByte, Ty::I64, {object, data, index}, 0, e.loc);
     }
-    return item(object, checkedIndex(object, index, e.loc), e.type, e.loc);
+    // Not the type of `e`: a char that int() has turned into a number is an int there.
+    const Type* type = n.object->type->element;
+    return item(object, checkedIndex(object, index, e.loc), type, e.loc);
   }
 
   Instr* lower(const Field& n, const Expr& e) {
@@ -729,8 +732,8 @@ class Lowering {
   Instr* lower(const ArrayFill& n, const Expr& e) {
     Instr* item = bits(value(*n.value), e.loc);
     Instr* count = value(*n.count);
-    return runtimeCall(Fn::FilledArray, {item, count, integer(e.type->element->isRef(), e.loc)},
-                       e.loc);
+    Instr* kind = integer(static_cast<int64_t>(e.type->element->itemKind()), e.loc);
+    return runtimeCall(Fn::FilledArray, {item, count, kind}, e.loc);
   }
 
   Instr* lower(const EnumLit& n, const Expr& e) {

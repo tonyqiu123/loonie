@@ -62,6 +62,8 @@ bool Target::fitsImmediate(MOp op, int64_t imm) const {
     case MOp::And:
     case MOp::Or:
     case MOp::Xor: return isX64 ? fits32 : isRepeatedRunOfOnes(imm);
+    case MOp::LoadByte:
+    case MOp::StoreByte: return isX64 ? fits32 : imm >= 0 && imm < 4096;
     case MOp::Load:
     case MOp::Store: return isX64 ? fits32 : imm >= 0 && imm <= 32760 && imm % 8 == 0;
     default: return false;

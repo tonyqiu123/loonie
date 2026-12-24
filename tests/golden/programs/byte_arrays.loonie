@@ -1,0 +1,67 @@
+// Arrays of bool and char store one byte per item. Nothing here shows that, but every
+// way to read, write, copy and grow an array has to agree about it.
+let flags = [true, false, true];
+let letters = ['a', '\n', char(255), char(0)];
+print(flags, [int(letters[0]), int(letters[1]), int(letters[2]), int(letters[3])]);
+flags[1] = !flags[1];
+flags[0] = flags[1] && false;
+letters[3] = 'z';
+print(flags, letters[..2], letters[3..], len(letters));
+
+// Growing one item at a time, over all sizes of memory blocks.
+let grown: [bool] = [];
+let text: [char] = [];
+for i in 0..5000 {
+  push(grown, i % 3 == 0);
+  push(text, char(i % 127));
+}
+let count = 0;
+let sum = 0;
+for i, flag in grown {
+  if flag { count += i; }
+}
+for c in text { sum += int(c); }
+print(len(grown), count, len(text), sum);
+while len(grown) > 3 {
+  if pop(grown) { count -= 1; }
+}
+print(grown, count, int(pop(text)), len(text));
+
+// Neighbours must not change.
+for i in 0..len(text) {
+  if i % 2 == 0 { text[i] = 'x'; }
+}
+let odd = 0;
+for i in 0..len(text) {
+  if i % 2 == 1 { odd += int(text[i]) - i % 127; }
+}
+print(odd, text[40..46], text[4990..4994]);
+
+// Filled arrays, slices of them, and arrays of arrays.
+let filled = [true; 100000];
+filled[99999] = false;
+filled[50000] = false;
+let part = filled[49999..50002];
+part[0] = false;
+print(part, filled[49999], filled[99998..], len(filled[1..]), [false; 0], ['-'; 5]);
+let grid = [[false; 3], [true; 2], []];
+push(grid[2], true);
+grid[0][1] = true;
+print(grid);
+
+// In structs, closures and generic code.
+struct Board { cells: [char], size: int }
+let board = Board(['.'; 9], 3);
+fn mark(board: Board, row: int, column: int, sign: char) {
+  board.cells[row * board.size + column] = sign;
+}
+mark(board, 1, 1, 'x');
+mark(board, 0, 2, 'o');
+for row in 0..3 { print(board.cells[row * 3..row * 3 + 3]); }
+fn last<T>(items: [T]) -> T { return items[len(items) - 1]; }
+print(last(flags), last(letters), last([1, 2]), last(["s"]), last([1.5]));
+
+// A char can be an index without a check, because it is never above 255.
+let counts = [0; 256];
+for c in "hello" { counts[int(c)] += 1; }
+for c in ['l', 'o', 'q'] { print(c, counts[int(c)]); }

@@ -48,6 +48,7 @@ enum class MOp : uint8_t {
   FloatBits,    // def = the bits of the float a
   Load,         // def = the word at a + (b * 8 or imm)
   LoadByte,     // def = the byte at a + (b or imm)
+  StoreByte,    // the byte at a + (b or imm) = c, or = constant if c is kNoReg
   Store,        // the word at a + (b * 8 or imm) = c, or = constant if c is kNoReg
   LoadStatic,   // def = the word at `symbol` + imm
   StoreStatic,  // the word at `symbol` + imm = a

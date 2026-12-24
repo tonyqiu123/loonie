@@ -30,7 +30,7 @@ enum Property : unsigned {
   X(SliceArray, "slice_array", "r", "rii", kCollects | kEffect)                             \
   /* New objects. The caller fills them in before anything else can happen */               \
   X(Allocate, "allocate", "r", "ii", kCollects) /* size, header */                          \
-  X(NewArray, "new_array", "r", "ii", kCollects) /* length, are they references */          \
+  X(NewArray, "new_array", "r", "ii", kCollects) /* length, ItemKind */                     \
   X(FilledArray, "filled_array", "r", "vii", kCollects | kEffect) /* item, then as above */ \
   X(GrowArray, "grow_array", "", "r", kCollects | kEffect)                                  \
   X(Clock, "clock", "f", "", 0)                                                             \

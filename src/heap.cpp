@@ -129,13 +129,13 @@ void appendMap(std::string& out, const Value* fields, const Type* type, int dept
   bool isFirst = true;
   out += "{";
   for (int64_t i = 0; i < hashes->size; ++i) {
-    if (hashes->items[i].asInt() < 0) continue;
+    if (hashes->get(i).asInt() < 0) continue;
     if (!isFirst) out += ", ";
     isFirst = false;
-    append(out, keys->items[i], type->fields[0].type->element, true, depth + 1);
+    append(out, keys->get(i), type->fields[0].type->element, true, depth + 1);
     if (isSet) continue;
     out += ": ";
-    append(out, values->items[i], type->fields[1].type->element, true, depth + 1);
+    append(out, values->get(i), type->fields[1].type->element, true, depth + 1);
   }
   out += "}";
 }
@@ -168,7 +168,7 @@ void append(std::string& out, Value value, const Type* type, bool quoted, int de
       out += "[";
       for (int64_t i = 0; i < array->size; ++i) {
         if (i) out += ", ";
-        append(out, array->items[i], type->element, true, depth + 1);
+        append(out, array->get(i), type->element, true, depth + 1);
       }
       out += "]";
       break;
@@ -365,15 +365,16 @@ StringObject* Heap::newSlice(StringObject* whole, int64_t from, int64_t to) {
 }
 
 ArrayObject* Heap::newSlice(ArrayObject* whole, int64_t from, int64_t to) {
-  ArrayObject* slice = newArray(whole->itemsAreRefs, static_cast<size_t>(to - from));
-  std::copy(whole->items + from, whole->items + to, slice->items);
+  ArrayObject* slice = newArray(whole->itemKind, static_cast<size_t>(to - from));
+  size_t size = whole->itemSize();
+  std::copy(whole->bytes() + from * size, whole->bytes() + to * size, slice->bytes());
   return slice;
 }
 
-ArrayObject* Heap::newArray(bool itemsAreRefs, uint64_t length) {
+ArrayObject* Heap::newArray(ItemKind kind, uint64_t length) {
   length = std::min(length, kTooManyItems);
-  prepare(sizeof(ArrayObject) + length * sizeof(Value));
-  auto* array = create<ArrayObject>(0, itemsAreRefs);
+  prepare(sizeof(ArrayObject) + length * ArrayObject(kind).itemSize());
+  auto* array = create<ArrayObject>(0, kind);
   if (length > 0) setCapacity(array, length);
   array->size = static_cast<int64_t>(length);
   return array;
@@ -398,37 +399,38 @@ CellObject* Heap::newCell(Value value, bool isRef) {
 
 void Heap::push(ArrayObject* array, Value value) {
   if (array->size == array->capacity) grow(array);
-  array->items[array->size++] = value;
+  array->set(array->size++, value);
 }
 
 void Heap::grow(ArrayObject* array) {
   size_t capacity = std::max<size_t>(4, array->capacity * 2);
-  prepare(capacity * sizeof(Value));  // the old items may stay until the next collection
+  prepare(capacity * array->itemSize());  // the old items may stay until the next collection
   setCapacity(array, capacity);
 }
 
 void Heap::fill(ArrayObject* array, Value value, uint64_t count) {
   if (count > 0) {
     count = std::min(count, kTooManyItems);
-    prepare(count * sizeof(Value));
+    prepare(count * array->itemSize());
     setCapacity(array, count);
   }
-  std::fill_n(array->items, count, value);
   array->size = static_cast<int64_t>(count);
+  array->setAll(value);
 }
 
 // The caller has called prepare().
 void Heap::setCapacity(ArrayObject* array, size_t capacity) {
-  capacity |= 1;  // with the header, that makes a multiple of 16 bytes
-  size_t extra = capacity * sizeof(Value);
+  // As many as fit into the next multiple of 16 bytes, together with the header.
+  size_t extra = (capacity * array->itemSize() + 7) / 16 * 16 + 8;
   if (array->items && ItemsObject::of(array->items)->place == Object::Place::Large) {
     array->items = growLarge(ItemsObject::of(array->items), sizeof(ItemsObject) + extra)->items();
   } else {
     auto* items = create<ItemsObject>(extra);
-    std::copy_n(array->items, array->size, items->items());
+    std::copy_n(array->bytes(), array->size * array->itemSize(),
+                reinterpret_cast<uint8_t*>(items->items()));
     array->items = items->items();
   }
-  array->capacity = static_cast<int64_t>(capacity);
+  array->capacity = static_cast<int64_t>(extra / array->itemSize());
 }
 
 // Nothing but its array refers to `items`, so they can move, which is often possible
@@ -502,7 +504,7 @@ void Heap::markChildren(Object* object) {
     case Object::Kind::Array: {
       auto* array = static_cast<ArrayObject*>(object);
       if (array->items) setMark(ItemsObject::of(array->items));
-      if (!array->itemsAreRefs) break;
+      if (array->itemKind != ItemKind::Ref) break;
       for (int64_t i = 0; i < array->size; ++i) mark(array->items[i].asRef());
       break;
     }
@@ -520,7 +522,7 @@ void Heap::markChildren(Object* object) {
     }
     case Object::Kind::Cell: {
       auto* cell = static_cast<CellObject*>(object);
-      if (cell->itemsAreRefs) mark(cell->value.asRef());
+      if (cell->itemKind == ItemKind::Ref) mark(cell->value.asRef());
       break;
     }
   }

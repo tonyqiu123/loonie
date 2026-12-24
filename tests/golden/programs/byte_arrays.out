@@ -1,0 +1,14 @@
+[true, false, true] [97, 10, 255, 0]
+[false, true, true] ['a', '\n'] ['z'] 4
+5000 4165833 5000 313120
+[true, false, false] 4164167 46 4999
+0 ['x', ')', 'x', '+', 'x', '-'] ['x', '&', 'x', '(']
+[false, false, true] true [true, false] 99999 [] ['-', '-', '-', '-', '-']
+[[false, true, false], [true, true], [true]]
+['.', '.', 'o']
+['.', 'x', '.']
+['.', '.', '.']
+true z 2 s 1.5
+l 2
+o 1
+q 0

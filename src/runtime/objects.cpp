@@ -141,21 +141,21 @@ Object* loonie_slice_array(ArrayObject* whole, int64_t from, int64_t to) {
 
 Object* loonie_allocate(int64_t bytes, int64_t header) {
   Object object(static_cast<Object::Kind>(header & 0xff));
-  object.itemsAreRefs = (header >> 16) != 0;
+  object.itemKind = static_cast<ItemKind>(header >> 16);
   LOONIE_ALLOCATE(return heap->allocate(bytes, object));
 }
 
-Object* loonie_new_array(int64_t length, int64_t itemsAreRefs) {
-  LOONIE_ALLOCATE(return heap->newArray(itemsAreRefs != 0, length));
+Object* loonie_new_array(int64_t length, int64_t itemKind) {
+  LOONIE_ALLOCATE(return heap->newArray(static_cast<ItemKind>(itemKind), length));
 }
 
-Object* loonie_filled_array(uint64_t item, int64_t length, int64_t itemsAreRefs) {
+Object* loonie_filled_array(uint64_t item, int64_t length, int64_t itemKind) {
   if (length < 0) {
     runtime::fail(message::negativeLength(length), __builtin_frame_address(0));
   }
   LOONIE_ALLOCATE({
-    ArrayObject* array = heap->newArray(itemsAreRefs != 0, static_cast<size_t>(length));
-    std::fill_n(array->items, length, std::bit_cast<Value>(item));
+    ArrayObject* array = heap->newArray(static_cast<ItemKind>(itemKind), length);
+    array->setAll(std::bit_cast<Value>(item));
     return array;
   });
 }

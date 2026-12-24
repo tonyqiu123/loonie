@@ -38,6 +38,13 @@ enum class EnumForm {
   Object,    // a reference to a struct, see Variant::layout
 };
 
+// How an array stores its items.
+enum class ItemKind : uint8_t {
+  Word,  // 8 bytes
+  Ref,   // 8 bytes, which the collector has to follow
+  Byte,  // 1 byte, for bool and char
+};
+
 struct Type {
   // The first three never leave the checker. Error is the type of an expression that
   // has already been reported. It fits everywhere, so one mistake gives one error.
@@ -84,6 +91,12 @@ struct Type {
   // The answer for an enum is right only after TypeTable::finish().
   bool isRef() const {
     return kind >= Kind::String && !(kind == Kind::Enum && form == EnumForm::Index);
+  }
+
+  // For an array of values of this type.
+  ItemKind itemKind() const {
+    if (kind == Kind::Bool || kind == Kind::Char) return ItemKind::Byte;
+    return isRef() ? ItemKind::Ref : ItemKind::Word;
   }
 };
 

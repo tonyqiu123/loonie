@@ -325,6 +325,9 @@ class X64Emitter : public Emitter {
       case MOp::Load: return load(instr.def, place(instr, 8));
       case MOp::LoadByte:
         return line("movzx {}, byte ptr {}", name32(instr.def), place(instr, 1));
+      case MOp::StoreByte:
+        if (instr.c != kNoReg) return line("mov {}, {}", place(instr, 1), name8(instr.c));
+        return line("mov byte ptr {}, {}", place(instr, 1), instr.constant);
       case MOp::Store:
         if (instr.c != kNoReg) return store(place(instr, 8), instr.c);
         return line("mov qword ptr {}, {}", place(instr, 8), instr.constant);

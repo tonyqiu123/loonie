@@ -1,0 +1,6 @@
+// The same check as for any other array, also when writing.
+let flags = [true, false];
+fn set(index: int) { flags[index] = true; }
+set(1);
+print(flags);
+set(-1);

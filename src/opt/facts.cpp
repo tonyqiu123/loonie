@@ -216,6 +216,9 @@ int64_t Facts::lowestSoFar(const Instr* value, Point at) {
       break;
     case Op::StringByte:
     case Op::EnumNumber: best = 0; break;
+    case Op::ItemGet:
+      if (value->type->itemKind() == ItemKind::Byte) best = 0;
+      break;
     case Op::And:
       // Neither has a sign bit, or one of them clears it.
       if (lowestSoFar(args[0], at) >= 0 || lowestSoFar(args[1], at) >= 0) {
@@ -313,6 +316,9 @@ int64_t Facts::highestSoFar(const Instr* value, Point at) {
       }
       break;
     case Op::StringByte: best = 255; break;
+    case Op::ItemGet:
+      if (value->type->itemKind() == ItemKind::Byte) best = 255;
+      break;
     case Op::And:
       for (const Instr* mask : args) {
         if (mask->isConst() && mask->imm >= 0) best = std::min(best, mask->imm);

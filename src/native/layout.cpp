@@ -12,7 +12,7 @@ namespace loonie::native::layout {
 
 static_assert(sizeof(Object) == kWord);
 static_assert(offsetof(Object, kind) == 0 && offsetof(Object, place) == 1 &&
-              offsetof(Object, itemsAreRefs) == 2);
+              offsetof(Object, itemKind) == 2);
 static_assert(offsetof(StringObject, data) == kStringData);
 static_assert(offsetof(StringObject, length) == kStringLength);
 static_assert(offsetof(StringObject, owner) == kStringLength + kWord);

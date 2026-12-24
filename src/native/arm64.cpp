@@ -246,6 +246,9 @@ class Arm64Emitter : public Emitter {
       case MOp::Load: return line("ldr {}, {}", name(instr.def), place(instr));
       case MOp::LoadByte:
         return line("ldrb w{}, [{}, {}]", instr.def, name(instr.a), second(instr));
+      case MOp::StoreByte:
+        return line("strb {}, [{}, {}]", instr.c == kNoReg ? "wzr" : std::format("w{}", instr.c),
+                    name(instr.a), second(instr));
       case MOp::Store:
         return line("str {}, {}", name(instr.c == kNoReg ? kZero : instr.c), place(instr));
       case MOp::LoadStatic: return staticMemory("ldr", instr.def, instr);

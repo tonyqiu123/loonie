@@ -234,7 +234,12 @@ void Compiler::print(Reg value, const Type* type, char end, Loc loc) {
 void Compiler::compile(const Index& n, const Expr& e, Reg dst) {
   Reg object = value(*n.object);
   Reg index = value(*n.index);
-  Op op = n.object->type->is(Kind::Array) ? Op::GET_INDEX : Op::CHAR_AT;
+  Op op = Op::CHAR_AT;
+  if (n.object->type->is(Kind::Array)) {
+    // Not the type of `e`: a char that int() has turned into a number is an int there.
+    bool isByte = n.object->type->element->itemKind() == ItemKind::Byte;
+    op = isByte ? Op::GET_INDEX_BYTE : Op::GET_INDEX;
+  }
   emit(Instr::abc(op, dst, object, index), e.loc);
 }
 
@@ -243,7 +248,7 @@ void Compiler::compile(const Field& n, const Expr& e, Reg dst) {
 }
 
 void Compiler::compile(const ArrayLit& n, const Expr& e, Reg dst) {
-  emit(Instr::abc(Op::NEW_ARRAY, dst, e.type->element->isRef()), e.loc);
+  emit(Instr::abc(Op::NEW_ARRAY, dst, static_cast<int>(e.type->element->itemKind())), e.loc);
   for (const auto& item : n.items) {
     RegisterScope temporaries(*fn_, fn_->temporaries);
     emit(Instr::abc(Op::PUSH, dst, value(*item)), item->loc);
@@ -253,7 +258,7 @@ void Compiler::compile(const ArrayLit& n, const Expr& e, Reg dst) {
 void Compiler::compile(const ArrayFill& n, const Expr& e, Reg dst) {
   Reg item = value(*n.value);
   Reg count = value(*n.count);
-  emit(Instr::abc(Op::NEW_ARRAY, dst, e.type->element->isRef()), e.loc);
+  emit(Instr::abc(Op::NEW_ARRAY, dst, static_cast<int>(e.type->element->itemKind())), e.loc);
   emit(Instr::abc(Op::FILL, dst, item, count), e.loc);
 }
 
