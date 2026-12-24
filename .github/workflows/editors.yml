@@ -1,0 +1,46 @@
+name: Editors
+
+# Uses the language server the way people do: from a real VS Code.
+on:
+  push:
+    paths: [editors/**, src/**, std/**, tools/**, .github/workflows/editors.yml]
+  workflow_dispatch:
+
+concurrency:
+  group: editors-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  vscode:
+    name: VS Code extension
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+
+      - name: Build the compiler
+        run: |
+          cmake -S . -B build
+          cmake --build build -j4 --target loonie
+
+      - name: Install the packages of the extension
+        run: npm ci
+        working-directory: editors/vscode
+
+      - name: Compare the grammar with the lexer
+        run: npm test
+        working-directory: editors/vscode
+
+      - name: Use the extension in VS Code
+        run: xvfb-run -a npm run test:vscode
+        working-directory: editors/vscode
+        env:
+          LOONIE: ${{ github.workspace }}/build/loonie
+
+      - name: Package it
+        run: npm run package
+        working-directory: editors/vscode
+      - uses: actions/upload-artifact@v5
+        with: { name: vscode-extension, path: editors/vscode/loonie.vsix }

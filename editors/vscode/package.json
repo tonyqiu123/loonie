@@ -1,0 +1,56 @@
+{
+  "name": "loonie",
+  "displayName": "Loonie",
+  "description": "The Loonie language: errors while you type, types, navigation and formatting",
+  "version": "0.1.0",
+  "publisher": "tonyqiu123",
+  "repository": { "type": "git", "url": "https://github.com/tonyqiu123/loonie.git" },
+  "categories": ["Programming Languages", "Formatters"],
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "languages": [
+      {
+        "id": "loonie",
+        "aliases": ["Loonie"],
+        "extensions": [".loonie"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      { "language": "loonie", "scopeName": "source.loonie", "path": "./syntaxes/loonie.tmLanguage.json" }
+    ],
+    "commands": [
+      { "command": "loonie.run", "title": "Run File", "category": "Loonie", "icon": "$(play)" },
+      { "command": "loonie.restart", "title": "Restart Language Server", "category": "Loonie" }
+    ],
+    "menus": {
+      "editor/title/run": [{ "command": "loonie.run", "when": "editorLangId == loonie" }],
+      "commandPalette": [{ "command": "loonie.run", "when": "editorLangId == loonie" }]
+    },
+    "configuration": {
+      "title": "Loonie",
+      "properties": {
+        "loonie.path": {
+          "type": "string",
+          "default": "loonie",
+          "scope": "machine",
+          "description": "The loonie program. A name without a folder is looked up in PATH."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test test/grammar.test.mjs",
+    "test:vscode": "node test/run.mjs",
+    "package": "vsce package --skip-license --out loonie.vsix"
+  },
+  "dependencies": { "vscode-languageclient": "^9.0.1" },
+  "devDependencies": {
+    "@vscode/test-electron": "^2.4.1",
+    "@vscode/vsce": "^3.2.0",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.1.0"
+  }
+}

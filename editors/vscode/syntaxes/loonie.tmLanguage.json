@@ -1,0 +1,108 @@
+{
+  "name": "Loonie",
+  "scopeName": "source.loonie",
+  "patterns": [{ "include": "#code" }],
+  "repository": {
+    "code": {
+      "patterns": [
+        { "include": "#comment" },
+        { "include": "#text" },
+        { "include": "#string" },
+        { "include": "#char" },
+        { "include": "#number" },
+        { "include": "#declaration" },
+        { "include": "#word" },
+        { "include": "#symbol" }
+      ]
+    },
+    "comment": {
+      "name": "comment.line.double-slash.loonie",
+      "match": "//.*$"
+    },
+    "text": {
+      "comment": "f\"a {x} b\"",
+      "name": "string.interpolated.loonie",
+      "begin": "\\bf\"",
+      "end": "\"|$",
+      "patterns": [
+        { "include": "#escape" },
+        { "name": "constant.character.escape.loonie", "match": "\\{\\{|\\}\\}" },
+        {
+          "name": "meta.embedded.line.loonie",
+          "begin": "\\{",
+          "end": "\\}",
+          "beginCaptures": { "0": { "name": "punctuation.section.embedded.begin.loonie" } },
+          "endCaptures": { "0": { "name": "punctuation.section.embedded.end.loonie" } },
+          "patterns": [{ "include": "#braces" }, { "include": "#code" }]
+        }
+      ]
+    },
+    "braces": {
+      "comment": "Braces inside a value of a text, so that they do not end it.",
+      "begin": "\\{",
+      "end": "\\}",
+      "patterns": [{ "include": "#braces" }, { "include": "#code" }]
+    },
+    "string": {
+      "name": "string.quoted.double.loonie",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [{ "include": "#escape" }]
+    },
+    "char": {
+      "name": "string.quoted.single.loonie",
+      "begin": "'",
+      "end": "'|$",
+      "patterns": [{ "include": "#escape" }]
+    },
+    "escape": {
+      "name": "constant.character.escape.loonie",
+      "match": "\\\\."
+    },
+    "number": {
+      "name": "constant.numeric.loonie",
+      "match": "\\b(0x[0-9a-fA-F_]+|0b[01_]+|[0-9][0-9_]*(\\.[0-9][0-9_]*)?([eE][+-]?[0-9]+)?)"
+    },
+    "declaration": {
+      "patterns": [
+        {
+          "match": "\\b(fn)\\s+([A-Za-z_]\\w*)",
+          "captures": {
+            "1": { "name": "keyword.other.loonie" },
+            "2": { "name": "entity.name.function.loonie" }
+          }
+        },
+        {
+          "match": "\\b(struct|enum|interface)\\s+([A-Za-z_]\\w*)",
+          "captures": {
+            "1": { "name": "keyword.other.loonie" },
+            "2": { "name": "entity.name.type.loonie" }
+          }
+        }
+      ]
+    },
+    "word": {
+      "patterns": [
+        { "name": "constant.language.loonie", "match": "\\b(true|false|nil)\\b" },
+        {
+          "name": "keyword.control.loonie",
+          "match": "\\b(if|else|while|for|in|match|break|continue|return)\\b"
+        },
+        { "name": "keyword.other.loonie", "match": "\\b(let|const|fn|struct|enum|impl|interface)\\b" },
+        { "name": "variable.language.loonie", "match": "\\b(self|Self)\\b" },
+        { "name": "support.type.loonie", "match": "\\b(int|float|bool|char|string)\\b(?!\\s*\\()" },
+        {
+          "name": "support.function.loonie",
+          "match": "\\b(print|len|push|pop|str|int|float|char|slice|sqrt|clock)\\b(?=\\s*\\()"
+        },
+        { "name": "entity.name.type.loonie", "match": "\\b[A-Z]\\w*\\b" },
+        { "name": "entity.name.function.loonie", "match": "\\b[a-z_]\\w*(?=\\s*\\()" },
+        { "name": "variable.other.loonie", "match": "\\b[A-Za-z_]\\w*\\b" }
+      ]
+    },
+    "symbol": {
+      "name": "keyword.operator.loonie",
+      "match": "->|=>|\\.\\.|[-+*/%<>=!&|^~?]+"
+    }
+  }
+}
