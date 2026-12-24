@@ -229,7 +229,7 @@ impl DecisionBuilder {
     column: int,
     values: [Symbol],
   ) -> Decision {
-    let opened = rows.map(fn(row) -> _Row {
+    let opened = rows.map(fn(row) {
       let parts = row.columns[column].parts();
       let blanks = values.map(fn(value) => Pattern.anything(noLoc()));
       let inside = if parts.isEmpty() { blanks } else { parts };

@@ -28,6 +28,8 @@ std::unique_ptr<Function> Checker::function(const syntax::Function& fn, const Ty
     result->body = this->result(*fn.result, returnType);
   } else {
     result->body = statements(fn.body);
+    returnType = returnTypes_.back();
+    if (returnType->is(Kind::Unknown)) returnType = types_.voidType;  // there was no return
     if (reachable_ && !returnType->is(Kind::Void)) {
       error({Code::MissingReturn, fn.name.loc,
              std::format("'{}' can reach its end without returning {}", fn.name.text,
@@ -162,6 +164,11 @@ StmtNode Checker::check(const syntax::ReturnStmt& n, const syntax::Stmt& s) {
     error({Code::MisplacedReturn, s.loc, "this function says nowhere what it returns",
            "write the type, as in fn(x: int) -> int => ..."});
     want = types_.errorType;
+  }
+  if (want->is(Kind::Unknown)) {  // the first return of a lambda, which decides for all
+    ExprPtr value = n.value ? infer(*n.value) : nullptr;
+    returnTypes_.back() = value ? value->type : types_.voidType;
+    return ReturnStmt{std::move(value)};
   }
   if (!n.value) {
     if (!want->is(Kind::Void)) {

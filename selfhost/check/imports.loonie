@@ -74,7 +74,7 @@ impl Checker {
     let isOwnInterface = fn(number: int) => self.interfaces[number].loc.file == file;
     _copyIf(from.interfaces, result.interfaces, isOwnInterface);
     for (name, callees) in from.variants {
-      let own = callees.filter(fn(callee) -> bool {
+      let own = callees.filter(fn(callee) {
         let type = self.declarations[callee.declaration];
         return type.loc.file == file && result.types.has(type.name);
       });

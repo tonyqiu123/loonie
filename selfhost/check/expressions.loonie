@@ -224,12 +224,10 @@ impl Checker {
     }
     let returnType = match function.returnType {
       Some(type) => Some(self.resolve(type)),
-      None => if function.result.isSome() {
-        wanted.andThen(fn(type) => known(type.gives()))
-      } else {
-        Some(self.types.void)
-      },
+      None => wanted.andThen(fn(type) => known(type.gives())),
     };
+    // If nobody says what it gives, the body does: the value, or the first return in a block.
+    if returnType.isNone() && function.result.isNone() { returnType = Some(self.types.unknown); }
     let lambda = self.function(function, params, returnType);
     return exprFor(e, lambda.type, Lambda(lambda));
   }

@@ -37,17 +37,22 @@ print(apply(fn(x: int) -> int { return x * 2; }, 10, 1));
 ```
 
 A function that only computes one value can be written with `=>`. Its result type is the
-type of that value. The types of the parameters can be left out where the surroundings say
-what they are.
+type of that value. In a function with a block that says no result type, the first `return`
+decides. The types of the parameters can be left out where the surroundings say what they are.
 
 ```loonie
 fn apply(f: fn(int) -> int, x: int) -> int { return f(f(x)); }
 let half = fn(x: float) => x / 2.0;
 print(apply(fn(x) => x * 10, 7), half(5.0));
+print(apply(fn(x) {
+  if x > 50 { return x - 50; }
+  return x * 10;
+}, 7));
 ```
 
 ```output
 700 2.5
+20
 ```
 
 ## Closures

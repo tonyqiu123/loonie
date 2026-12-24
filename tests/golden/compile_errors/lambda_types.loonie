@@ -9,3 +9,16 @@ apply(1, 2);
 let c: string = apply(1, fn(x) => x);
 apply<int>(1, fn(x) => x);
 let d = fn(x: int) { return x; };
+let e: fn(int) -> string = fn(x) { return x; };
+let f: fn(int) -> string = fn(x) { print(x); };
+let g: fn() = fn() { return 1; };
+let h = [1, 2].map(fn(x) { return x; });
+let i = fn(x: int) {
+  if x > 0 { return x; }
+  return "none";
+};
+let j = fn(x: int) { if x > 0 { return x; } };
+let k = fn(x: int) { return missing; };
+let l = fn(x: int?) { return Some(x? + 1); };
+let m = fn(x: int) { return None; };
+let n = fn(x: int) { if x > 0 { return; } return x; };

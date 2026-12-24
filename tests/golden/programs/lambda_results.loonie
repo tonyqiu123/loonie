@@ -1,0 +1,67 @@
+// A function without a name does not have to say its result type. It comes from the place where
+// the function is used, or else from its first return.
+fn keep<T>(items: [T], wanted: fn(T) -> bool) -> [T] {
+  let kept: [T] = [];
+  for item in items {
+    if wanted(item) { push(kept, item); }
+  }
+  return kept;
+}
+print(keep([1, 2, 3, 4], fn(x) {
+  let half = x / 2;
+  return half * 2 == x;
+}));
+
+// From a return type, a field, a variable and an item of an array.
+fn countdown(from: int) -> fn() -> int? {
+  return fn() {
+    if from == 0 { return None; }
+    from -= 1;
+    return Some(from);
+  };
+}
+for i in countdown(3) { print(i); }
+
+struct Button { label: string, pressed: fn(int) -> string }
+let button = Button("ok", fn(times) { return "pressed " + str(times); });
+let press = button.pressed;
+print(button.label, press(2));
+
+let sign: fn(int) -> string = fn(n) {
+  if n < 0 { return "minus"; }
+  return "plus";
+};
+print(sign(-3), sign(3));
+
+let steps: [fn(float) -> float] = [fn(x) { return x * 2.0; }, fn(x) => x + 1.0];
+let value = 1.5;
+for step in steps { value = step(value); }
+print(value);
+
+// A place that needs no result still takes a block without one.
+fn twice(action: fn()) {
+  action();
+  action();
+}
+twice(fn() { value += 1.0; });
+print(value);
+
+// Nobody says what map() has to give, so the first return does.
+print([3, 1, 2].map(fn(x) {
+  if x == 1 { return "one"; }
+  let half = float(x) / 2.0;
+  return f"{x}, half of it is {half}";
+}));
+let parts = fn(n: int) {
+  let rest = fn() { return n % 10; };
+  return (n / 10, rest());
+};
+let (tens, ones) = parts(42);
+print(tens, ones, parts(7));
+let stopped = fn(limit: int) {
+  for i in 0..10 {
+    if i == limit { return; }
+    print(i);
+  }
+};
+stopped(2);

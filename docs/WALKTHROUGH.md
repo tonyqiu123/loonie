@@ -414,7 +414,7 @@ them left associative.
 **7. How does type inference work, and where does it stop?**
 Types flow up: a literal has a type, an operator computes its type from its operands, and
 a `let` takes the type of its initializer
-([`Checker::check(const syntax::LetStmt` src/check/statements.cpp:101](../src/check/statements.cpp#L101)). It stops at
+([`Checker::check(const syntax::LetStmt` src/check/statements.cpp:103](../src/check/statements.cpp#L103)). It stops at
 functions, because parameters and return types must be written out. That keeps errors
 close to their cause and lets each body be checked alone, with no unification as in
 Hindley-Milner.

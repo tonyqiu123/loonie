@@ -60,7 +60,7 @@ impl Checker {
     let value = self.infer(condition, None);
     let arms = [MatchArm.new(), MatchArm.new()];
     branches[0].open = fn() { arms[0] = self.startArm(wanted, value.type); };
-    return self.choose(e, branches, wish, fn(bodies) -> [Stmt] {
+    return self.choose(e, branches, wish, fn(bodies) {
       for i, body in bodies { arms[i].body = body; }
       return self.lower(value, arms, wanted.loc, Condition);
     });
@@ -80,7 +80,7 @@ impl Checker {
       };
       push(branches, Branch(arm.pattern.loc, Some(arm.body), open));
     }
-    return self.choose(e, branches, wish, fn(bodies) -> [Stmt] {
+    return self.choose(e, branches, wish, fn(bodies) {
       for i, body in bodies { arms[i].body = body; }
       return self.lower(subject, arms, e.loc, InMatch);
     });

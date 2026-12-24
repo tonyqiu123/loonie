@@ -83,7 +83,7 @@ impl Checker {
 
   // The first function of the interface that the type does not have.
   fn missingFor(self, type: Type, number: int) -> int? {
-    return self.interfaces[number].functions.find(fn(wanted) -> bool {
+    return self.interfaces[number].functions.find(fn(wanted) {
       let method = self.plainMethodOf(type, self.declarations[wanted].name);
       return method.map(fn(m) => self.signatureFor(m, type) != self.signatureFor(wanted, type)).or(
         true

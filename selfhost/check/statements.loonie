@@ -28,6 +28,8 @@ impl Checker {
       push(body, Stmt(result.loc, result.range, node));
     } else {
       body = self.statements(source.body, None);
+      gives = self.returnTypes.last().unwrap().unwrap();
+      if gives.kind == Unknown { gives = self.types.void; }  // there was no return
       if self.reachable && gives.kind != Void {
         let message = f"'{name.text}' can reach its end without returning {gives.name}";
         self.error(errors.MISSING_RETURN, name.loc, message, "");
@@ -196,6 +198,12 @@ impl Checker {
       self.error(errors.MISPLACED_RETURN, loc, message, help);
     }
     let want = returnType.or(self.types.error);
+    if want.kind == Unknown {  // the first return of a lambda, which decides for all
+      let result = value.map(fn(value) => self.infer(value, None));
+      let type = result.map(fn(result) => result.type).or(self.types.void);
+      self.returnTypes[len(self.returnTypes) - 1] = Some(type);
+      return result;
+    }
     let Some(source) = value else {
       if want.kind != Void {
         self.error(errors.MISPLACED_RETURN, loc, f"this function must return {want.name}", "");

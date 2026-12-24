@@ -144,7 +144,7 @@ impl Checker {
     let result: [Stmt] = [];
     let globals: [Stmt] = [];
     arms[0].isDeclared = true;
-    arms[0].pattern = arms[0].pattern.renamed(fn(symbol) -> Symbol {
+    arms[0].pattern = arms[0].pattern.renamed(fn(symbol) {
       let own = self.newSymbol(symbol.name, symbol.type, Variable, symbol.loc);
       push(result, statement(Let(own, None)));
       let read = Expr(symbol.loc, range, symbol.type, Name(own));

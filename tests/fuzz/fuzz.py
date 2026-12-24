@@ -247,10 +247,12 @@ class Generator:
                 else self.value_block(other))
         return f"if {test} {first} else {rest}"
 
-    def lambda_(self):
+    def lambda_(self, has_type=False):
         name = self.fresh("p")
+        # Without a type, the place where it is used or the first return says it.
+        gives = " -> int" if has_type or self.rng.random() < 0.5 else ""
         if self.lambdas == 2:
-            return f"fn({name}: int) -> int {{ return {name}; }}"
+            return f"fn({name}: int){gives} {{ return {name}; }}"
         self.lambdas += 1
         self.scopes.append([(name, "int", True)])
         loops, self.loops = self.loops, 2  # no loops inside, so calls stay cheap
@@ -260,7 +262,7 @@ class Generator:
         self.loops, self.can_break = loops, can_break
         self.lambdas -= 1
         self.scopes.pop()
-        return f"fn({name}: int) -> int {{ {body} return {result}; }}"
+        return f"fn({name}: int){gives} {{ {body} return {result}; }}"
 
     def expr(self, type_, depth):
         r = self.rng
@@ -577,7 +579,7 @@ class Generator:
             return f"{text} print({name}({self.expr(type_, depth)}));"
         if kind == "local":
             name = self.fresh("g")
-            function = self.lambda_().replace("fn(", f"fn {name}(", 1)
+            function = self.lambda_(has_type=True).replace("fn(", f"fn {name}(", 1)
             self.declare(name, "fn(int) -> int", assignable=False)
             return function
         if kind == "let":

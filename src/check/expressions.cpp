@@ -223,10 +223,11 @@ ExprPtr Checker::infer(const syntax::Lambda& n, const syntax::Expr& e, const Typ
       params.push_back(types_.errorType);
     }
   }
-  const Type* returnType = fn.result ? nullptr : types_.voidType;
+  // If nobody says what it gives, the body does: the value, or the first return in a block.
+  const Type* returnType = fn.result ? nullptr : types_.unknownType;
   if (fn.returnType) {
     returnType = resolve(*fn.returnType);
-  } else if (fn.result && isHint && !expected->returnType->hasUnknown) {
+  } else if (isHint && !expected->returnType->hasUnknown) {
     returnType = expected->returnType;
   }
   auto function = this->function(fn, params, returnType);

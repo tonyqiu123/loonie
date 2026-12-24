@@ -48,10 +48,61 @@ error[E312]: 'apply' takes 2 type arguments, but got 1
 10 | apply<int>(1, fn(x) => x);
    | ^~~~~
 
-error[E402]: this function does not return a value
-  --> lambda_types.loonie:11:29
+error[E301]: the return value must be string, but this is int
+  --> lambda_types.loonie:12:43
    |
-11 | let d = fn(x: int) { return x; };
+12 | let e: fn(int) -> string = fn(x) { return x; };
+   |                                           ^
+   = help: use str(...) to turn a value into a string
+
+error[E401]: '<lambda>' can reach its end without returning string
+  --> lambda_types.loonie:13:28
+   |
+13 | let f: fn(int) -> string = fn(x) { print(x); };
+   |                            ^~
+
+error[E402]: this function does not return a value
+  --> lambda_types.loonie:14:29
+   |
+14 | let g: fn() = fn() { return 1; };
    |                             ^
+   = help: add a return type, as in fn name() -> int
+
+error[E301]: the return value must be int, but this is string
+  --> lambda_types.loonie:18:10
+   |
+18 |   return "none";
+   |          ^~~~~~
+
+error[E401]: '<lambda>' can reach its end without returning int
+  --> lambda_types.loonie:20:9
+   |
+20 | let j = fn(x: int) { if x > 0 { return x; } };
+   |         ^~
+
+error[E201]: undefined name 'missing'
+  --> lambda_types.loonie:21:29
+   |
+21 | let k = fn(x: int) { return missing; };
+   |                             ^~~~~~~
+
+error[E313]: '?' can return early, so it needs a function that returns an Option
+  --> lambda_types.loonie:22:36
+   |
+22 | let l = fn(x: int?) { return Some(x? + 1); };
+   |                                    ^
+
+error[E306]: cannot tell what 'T' is for this use of 'None'
+  --> lambda_types.loonie:23:29
+   |
+23 | let m = fn(x: int) { return None; };
+   |                             ^~~~
+   = help: write it out, as in Option<...>.None
+
+error[E402]: this function does not return a value
+  --> lambda_types.loonie:24:50
+   |
+24 | let n = fn(x: int) { if x > 0 { return; } return x; };
+   |                                                  ^
    = help: add a return type, as in fn name() -> int
 exit code 65

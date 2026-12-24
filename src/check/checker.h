@@ -404,7 +404,9 @@ class Checker {
   std::vector<Scope> scopes_;  // the blocks around this point, innermost last
   const Names* visible_ = &names_;           // or older ones, while a copy is made
   std::shared_ptr<const Names> namesSoFar_;  // equal to names_, or null if that changed
-  std::vector<const Type*> returnTypes_;  // one per function being checked
+  // One per function being checked. Null for `fn(x) => e`, if nobody expects a certain type,
+  // and unknown in a lambda with a block until its first return.
+  std::vector<const Type*> returnTypes_;
   // The top-level functions of the current program, and the numbers of those that are
   // compiled in copies.
   std::unordered_map<const syntax::Function*, Symbol*> functions_;

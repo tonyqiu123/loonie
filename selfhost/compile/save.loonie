@@ -80,7 +80,7 @@ impl _Writer {
     let list = fn(name: string, items: [string]) {
       self.line([name, str(len(items))].concat(items).join(" "));
     };
-    list("captures", proto.captures.map(fn(capture) -> string {
+    list("captures", proto.captures.map(fn(capture) {
       let from = if capture.fromRegister { "register" } else { "capture" };
       return f"{from} {capture.index} {_bit(capture.isRef)}";
     }));

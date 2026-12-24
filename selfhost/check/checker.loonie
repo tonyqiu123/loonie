@@ -80,7 +80,9 @@ struct Checker {
   scopes: [Map<string, Symbol>],  // the blocks around this point, innermost last
   older: Names?,                  // what is visible instead of `names` while a copy is made
   snapshot: Names?,               // a copy of `names`, or None if that changed
-  returnTypes: [Type?],           // one per function being checked; None if its result decides
+  // One per function being checked. None for `fn(x) => e`, if nobody expects a certain type, and
+  // unknown in a lambda with a block until its first return.
+  returnTypes: [Type?],
   // The top-level functions of the current program, by the place of their names, and the numbers
   // of those that are compiled in copies.
   functions: Map<(int, int, int), Symbol>,
