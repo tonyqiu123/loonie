@@ -15,16 +15,15 @@ class MatchLowering {
   struct Arm {
     ExprPtr guard;
     Block body;
-    bool isDeclared = false;  // its variables exist before the match, as in let ... else
+    bool isDeclared = false;  // its variables exist before the match
   };
   // Checks the guard of an arm another time, for a tree that asks for it twice.
   using CopyGuard = std::function<ExprPtr(size_t arm)>;
 
   MatchLowering(const TypeTable& types, const DecisionBuilder& builder,
-                DecisionBuilder::NewSymbol newSymbol, CopyGuard copyGuard, std::vector<Arm> arms)
+                CopyGuard copyGuard, std::vector<Arm> arms)
       : types_(types),
         builder_(builder),
-        newSymbol_(std::move(newSymbol)),
         copyGuard_(std::move(copyGuard)),
         arms_(std::move(arms)) {}
 
@@ -47,17 +46,15 @@ class MatchLowering {
   ExprPtr read(Symbol* symbol);
   ExprPtr expr(const Type* type, ExprNode node) const;
   void add(Block& out, StmtNode node) const;
-  void assign(Block& out, Symbol* symbol, ExprPtr value) const;
 
   const TypeTable& types_;
   const DecisionBuilder& builder_;
-  DecisionBuilder::NewSymbol newSymbol_;
   CopyGuard copyGuard_;
   std::vector<Arm> arms_;
   // Values that only one variable wants. They go into that variable at once.
   std::unordered_map<const Symbol*, Symbol*> aliases_;
-  Symbol* chosen_ = nullptr;  // the number of the shared arm that runs
-  Block shared_;              // the declarations for shared arms
+  std::vector<size_t> sharedArms_;  // those that several places choose
+  Block declarations_;              // of their variables
   Symbol* whole_ = nullptr;
   ExprPtr subject_;  // until its only reader has taken it
   Loc loc_;

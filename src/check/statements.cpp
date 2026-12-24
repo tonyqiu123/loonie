@@ -58,14 +58,24 @@ Block Checker::result(const syntax::Expr& e, const Type*& returnType) {
   return body;
 }
 
-Block Checker::statements(const syntax::Block& stmts) {
+Block Checker::statements(std::span<const syntax::StmtPtr> stmts) {
   Block result;
-  for (const auto& stmt : stmts) {
-    StmtNode node = std::visit([&](const auto& n) { return check(n, *stmt); }, stmt->node);
-    if (std::holds_alternative<syntax::LetPatternStmt>(stmt->node)) {
-      std::ranges::move(std::get<BlockStmt>(node).body, std::back_inserter(result));
-      continue;
+  for (size_t i = 0; i < stmts.size(); ++i) {
+    const auto& stmt = stmts[i];
+    if (const auto* let = std::get_if<syntax::LetPatternStmt>(&stmt->node)) {
+      // The statements behind it become a part of what this returns.
+      Rest rest = [&] { return statements(stmts.subspan(i + 1)); };
+      std::ranges::move(check(*let, stmt->loc, rest), std::back_inserter(result));
+      break;
     }
+    auto checkNode = [&]<typename Node>(const Node& n) -> StmtNode {
+      if constexpr (std::is_same_v<Node, syntax::LetPatternStmt>) {
+        return BlockStmt{};  // handled above
+      } else {
+        return check(n, *stmt);
+      }
+    };
+    StmtNode node = std::visit(checkNode, stmt->node);
     // Declarations of types and constants and generic functions leave nothing to run.
     if (std::holds_alternative<syntax::StructStmt>(stmt->node)) continue;
     if (std::holds_alternative<syntax::EnumStmt>(stmt->node)) continue;

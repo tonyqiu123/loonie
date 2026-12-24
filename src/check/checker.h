@@ -18,10 +18,12 @@
 #include <algorithm>
 #include <deque>
 #include <format>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -235,7 +237,7 @@ class Checker {
   std::unique_ptr<Function> function(const syntax::Function& fn, const Types& params,
                                      const Type* returnType);
   Block result(const syntax::Expr& e, const Type*& returnType);
-  Block statements(const syntax::Block& stmts);
+  Block statements(std::span<const syntax::StmtPtr> stmts);
   Block block(const syntax::Block& stmts);
   // The body of a `for`, which may run zero times.
   Block loopBody(const syntax::Block& stmts);
@@ -259,7 +261,6 @@ class Checker {
   StmtNode check(const syntax::InterfaceStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::IfLetStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::WhileLetStmt& n, const syntax::Stmt& s);
-  StmtNode check(const syntax::LetPatternStmt& n, const syntax::Stmt& s);
 
   // Assignments (assignment.cpp)
   struct Place {
@@ -285,6 +286,7 @@ class Checker {
   StmtNode loopOverCalls(const syntax::ForEachStmt& n, ExprPtr items);
 
   // Match and patterns (match.cpp, patterns.cpp, lower_match.cpp)
+  enum class MatchForm { Match, Condition, Let };
   struct Arm {
     Pattern pattern;
     const syntax::Expr* guardSyntax = nullptr;
@@ -292,7 +294,7 @@ class Checker {
     ExprPtr guard = {};
     Block body = {};
     bool canComplete = false;  // whether the body can reach its end
-    bool isDeclared = false;   // the variables exist before the match, as in let ... else
+    bool isDeclared = false;   // the variables exist before the match
   };
   Arm startArm(const syntax::Pattern& pattern, const Type* type);
   Pattern check(const syntax::Pattern& p, const Type* type, bool canDeclare = true);
@@ -303,9 +305,12 @@ class Checker {
                      bool isStatement);
   // Declares the variables of the pattern in the current scope. Without `otherwise` the
   // pattern has to fit every value.
+  // Checks the statements that come after a `let` with a pattern and see its variables.
+  using Rest = std::function<Block()>;
+  Block check(const syntax::LetPatternStmt& n, Loc loc, const Rest& rest);
   Block takeApart(const syntax::Pattern& pattern, ExprPtr value, std::optional<Block> otherwise,
-                  Symbol::Kind kind);
-  enum class MatchForm { Match, Condition, Let };
+                  Symbol::Kind kind, const Rest& rest);
+  Block takeApartGlobals(std::vector<Arm> arms, ExprPtr value, Loc loc, MatchForm form);
   Block lower(ExprPtr subject, std::vector<Arm> arms, Loc loc, MatchForm form);
   void reportCoverage(const DecisionBuilder& builder, Loc loc, MatchForm form);
 

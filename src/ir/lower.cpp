@@ -71,6 +71,7 @@ class Lowering {
     std::unordered_map<const Symbol*, int> locals = {};
     struct Loop { Block *next, *after; };  // where continue and break go
     std::vector<Loop> loops = {};
+    std::vector<Block*> exits = {};  // behind the blocks that have an exit, innermost last
   };
 
   Function* declare(const loonie::Function& fn, const Type* type) {
@@ -368,7 +369,20 @@ class Lowering {
     startDeadBlock();
   }
 
-  void lower(const BlockStmt& n, Loc) { statements(n.body); }
+  void lower(const BlockStmt& n, Loc) {
+    if (!n.hasExit) return statements(n.body);
+    Block* after = scope_->function->addBlock();
+    scope_->exits.push_back(after);
+    statements(n.body);
+    scope_->exits.pop_back();
+    jump(after);
+    block_ = after;
+  }
+
+  void lower(const LeaveStmt& n, Loc) {
+    jump(scope_->exits[scope_->exits.size() - 1 - n.levels]);
+    startDeadBlock();
+  }
 
   void lower(const MatchStmt& n, Loc loc) {
     const Type& type = *n.subject->type;

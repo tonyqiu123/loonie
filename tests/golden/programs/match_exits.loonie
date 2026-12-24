@@ -1,0 +1,81 @@
+// Arms that several places of a match lead to, and what they have to jump over.
+enum Shape { Circle(int), Square(int), Rect(int, int), Empty }
+
+// Two shared arms have a variable that a closure keeps, and one of them changes it.
+fn describe(a: Shape, b: Shape) -> fn() -> string {
+  match (a, b) {
+    (Circle(_), Square(_)) => { return fn() => "round and square"; }
+    (Square(_), Circle(_)) => { return fn() => "square and round"; }
+    (other, Circle(n)) => {
+      n += 1;
+      let next = fn() -> string {
+        n += 1;
+        return f"{other} and round {n}";
+      };
+      next();
+      return next;
+    }
+    (Circle(_) | Square(_), Empty) | (Empty, Square(_)) => {}
+    (first, second) => { return fn() => f"{first} and {second}"; }
+  }
+  return fn() => "only one";
+}
+let shapes = [Circle(1), Square(2), Rect(3, 4), Empty];
+for a in shapes {
+  for b in shapes { print(describe(a, b)()); }
+}
+
+// break and continue out of a shared arm, and a match inside of another one.
+fn walk(steps: [Shape?]) -> int {
+  let sum = 0;
+  for step in steps {
+    let kind = match step {
+      None | Some(Empty) => { continue; }
+      Some(Circle(0)) | Some(Square(0)) => { break; }
+      Some(shape) => match shape {
+        Circle(n) => n,
+        Square(n) => n,
+        Rect(a, b) if a > b => a,
+        Rect(a, b) => b * 10,
+        Empty => -1,
+      },
+    };
+    sum += kind;
+  }
+  return sum;
+}
+print(walk([Some(Circle(1)), None, Some(Rect(1, 2)), Some(Empty), Some(Rect(4, 3))]));
+print(walk([Some(Square(7)), Some(Square(0)), Some(Circle(100))]));
+
+// The rest of a function is a part of the match that a let makes.
+fn sums(pairs: [(int, int)?]) -> int {
+  let total = 0;
+  for item in pairs {
+    let Some((a, b)) = item else { continue; };
+    let add = fn(x: int) => x + a;
+    let (c, d) = (add(b), a);
+    a = 100;
+    if c > 5 { break; }
+    let Some(e) = Some(c * d) else { return -1; };
+    total += e + a;
+  }
+  return total;
+}
+print(sums([Some((1, 2)), None, Some((2, 2)), Some((5, 5)), Some((1, 1))]));
+
+// Two variables with one value are still two variables.
+fn separate(x: int) -> int {
+  let a = x;
+  let b = a;
+  let keep = fn() => b;
+  let c = b;
+  c += 1;
+  let list = [a, b, c];
+  return list[0] + keep() * 10 + c * 100;
+}
+print(separate(3));
+let word = Some("word");
+while let Some(text) = word {
+  word = None;
+  print(text, word);
+}
