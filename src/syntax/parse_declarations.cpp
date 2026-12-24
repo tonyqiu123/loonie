@@ -52,7 +52,7 @@ StmtPtr Parser::enumStatement() {
     if (accept(Tok::LeftParen)) {
       do {
         variant.payload.push_back(type());
-      } while (accept(Tok::Comma));
+      } while (accept(Tok::Comma) && !at(Tok::RightParen));
       expect(Tok::RightParen, "after the types");
     }
     decl.variants.push_back(std::move(variant));

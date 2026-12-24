@@ -72,7 +72,7 @@ Pattern Parser::onePattern() {
         result.hasParts = true;
         do {
           result.parts.push_back(pattern());
-        } while (accept(Tok::Comma));
+        } while (accept(Tok::Comma) && !at(Tok::RightParen));
         expect(Tok::RightParen, "after the patterns");
       }
       return result;

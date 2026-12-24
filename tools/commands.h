@@ -27,4 +27,7 @@ std::string describeCommands();
 // Reads a whole file. Returns nothing and prints a message when that fails.
 std::optional<Source> readSource(const std::string& path);
 
+// The given files, and every .loonie file in the given folders, sorted.
+std::vector<std::string> findPrograms(const std::vector<std::string>& paths);
+
 }  // namespace loonie

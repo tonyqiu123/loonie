@@ -67,8 +67,9 @@ if(LOONIE_SWITCH_DISPATCH)
 endif()
 
 add_library(loonie_tools STATIC
-  tools/commands.cpp tools/explain.cpp tools/explain_native.cpp tools/json.cpp
-  tools/register_use.cpp tools/stage.cpp)
+  tools/commands.cpp tools/doc.cpp tools/explain.cpp tools/explain_native.cpp
+  tools/fmt_command.cpp tools/format.cpp tools/json.cpp tools/register_use.cpp
+  tools/stage.cpp tools/walk.cpp)
 target_include_directories(loonie_tools PUBLIC tools)
 target_link_libraries(loonie_tools PUBLIC loonie_core)
 
@@ -110,10 +111,10 @@ add_executable(unit_tests
   tests/unit/checker_test.cpp tests/unit/optimizer_test.cpp tests/unit/compiler_test.cpp
   tests/unit/heap_test.cpp tests/unit/ir_test.cpp tests/unit/vm_test.cpp
   tests/unit/your_turn_test.cpp
-  tests/unit/json_test.cpp tests/unit/explain_test.cpp)
+  tests/unit/json_test.cpp tests/unit/explain_test.cpp tests/unit/format_test.cpp)
 target_link_libraries(unit_tests PRIVATE loonie_tools)
 foreach(stage diagnostics lexer parser checker optimizer instr compiler peephole heap vm ir json
-        explain registers)
+        explain registers format)
   add_test(NAME unit.${stage} COMMAND unit_tests ${stage}_)
 endforeach()
 

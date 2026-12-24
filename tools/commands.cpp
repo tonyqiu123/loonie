@@ -1,11 +1,14 @@
 #include "commands.h"
 
+#include <algorithm>
+#include <filesystem>
 #include <format>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 
 #include "explain.h"
+#include "fmt_command.h"
 
 namespace loonie {
 namespace {
@@ -22,6 +25,7 @@ int explainCommand(const std::vector<std::string>& args) {
 }
 
 constexpr Command kCommands[] = {
+    {"fmt", "[--check] PATH...", "rewrite programs in the standard style", fmtCommand},
     {"explain", "FILE", "print what every stage makes of a program, as JSON", explainCommand},
 };
 
@@ -37,7 +41,7 @@ const Command* findCommand(std::string_view name) {
 std::string describeCommands() {
   std::string out;
   for (const Command& command : kCommands) {
-    out += std::format("  {:<18}{}\n", std::format("{} {}", command.name, command.arguments),
+    out += std::format("  {:<24}{}\n", std::format("{} {}", command.name, command.arguments),
                        command.summary);
   }
   return out;
@@ -50,6 +54,21 @@ std::optional<Source> readSource(const std::string& path) {
     return {};
   }
   return Source{path.substr(path.find_last_of('/') + 1), {std::istreambuf_iterator<char>(file), {}}};
+}
+
+std::vector<std::string> findPrograms(const std::vector<std::string>& paths) {
+  std::vector<std::string> found;
+  for (const std::string& path : paths) {
+    if (!std::filesystem::is_directory(path)) {
+      found.push_back(path);
+      continue;
+    }
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(path)) {
+      if (entry.path().extension() == ".loonie") found.push_back(entry.path().string());
+    }
+  }
+  std::ranges::sort(found);
+  return found;
 }
 
 }  // namespace loonie
