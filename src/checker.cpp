@@ -541,10 +541,18 @@ const Type* Checker::builtinCall(Call& call, Loc loc, const std::string& name) {
       expect(*call.args[1], firstArray()->element, "the pushed value");
       return types_.voidType;
     case Builtin::Pop: return firstArray()->element;
-    case Builtin::Str: infer(*call.args[0]); return types_.stringType;
-    case Builtin::Int: expect(*call.args[0], types_.floatType, what); return types_.intType;
-    case Builtin::Float: expect(*call.args[0], types_.intType, what); return types_.floatType;
-    case Builtin::Sqrt: expect(*call.args[0], types_.floatType, what); return types_.floatType;
+    case Builtin::Str:
+      infer(*call.args[0]);
+      return types_.stringType;
+    case Builtin::Int:
+      expect(*call.args[0], types_.floatType, what);
+      return types_.intType;
+    case Builtin::Float:
+      expect(*call.args[0], types_.intType, what);
+      return types_.floatType;
+    case Builtin::Sqrt:
+      expect(*call.args[0], types_.floatType, what);
+      return types_.floatType;
     case Builtin::Clock: return types_.floatType;
   }
   return types_.voidType;

@@ -9,6 +9,8 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 option(LOONIE_SANITIZE "Build with AddressSanitizer and UBSan" OFF)
+option(LOONIE_BREAK_CONTINUE "Run the tests for break and continue (docs/YOUR_TURN.md)" OFF)
+option(LOONIE_COMPARE_CONSTANT "Run the tests for JUMP_LT_INT (docs/YOUR_TURN.md)" OFF)
 option(LOONIE_SWITCH_DISPATCH "Use a switch in the VM instead of computed goto" OFF)
 
 # Leaving fields out of `{.name = value}` on purpose is common here: they get
@@ -39,7 +41,7 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_executable(unit_tests
   tests/unit/main.cpp tests/unit/lexer_test.cpp tests/unit/parser_test.cpp
   tests/unit/checker_test.cpp tests/unit/optimizer_test.cpp tests/unit/compiler_test.cpp
-  tests/unit/heap_test.cpp tests/unit/vm_test.cpp)
+  tests/unit/heap_test.cpp tests/unit/vm_test.cpp tests/unit/your_turn_test.cpp)
 target_link_libraries(unit_tests PRIVATE loonie_core)
 foreach(stage lexer parser checker optimizer instr compiler peephole heap vm)
   add_test(NAME unit.${stage} COMMAND unit_tests ${stage}_)
@@ -69,3 +71,19 @@ file(GLOB rejected CONFIGURE_DEPENDS tests/golden/compile_errors/*.loonie)
 foreach(program ${rejected})
   add_golden_test(${program} default)
 endforeach()
+
+# Tests for the two features that docs/YOUR_TURN.md leaves open. They are listed
+# as disabled until the matching option is turned on.
+file(GLOB break_continue CONFIGURE_DEPENDS tests/your_turn/*.loonie)
+foreach(program ${break_continue})
+  add_golden_test(${program} default no-opt gc-stress)
+  if(NOT LOONIE_BREAK_CONTINUE)
+    cmake_path(GET program STEM name)
+    set_tests_properties(golden.${name}.default golden.${name}.no-opt golden.${name}.gc-stress
+      PROPERTIES DISABLED TRUE)
+  endif()
+endforeach()
+add_test(NAME unit.compare_constant COMMAND unit_tests your_turn_compare_)
+if(NOT LOONIE_COMPARE_CONSTANT)
+  set_tests_properties(unit.compare_constant PROPERTIES DISABLED TRUE)
+endif()

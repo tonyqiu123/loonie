@@ -98,18 +98,30 @@ int main(int argc, char** argv) {
 
   for (int i = 1; i < argc; ++i) {
     std::string arg = argv[i];
-    if (arg == "--dump-ast") dumpTree = true;
-    else if (arg == "--dump-bytecode") dumpBytecode = true;
-    else if (arg == "--no-opt") options.foldConstants = options.removeDeadCode = options.peephole = false;
-    else if (arg == "--no-fold") options.foldConstants = false;
-    else if (arg == "--no-dce") options.removeDeadCode = false;
-    else if (arg == "--no-peephole") options.peephole = false;
-    else if (arg == "--gc-stress") options.heap.stress = true;
-    else if (arg == "--gc-stats") gcStats = true;
-    else if (arg == "--max-heap" && i + 1 < argc) options.heap.maxBytes = std::strtoull(argv[++i], nullptr, 10) << 20;
-    else if (arg == "--help") { std::cout << kUsage; return kOk; }
-    else if (!arg.starts_with("-") && path.empty()) path = arg;
-    else {
+    if (arg == "--dump-ast") {
+      dumpTree = true;
+    } else if (arg == "--dump-bytecode") {
+      dumpBytecode = true;
+    } else if (arg == "--no-opt") {
+      options.foldConstants = options.removeDeadCode = options.peephole = false;
+    } else if (arg == "--no-fold") {
+      options.foldConstants = false;
+    } else if (arg == "--no-dce") {
+      options.removeDeadCode = false;
+    } else if (arg == "--no-peephole") {
+      options.peephole = false;
+    } else if (arg == "--gc-stress") {
+      options.heap.stress = true;
+    } else if (arg == "--gc-stats") {
+      gcStats = true;
+    } else if (arg == "--max-heap" && i + 1 < argc) {
+      options.heap.maxBytes = std::strtoull(argv[++i], nullptr, 10) << 20;
+    } else if (arg == "--help") {
+      std::cout << kUsage;
+      return kOk;
+    } else if (!arg.starts_with("-") && path.empty()) {
+      path = arg;
+    } else {
       std::cerr << "unexpected argument: " << arg << "\n\n" << kUsage;
       return kUsageError;
     }

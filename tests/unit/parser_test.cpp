@@ -13,9 +13,12 @@ std::string shape(const Expr& e) {
     return "(" + std::string(spelling(n->op)) + shape(*n->operand) + ")";
   }
   if (auto* n = std::get_if<Binary>(&e.node)) {
-    return "(" + shape(*n->left) + " " + std::string(spelling(n->op)) + " " + shape(*n->right) + ")";
+    std::string op(spelling(n->op));
+    return "(" + shape(*n->left) + " " + op + " " + shape(*n->right) + ")";
   }
-  if (auto* n = std::get_if<Index>(&e.node)) return shape(*n->object) + "[" + shape(*n->index) + "]";
+  if (auto* n = std::get_if<Index>(&e.node)) {
+    return shape(*n->object) + "[" + shape(*n->index) + "]";
+  }
   if (auto* n = std::get_if<Field>(&e.node)) return shape(*n->object) + "." + n->name;
   if (auto* n = std::get_if<Call>(&e.node)) {
     std::string args;

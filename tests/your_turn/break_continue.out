@@ -1,0 +1,22 @@
+for 0
+for 1
+for 3
+for 4
+while 1
+while 3
+while 5
+while 7
+after 9
+nested 0 0
+nested 1 0
+nested 1 1
+nested 2 0
+nested 2 1
+nested 2 2
+multiple 56
+multiple 56
+multiple 63
+closure 1 2
+closure 21 22
+closure 41 42
+["item 0", "item 50", "item 100", "item 150"]

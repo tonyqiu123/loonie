@@ -1,0 +1,6 @@
+error: 'continue' outside of a loop
+ --> continue_in_lambda.loonie:3:21
+  |
+3 |   let skip = fn() { continue; };
+  |                     ^~~~~~~~
+exit code 65

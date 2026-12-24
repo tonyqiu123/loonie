@@ -1,0 +1,37 @@
+// Comparisons with constants, around the limits of a signed byte. This also
+// guards the JUMP_LT_INT exercise in docs/YOUR_TURN.md.
+fn check(n: int) -> string {
+  let s = "";
+  if n < 5 { s = s + "a"; }
+  if n <= 5 { s = s + "b"; }
+  if n > 5 { s = s + "c"; }
+  if n >= 5 { s = s + "d"; }
+  if 5 < n { s = s + "e"; }
+  if 5 >= n { s = s + "f"; }
+  if !(n < 5) { s = s + "g"; }
+  if n < 5 || n > 100 { s = s + "h"; }
+  if n > 0 && n < 6 { s = s + "i"; }
+  return s;
+}
+fn limits(n: int) -> string {
+  let s = "";
+  if n < 127 { s = s + "a"; }
+  if n <= 127 { s = s + "b"; }
+  if n < 128 { s = s + "c"; }
+  if n > 127 { s = s + "d"; }
+  if n < -128 { s = s + "e"; }
+  if n <= -129 { s = s + "f"; }
+  if n > -129 { s = s + "g"; }
+  if n >= -128 { s = s + "h"; }
+  if n < 255 { s = s + "i"; }
+  return s;
+}
+for n in 3..8 { print(n, check(n)); }
+print(-1, check(-1), 101, check(101));
+let edges = [-130, -129, -128, -127, 0, 126, 127, 128, 129, 254, 255, 9223372036854775807];
+for i in 0..len(edges) { print(edges[i], limits(edges[i])); }
+let count = 0;
+while count < 100 { count = count + 7; }
+print(count);
+while count > -5 { count = count - 3; }
+print(count);

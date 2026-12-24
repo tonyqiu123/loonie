@@ -1,0 +1,6 @@
+error: 'break' outside of a loop
+ --> break_outside.loonie:3:3
+  |
+3 |   break;
+  |   ^~~~~
+exit code 65

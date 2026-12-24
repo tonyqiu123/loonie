@@ -48,7 +48,7 @@ std::string disassemble(const Proto& proto, const Program& program) {
           text = std::format("r{}", value);
           break;
         case 'u': text = std::to_string(value); break;
-        case 's': text = std::to_string(in.sc()); break;
+        case 's': text = std::to_string(static_cast<int8_t>(value)); break;
         case 't':
           text = std::to_string(value);
           note = program.types[value]->name;

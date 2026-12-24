@@ -42,7 +42,8 @@ TEST(vm_recovers_from_errors_in_the_repl) {
   Repl repl;
   CHECK_EQ(repl.enter("let a = 1; let b = c;"), "error: undefined name 'c'");
   CHECK_EQ(repl.enter("a"), "error: undefined name 'a'");  // the whole entry was dropped
-  CHECK_EQ(repl.enter("let d = [1][5];"), "error: index 5 is out of range for an array of length 1");
+  CHECK_EQ(repl.enter("let d = [1][5];"),
+           "error: index 5 is out of range for an array of length 1");
   CHECK_EQ(repl.enter("d"), "error: 'd' is used before its let statement has run");
   CHECK_EQ(repl.enter("let d = 3; d"), "3\n");
 }

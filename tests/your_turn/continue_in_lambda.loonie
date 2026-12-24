@@ -1,0 +1,5 @@
+// The lambda is inside the loop, but it is a function of its own.
+for i in 0..3 {
+  let skip = fn() { continue; };
+  skip();
+}

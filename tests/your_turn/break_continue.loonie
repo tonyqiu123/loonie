@@ -1,0 +1,54 @@
+// break leaves the innermost loop. continue starts its next round.
+for i in 0..10 {
+  if i == 2 { continue; }
+  if i == 5 { break; }
+  print("for", i);
+}
+
+let n = 0;
+while true {
+  n = n + 1;
+  if n % 2 == 0 { continue; }
+  if n > 7 { break; }
+  print("while", n);
+}
+print("after", n);
+
+// Only the inner loop is affected.
+for i in 0..3 {
+  for j in 0..10 {
+    if j > i { break; }
+    print("nested", i, j);
+  }
+}
+
+// A loop inside a function that is called inside a loop.
+fn firstMultiple(of: int, above: int) -> int {
+  let found = -1;
+  for i in above + 1..above + of + 1 {
+    if i % of != 0 { continue; }
+    found = i;
+    break;
+  }
+  return found;
+}
+for k in 1..4 { print("multiple", firstMultiple(k * 7, 50)); }
+
+// Every round has its own variables, also when it ends early.
+let printers: [fn() -> int] = [];
+for i in 0..6 {
+  let count = i * 10;
+  if i % 2 == 1 { continue; }
+  push(printers, fn() -> int { count = count + 1; return count; });
+  if i == 4 { break; }
+}
+for i in 0..len(printers) { print("closure", printers[i](), printers[i]()); }
+
+// Garbage made in a round that ends early.
+let kept: [string] = [];
+for i in 0..200 {
+  let text = "item " + str(i);
+  if i % 50 != 0 { continue; }
+  push(kept, text);
+}
+print(kept);

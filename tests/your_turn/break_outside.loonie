@@ -1,0 +1,5 @@
+fn f(x: int) {
+  while x > 0 { x = x - 1; }
+  break;
+}
+f(3);

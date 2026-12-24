@@ -28,7 +28,8 @@ std::string errorOf(const std::string& code) {
 }  // namespace
 
 TEST(lexer_splits_symbols_greedily) {
-  CHECK_EQ(texts("a<=b<c==d=e->f-g..h.i&&!j!=k"), "a <= b < c == d = e -> f - g .. h . i && ! j != k");
+  CHECK_EQ(texts("a<=b<c==d=e->f-g..h.i&&!j!=k"),
+           "a <= b < c == d = e -> f - g .. h . i && ! j != k");
 }
 
 TEST(lexer_tells_keywords_from_names) {
