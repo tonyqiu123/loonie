@@ -8,12 +8,15 @@ on:
     inputs:
       before:
         description: An older commit to compare with, on the same machine
+      passes:
+        description: Measure each pass of the native optimizer, too
+        type: boolean
 
 jobs:
   bench:
     name: ${{ matrix.arch }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -54,7 +57,14 @@ jobs:
           ${{ inputs.before && '--before build-before/loonie' || '' }}
           | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: Leave out one pass at a time
+        if: inputs.passes
+        shell: bash
+        run: >
+          python3 bench/passes.py --json bench-passes-${{ matrix.arch }}.json
+          | tee -a "$GITHUB_STEP_SUMMARY"
+
       - uses: actions/upload-artifact@v5
         with:
           name: bench-${{ matrix.arch }}
-          path: bench-${{ matrix.arch }}.json
+          path: bench-*.json
