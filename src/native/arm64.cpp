@@ -305,7 +305,8 @@ class Arm64Emitter : public Emitter {
         return line("cset {}, {}", name(instr.def), condition(instr.cond));
       case MOp::Select:
         compare(instr);
-        return line("{} {}, {}, {}, {}", instr.def >= kFirstFloat ? "fcsel" : "csel",
+        return line("{} {}, {}, {}, {}",
+                    instr.takesNext ? "csinc" : instr.def >= kFirstFloat ? "fcsel" : "csel",
                     name(instr.def), name(instr.c), name(instr.d), condition(instr.cond));
       case MOp::LoadSlot:
         if (instr.isPair) return movePair(instr);
