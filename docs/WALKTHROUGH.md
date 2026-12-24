@@ -706,6 +706,26 @@ same with and without optimizations, and the tests compare that.
 Debuggers want the same knowledge in their own format. For `loonie build -g`,
 [`class DebugWriter` src/native/debug.cpp:57](../src/native/debug.cpp#L57) notes where the code of
 each inlined call starts and ends, and writes a tree of functions with these ranges.
+This is gdb on Linux, in the program of [tests/debug_info.py](../tests/debug_info.py):
+
+```
+(gdb) break calls.loonie:8
+Breakpoint 1 at 0x5673: calls.loonie:8. (2 locations)
+(gdb) run
+Thread 2 "calls" hit Breakpoint 1.2, sum () at calls.loonie:8
+8	    total += square(i + n);
+(gdb) backtrace
+#0  sum () at calls.loonie:8
+#1  walk () at calls.loonie:16
+#2  walk () at calls.loonie:18
+#3  0x00005555555596d9 in walk () at calls.loonie:18
+#4  walk () at calls.loonie:18
+#5  0x00005555555596f9 in script () at calls.loonie:21
+```
+
+These six calls have only three real stack frames: #0 to #2 are one, #3 and #4 are the second,
+and `script` is the third. `sum` was copied into `walk`, and `walk` once into itself, so line 8 is
+in the program twice. Variables are not described: `print total` finds nothing.
 
 **44. How do you divide by 7 without dividing?**
 By multiplying with 2^65 / 7, rounded up, and taking the 128-bit product without its lower
