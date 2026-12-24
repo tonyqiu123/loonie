@@ -6,7 +6,6 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#include <atomic>
 #include <cerrno>
 #include <cstring>
 #include <fstream>
@@ -17,6 +16,9 @@
 #endif
 
 extern char** environ;
+#ifdef LOONIE_COVERAGE
+extern "C" int __llvm_profile_write_file();
+#endif
 
 namespace loonie::native {
 namespace {
@@ -44,43 +46,45 @@ fs::path runtimeLibrary() {
   throw std::runtime_error("cannot find libloonie_runtime.a next to the compiler");
 }
 
-std::atomic<pid_t> runningChild = 0;
-std::atomic<int> receivedSignal = 0;
-
-extern "C" void passOn(int signal) {
-  receivedSignal = signal;
-  if (pid_t child = runningChild) kill(child, signal);
+std::vector<char*> pointersTo(const std::vector<std::string>& command) {
+  std::vector<char*> arguments;
+  for (const std::string& argument : command) {
+    arguments.push_back(const_cast<char*>(argument.c_str()));
+  }
+  arguments.push_back(nullptr);
+  return arguments;
 }
 
-// While this exists, a signal that asks this process to stop goes to the child, too. The
-// child then ends, and with it the wait for it, so temporary files are still deleted.
-// Without this, the child would go on alone, for ever if it is an endless loop.
-class SignalsForChild {
- public:
-  SignalsForChild() {
-    receivedSignal = 0;
-    for (size_t i = 0; i < std::size(kSignals); ++i) {
-      sigaction(kSignals[i], nullptr, &before_[i]);
-      if (before_[i].sa_handler == SIG_IGN) continue;  // under nohup, for example
-      struct sigaction action = {};
-      action.sa_handler = passOn;
-      sigaction(kSignals[i], &action, nullptr);
-    }
+// Returns whether the program has ended without an error.
+bool run(const std::vector<std::string>& command) {
+  std::vector<char*> arguments = pointersTo(command);
+  pid_t child;
+  int error = posix_spawnp(&child, arguments[0], nullptr, nullptr, arguments.data(), environ);
+  if (error != 0) {
+    throw std::runtime_error("cannot run " + command[0] + ": " + std::strerror(error));
   }
-  ~SignalsForChild() {
-    runningChild = 0;
-    for (size_t i = 0; i < std::size(kSignals); ++i) sigaction(kSignals[i], &before_[i], nullptr);
+  int status = 0;
+  while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
   }
+  return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
 
-  void setChild(pid_t child) {
-    runningChild = child;
-    if (int signal = receivedSignal) kill(child, signal);  // it came before there was a child
+// Waits until no process has the other end of the pipe anymore, and then deletes the directory.
+[[noreturn]] void deleteAfterwards(const fs::path& directory, int pipe) {
+  setsid();  // what stops the others does not stop this one
+  // Whoever reads the output of a program waits until nobody can write anymore.
+  for (int file : {STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO}) {
+    if (file != pipe) close(file);
   }
-
- private:
-  static constexpr int kSignals[] = {SIGHUP, SIGINT, SIGTERM};
-  struct sigaction before_[std::size(kSignals)];
-};
+  char byte;
+  ssize_t count;
+  do {
+    count = read(pipe, &byte, 1);
+  } while (count > 0 || (count < 0 && errno == EINTR));
+  std::error_code ignored;
+  fs::remove_all(directory, ignored);
+  _exit(0);
+}
 
 }  // namespace
 
@@ -104,39 +108,40 @@ void assembleAndLink(const std::string& assembly, const fs::path& output,
 #ifdef LOONIE_COVERAGE
   command.push_back("-fprofile-instr-generate");
 #endif
-  if (int code = runProgram(command); code != 0) {
-    throw std::runtime_error("the assembler or linker failed");
-  }
+  if (!run(command)) throw std::runtime_error("the assembler or linker failed");
 }
 
-int runProgram(const std::vector<std::string>& command) {
-  std::vector<char*> arguments;
-  for (const std::string& argument : command) {
-    arguments.push_back(const_cast<char*>(argument.c_str()));
-  }
-  arguments.push_back(nullptr);
-  SignalsForChild signals;
-  pid_t child;
-  int error = posix_spawnp(&child, arguments[0], nullptr, nullptr, arguments.data(), environ);
-  if (error != 0) {
-    throw std::runtime_error("cannot run " + command[0] + ": " + std::strerror(error));
-  }
-  signals.setChild(child);
-  int status = 0;
-  while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
-  }
-  return WIFSIGNALED(status) ? 128 + WTERMSIG(status) : WEXITSTATUS(status);
+void becomeProgram(const std::vector<std::string>& command) {
+#ifdef LOONIE_COVERAGE
+  __llvm_profile_write_file();  // this process never gets to its end
+#endif
+  std::vector<char*> arguments = pointersTo(command);
+  execv(arguments[0], arguments.data());
+  throw std::runtime_error("cannot run " + command[0] + ": " + std::strerror(errno));
 }
 
 TemporaryDirectory::TemporaryDirectory() {
   std::string name = fs::temp_directory_path() / "loonie-XXXXXX";
   if (!mkdtemp(name.data())) throw std::runtime_error("cannot create a temporary directory");
   path_ = name;
+  int ends[2];
+  if (pipe(ends) != 0) throw std::runtime_error("cannot create a pipe");
+  helper_ = fork();
+  if (helper_ < 0) throw std::runtime_error("cannot start a process");
+  if (helper_ == 0) {
+    close(ends[1]);
+    deleteAfterwards(path_, ends[0]);
+  }
+  close(ends[0]);
+  pipe_ = ends[1];
 }
 
 TemporaryDirectory::~TemporaryDirectory() {
   std::error_code ignored;
   fs::remove_all(path_, ignored);
+  kill(helper_, SIGKILL);  // it has nothing left to do
+  waitpid(helper_, nullptr, 0);
+  close(pipe_);
 }
 
 }  // namespace loonie::native

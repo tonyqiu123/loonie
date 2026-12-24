@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Tests how compiled programs and `loonie --native` go together: they stop at the same time, and
-nothing stays behind. Both also read the limit of the heap in the same way.
+"""Tests how compiled programs and `loonie --native` go together: whoever stops one of them stops
+both, and nothing stays behind. Both also read the limit of the heap in the same way.
 
   native_command.py LOONIE
 """
@@ -12,41 +12,45 @@ import sys
 import tempfile
 import time
 
+import programs
+
 ENDLESS = 'import std.io { writeFile };\nwriteFile("started", "");\nwhile true {}\n'
 
 
-def test(loonie, stop):
-    """Returns what is wrong, or None."""
+def test(loonie, stop, sign):
+    """Sends a signal as soon as there is a file with this name. Returns what is wrong, or None."""
     with tempfile.TemporaryDirectory() as folder:
         folder = pathlib.Path(folder)
+        temporary = folder / "temporary"
         (folder / "endless.loonie").write_text(ENDLESS)
-        (folder / "temporary").mkdir()
-        process = subprocess.Popen(
-            [loonie, "--native", "endless.loonie"], cwd=folder, stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT, env={**os.environ, "TMPDIR": str(folder / "temporary")},
-            start_new_session=True)
+        temporary.mkdir()
+        process = programs.start(
+            [loonie, "--native", "endless.loonie"], timeout=60, cwd=folder,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            env={**os.environ, "TMPDIR": str(temporary)})
         try:
             deadline = time.monotonic() + 60
-            while not (folder / "started").exists():
+            while not any(folder.glob(sign)):
                 if process.poll() is not None:
                     return "the program did not start: " + process.stdout.read().decode()
                 if time.monotonic() > deadline:
                     return "the program did not start in time"
-                time.sleep(0.01)
+                time.sleep(0.001)
             process.send_signal(stop)
-            # Both hold the other end of this pipe, so it only closes when both are gone.
+            # Everything that it has started holds the other end of this pipe, too, so it only
+            # closes when all of them are gone.
             process.communicate(timeout=30)
         except subprocess.TimeoutExpired:
-            return "the program still runs"
+            return "a program still runs"
         finally:
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass  # as it should be: there is nobody left
-        if process.returncode != 128 + stop:
+            programs.stop(process)
+        if process.returncode != -stop:
             return f"the exit code is {process.returncode}"
-        if left := os.listdir(folder / "temporary"):
-            return f"these files are still there: {left}"
+        deadline = time.monotonic() + 30
+        while left := os.listdir(temporary):
+            if time.monotonic() > deadline:
+                return f"these files are still there: {left}"
+            time.sleep(0.01)
     return None
 
 
@@ -56,13 +60,12 @@ def test_limit(loonie):
         program = str(pathlib.Path(folder) / "one")
         source = program + ".loonie"
         pathlib.Path(source).write_text("print(1);\n")
-        subprocess.run([loonie, "build", source, "-o", program], check=True)
+        programs.run([loonie, "build", source, "-o", program], timeout=60, check=True)
         for limit, code in ("16", 0), ("many", 64), ("0", 64):
             for command, more in (([program], {"LOONIE_MAX_HEAP": limit}),
                                   ([loonie, "--max-heap", limit, source], {}),
                                   ([loonie, "--native", "--max-heap", limit, source], {})):
-                ran = subprocess.run(command, capture_output=True, text=True, timeout=60,
-                                     env={**os.environ, **more})
+                ran = programs.run(command, timeout=60, text=True, env={**os.environ, **more})
                 if ran.returncode != code or (code and "number of MB" not in ran.stderr):
                     return f"{command} with {limit}: exit code {ran.returncode}, {ran.stderr}"
     return None
@@ -73,8 +76,11 @@ failed = False
 if problem := test_limit(loonie):
     print(f"limit of the heap: {problem}")
     failed = True
-for stop in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-    if problem := test(loonie, stop):
-        print(f"{stop.name}: {problem}")
-        failed = True
+# While the program runs, and while the linker does.
+for sign in "started", "temporary/*/program.s":
+    # Nobody can pass on the last one.
+    for stop in signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGKILL:
+        if problem := test(loonie, stop, sign):
+            print(f"{stop.name} at {sign}: {problem}")
+            failed = True
 sys.exit(failed)

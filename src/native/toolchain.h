@@ -2,6 +2,8 @@
 // of the back end that needs an operating system.
 #pragma once
 
+#include <sys/types.h>
+
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -13,11 +15,13 @@ namespace loonie::native {
 void assembleAndLink(const std::string& assembly, const std::filesystem::path& output,
                      bool debugInfo = false);
 
-// Runs a program with this process's input and output. Returns its exit code, or 128
-// plus the signal number if a signal stopped it, as a shell does.
-int runProgram(const std::vector<std::string>& command);
+// This process goes on as the program and never returns. A child would still run after somebody
+// has killed this process, for ever if it is an endless loop.
+[[noreturn]] void becomeProgram(const std::vector<std::string>& command);
 
-// A directory that is deleted at the end.
+// A directory for this process and those that it starts or becomes. It is deleted at the end,
+// even if they are killed: a small process waits for that. It knows that they are gone when the
+// last one has closed its end of a pipe, which each inherits.
 class TemporaryDirectory {
  public:
   TemporaryDirectory();
@@ -29,6 +33,8 @@ class TemporaryDirectory {
 
  private:
   std::filesystem::path path_;
+  int pipe_;
+  pid_t helper_;
 };
 
 }  // namespace loonie::native

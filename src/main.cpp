@@ -137,7 +137,7 @@ int runNative(Session& session, const Source& source, NativeJob job, const Optio
   setenv("LOONIE_MAX_HEAP", std::to_string(options.heap.maxBytes >> 20).c_str(), 1);
   std::vector<std::string> command = {program};
   command.insert(command.end(), options.arguments.begin(), options.arguments.end());
-  return native::runProgram(command);
+  native::becomeProgram(command);
 }
 
 int start(int argc, char** argv) {
