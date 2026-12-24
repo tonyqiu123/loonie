@@ -7,7 +7,13 @@
 
 namespace loonie {
 
-int lspCommand(const std::vector<std::string>&) {
+// Editors may add arguments such as --stdio. The only one that means something is --help.
+int lspCommand(const std::vector<std::string>& args) {
+  if (args == std::vector<std::string>{"--help"}) {
+    std::cout << "usage: loonie lsp\n\n"
+                 "Speaks the Language Server Protocol over stdin and stdout. An editor starts it.\n";
+    return 0;
+  }
   lsp::Server server([](const Json& message) { lsp::writeMessage(std::cout, message); });
   while (!server.isDone()) {
     try {

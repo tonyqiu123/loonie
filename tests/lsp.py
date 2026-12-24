@@ -87,6 +87,11 @@ def imports(server):
 
 
 def main():
+    # Somebody who tries it by hand should not be left waiting.
+    usage = subprocess.run([sys.argv[1], "lsp", "--help"], capture_output=True, text=True,
+                           timeout=10)
+    expect(usage.returncode == 0 and usage.stdout.startswith("usage: loonie lsp"), usage)
+
     server = Server(sys.argv[1])
     server.send(request(1, "initialize", capabilities={}))
     answer = server.receive()

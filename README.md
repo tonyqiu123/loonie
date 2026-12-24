@@ -122,6 +122,15 @@ build/loonie build examples/tour.loonie -o tour   # compile to a program
 `loonie --help` lists the options, such as `--dump-ir`, `--dump-asm`, `--no-opt` and `--gc-stress`.
 There is an [extension for VS Code](editors/vscode/README.md).
 
+A test is a function whose name starts with `test`, in a file that ends in `_test.loonie`. It fails
+if it stops with a run-time error:
+
+```loonie
+fn testSum() {
+  assert(1 + 2 == 3);
+}
+```
+
 ## How it works
 
 ![The stages of the compiler](docs/pictures/stages.svg)

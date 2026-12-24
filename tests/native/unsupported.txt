@@ -1,3 +1,4 @@
+README
 assert
 control-flow
 let_else_too_early

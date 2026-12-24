@@ -16,7 +16,7 @@ namespace loonie {
 namespace {
 
 int explainCommand(const std::vector<std::string>& args) {
-  if (args.size() != 1) {
+  if (args.size() != 1 || args[0].starts_with("--")) {
     std::cerr << "usage: loonie explain FILE\n";
     return 64;
   }
