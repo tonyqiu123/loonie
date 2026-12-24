@@ -1,0 +1,10 @@
+2 5
+runtime error: division by zero
+ --> checked_return.loonie:6:14
+  |
+6 |   return all / parts;
+  |              ^
+stack trace, most recent call first:
+  at share (checked_return.loonie:6:14)
+  at script (checked_return.loonie:10:7)
+exit code 70

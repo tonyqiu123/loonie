@@ -696,7 +696,7 @@ Most calls of a naive `fib` only test `n < 2` and return. They should not have t
 for the rest of the function, so such first blocks run before the stack frame is made. A value
 that both parts use would need a register that survives calls, and that one has to be saved
 first. So it gets a second register behind the test ([`void separateEarlyExit`
-src/native/early_exit.cpp:108](../src/native/early_exit.cpp#L108)).
+src/native/early_exit.cpp:113](../src/native/early_exit.cpp#L113)).
 
 **41. How does the collector find references in the registers of compiled code?**
 It never looks there. A reference that is needed after a call that can collect is also in

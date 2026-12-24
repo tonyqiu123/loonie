@@ -1,0 +1,10 @@
+// Every way ends in the same return, which has a check of its own. The short way gets a copy of
+// both, because it needs no stack frame.
+fn share(n: int, parts: int) -> int {
+  let all = n;
+  if n > 10 { all = share(n - 1, 1) + share(n - 2, 1); }
+  return all / parts;
+}
+
+print(share(6, 3), share(12, 5));
+print(share(6, 0));

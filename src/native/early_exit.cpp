@@ -81,6 +81,11 @@ void returnInstead(MFunction& function, int b, size_t edge) {
       copyOf[copy.def] = def;
       copy.def = def;
     }
+    // A check has code of its own for its error, which is named after the position.
+    if (copy.position >= 0) {
+      function.positions.push_back(function.positions[copy.position]);
+      copy.position = static_cast<int>(function.positions.size()) - 1;
+    }
     pred.instrs.push_back(std::move(copy));
   }
   pred.succs.clear();
