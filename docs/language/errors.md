@@ -859,7 +859,5 @@ Expressions, blocks and types can be nested 200 levels deep.
 
 ## E504: something that only the virtual machine can do
 
-`--native` and `loonie build` do not know this part of the language yet: `panic`, `assert`, and
-the functions of the [standard library](library.md) that use them or call C++. The message names
-the function, which is `panic` for an `assert` with a comparison or a message. Run the program
-without them.
+No program causes this error today, because `loonie build` knows the whole language. It is there
+for a new feature that works in the virtual machine first. The message then names the feature.

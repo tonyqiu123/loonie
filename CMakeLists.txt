@@ -105,8 +105,8 @@ endif()
 
 # What `loonie build` links into every program.
 add_library(loonie_runtime STATIC
-  src/runtime/objects.cpp src/runtime/output.cpp src/runtime/runtime.cpp src/runtime/stack.cpp
-  src/runtime/trace.cpp
+  src/runtime/library.cpp src/runtime/objects.cpp src/runtime/output.cpp src/runtime/runtime.cpp
+  src/runtime/stack.cpp src/runtime/trace.cpp src/library.cpp src/library_io.cpp
   src/diagnostics.cpp src/blocks.cpp src/heap.cpp src/runtime_error.cpp src/source.cpp src/types.cpp
   src/value.cpp)
 target_include_directories(loonie_runtime PUBLIC src)

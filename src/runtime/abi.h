@@ -34,6 +34,11 @@ enum Property : unsigned {
   X(FilledArray, "filled_array", "r", "vii", kCollects | kEffect) /* item, then as above */ \
   X(GrowArray, "grow_array", "", "r", kCollects | kEffect)                                  \
   X(Clock, "clock", "f", "", 0)                                                             \
+  /* A function of library.h: its number, and the arguments, filled up with zeros. There */ \
+  /* is one entry for each way in which a result travels */                                 \
+  X(LibraryInt, "library_int", "i", "ivvvv", kCollects | kEffect)                           \
+  X(LibraryFloat, "library_float", "f", "ivvvv", kCollects | kEffect)                       \
+  X(LibraryRef, "library_ref", "r", "ivvvv", kCollects | kEffect)                           \
   /* These report an error and never return */                                              \
   X(FailZero, "fail_zero", "", "", kEffect)                                                 \
   X(FailFits, "fail_fits", "", "f", kEffect)                                                \

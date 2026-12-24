@@ -1,8 +1,8 @@
 # The standard library
 
 It is written in Loonie, and its source is the place to look for the details: short files in
-[`std/`](../../std). This page shows what is there. The virtual machine runs all of it, but
-`loonie build` refuses `panic`, `assert` and what uses them or calls C++, such as `split`.
+[`std/`](../../std). This page shows what is there. All of it works in the virtual machine and in
+programs made by `loonie build`.
 
 ## Without an import
 

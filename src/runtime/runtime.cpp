@@ -1,4 +1,5 @@
 // The functions that compiled programs call, and their main().
+#include <algorithm>
 #include <charconv>
 #include <chrono>
 
@@ -56,7 +57,18 @@ void loonie_fail_global_set(int64_t index) {
 
 }  // extern "C"
 
-int main() {
+namespace {
+int argumentCount;
+char** firstArgument;
+}  // namespace
+
+std::vector<std::string> runtime::programArguments() {
+  return {firstArgument, firstArgument + argumentCount};
+}
+
+int main(int argc, char** argv) {
+  argumentCount = std::max(argc - 1, 0);
+  firstArgument = argv + 1;
   runtime::startHeap();
   runtime::runOnOwnStack(loonie_main);
   runtime::flush();

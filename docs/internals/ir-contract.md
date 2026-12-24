@@ -74,6 +74,13 @@ its types, as in `extern fn assert(condition: bool);`. Both back ends call the s
 `Value`. A function throws `std::runtime_error` to stop the program at the call. One with
 `neverReturns` always does, and then nothing behind the call runs.
 
+In the IR such a call is a `runtime` instruction with the number of the function and the
+arguments as words of 64 bits, and `unreachable` follows one that never returns. The entry on
+the other side is `src/runtime/library.cpp`. It turns exceptions into errors with a trace, as
+none may pass through compiled code, and keeps the arguments alive while the function runs.
+Optimization passes may assume that a library function does not touch the arrays, structs and
+variables of the program.
+
 ### Enums
 
 `Type::form` says how the values of an enum are stored:

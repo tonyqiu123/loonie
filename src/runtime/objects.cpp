@@ -84,6 +84,8 @@ void startHeap() {
   heap.emplace(markRoots, options);
 }
 
+Heap& programHeap() { return *heap; }
+
 // `frame` belongs to the runtime function that compiled code has called.
 static void checkSlice(int64_t from, int64_t to, int64_t length, std::string_view what,
                        const void* frame) {

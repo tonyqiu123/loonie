@@ -176,8 +176,6 @@ The tests reach 96.0% of the lines and 91.1% of the branches of the compiler (me
 
 ## Known limits
 
-- `loonie build` cannot compile `panic`, `assert` and the functions of the standard library that
-  use them or call C++ yet, such as `split` and `readFile`. The virtual machine runs all of it.
 - A function can use at most 255 registers. An array literal or a long expression is fine;
   about 250 variables alive at once are not.
 - Strings are bytes, not Unicode characters.

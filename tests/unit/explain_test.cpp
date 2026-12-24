@@ -139,16 +139,6 @@ TEST(explain_passes_have_notes) {
   }
 }
 
-// The place of the refusal can be in a file of the library, and it is no mistake anyway.
-TEST(explain_refusal_is_no_error) {
-  Json result = explain(Source{"test", "assert(true, \"always\");"});
-  CHECK_EQ(result["diagnostics"].dump(), "[]");
-  CHECK_EQ(result["refused"].asString(), "'panic' is not supported by the native backend yet");
-  CHECK_EQ(stage(result, 2)["versions"].asArray().size(), 2u);
-  for (size_t native : {3, 4}) CHECK_EQ(stage(result, native)["versions"].asArray().size(), 0u);
-  CHECK_EQ(explain(Source{"test", "print(1);"})["refused"].asString(), "");
-}
-
 TEST(explain_error_keeps_earlier_stages) {
   Json result = explain(Source{"test", "let x = 1 + true;"});
   CHECK_EQ(result["diagnostics"].asArray()[0].dump(),
