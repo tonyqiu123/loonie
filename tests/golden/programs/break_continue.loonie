@@ -39,7 +39,10 @@ let printers: [fn() -> int] = [];
 for i in 0..6 {
   let count = i * 10;
   if i % 2 == 1 { continue; }
-  push(printers, fn() -> int { count = count + 1; return count; });
+  push(printers, fn() -> int {
+    count = count + 1;
+    return count;
+  });
   if i == 4 { break; }
 }
 for i in 0..len(printers) { print("closure", printers[i](), printers[i]()); }

@@ -1,6 +1,12 @@
 // && and || stop at the first side that settles the answer.
-fn yes(name: string) -> bool { print("yes", name); return true; }
-fn no(name: string) -> bool { print("no", name); return false; }
+fn yes(name: string) -> bool {
+  print("yes", name);
+  return true;
+}
+fn no(name: string) -> bool {
+  print("no", name);
+  return false;
+}
 print(no("a") && yes("b"));
 print(yes("c") || no("d"));
 print(yes("e") && no("f") || yes("g"));

@@ -7,7 +7,9 @@ print("tab\tand\x41\0end"[7], len("\0\r\x00"));
 fn isDigit(c: char) -> bool { return c >= '0' && c <= '9'; }
 fn parse(text: string) -> int {
   let value = 0;
-  for c in text { if isDigit(c) { value = value * 10 + int(c) - int('0'); } }
+  for c in text {
+    if isDigit(c) { value = value * 10 + int(c) - int('0'); }
+  }
   return value;
 }
 print(parse("1_234 dollars"));

@@ -22,12 +22,16 @@ print(growth(Square(2.0), 3.0), growth(Circle(1.0), 2.0));
 fn largest<T: Ordered>(items: [T]) -> T? {
   if len(items) == 0 { return None; }
   let best = items[0];
-  for x in items { if x > best { best = x; } }
+  for x in items {
+    if x > best { best = x; }
+  }
   return Some(best);
 }
 fn count<T: Equal>(items: [T], wanted: T) -> int {
   let n = 0;
-  for x in items { if x == wanted { n += 1; } }
+  for x in items {
+    if x == wanted { n += 1; }
+  }
   return n;
 }
 let nothing: [int] = [];
@@ -52,13 +56,19 @@ print("b" > "a", "a" < "ab", "" < "a", "b" >= "c", [1, 2] == [1, 2], [[1], []] =
 print([1, 2] < [1, 3], [2] < [1, 3], Some(1) == None, Some("a") == Some("a"));
 
 // Each side is evaluated once, the left one first.
-fn noisy(n: int) -> Version { print("version", n); return Version(n, 0); }
+fn noisy(n: int) -> Version {
+  print("version", n);
+  return Version(n, 0);
+}
 print(noisy(2) > noisy(1));
 
 // Several interfaces, and bounds on structs and impls.
 struct Best<T: Ordered> { value: T, seen: int }
 impl<T: Ordered> Best<T> {
-  fn add(self, x: T) { self.seen += 1; if x > self.value { self.value = x; } }
+  fn add(self, x: T) {
+    self.seen += 1;
+    if x > self.value { self.value = x; }
+  }
 }
 let best = Best("m", 1);
 best.add("c");
@@ -66,7 +76,9 @@ best.add("q");
 print(best);
 fn firstOfLargest<T: Ordered + Equal>(items: [T]) -> int {
   let Some(best) = largest(items) else { return -1; };
-  for i, x in items { if x == best { return i; } }
+  for i, x in items {
+    if x == best { return i; }
+  }
   return -1;
 }
 print(firstOfLargest([2, 7, 1, 7]), firstOfLargest([old, new]));
@@ -78,7 +90,10 @@ impl<T: Ordered> [T] {
     for i in 1..len(out) {
       let x = out[i];
       let at = i;
-      while at > 0 && x < out[at - 1] { out[at] = out[at - 1]; at -= 1; }
+      while at > 0 && x < out[at - 1] {
+        out[at] = out[at - 1];
+        at -= 1;
+      }
       out[at] = x;
     }
     return out;

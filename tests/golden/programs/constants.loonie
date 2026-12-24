@@ -10,4 +10,9 @@ fn check() -> string {
   print("after return");
 }
 print(check(), 2.0 * 3.5 - 1.0, -(-5), !true, true && 1 < 2, false || 2 < 1);
-if 1 > 2 { print("a"); } else if 3 > 2 { let y = 5; print("b", y); }
+if 1 > 2 {
+  print("a");
+} else if 3 > 2 {
+  let y = 5;
+  print("b", y);
+}

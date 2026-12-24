@@ -1,7 +1,11 @@
 fn grade(score: int) -> string {
-  if score >= 90 { return "A"; }
-  else if score >= 80 { return "B"; }
-  else if score >= 70 { return "C"; }
+  if score >= 90 {
+    return "A";
+  } else if score >= 80 {
+    return "B";
+  } else if score >= 70 {
+    return "C";
+  }
   return "F";
 }
 print(grade(95), grade(85), grade(75), grade(10));
@@ -19,5 +23,9 @@ while n != 1 {
 print("collatz", steps);
 
 let total = 0;
-for i in 0..10 { for j in i..10 { if (i + j) % 3 == 0 { total = total + i * j; } } }
+for i in 0..10 {
+  for j in i..10 {
+    if (i + j) % 3 == 0 { total = total + i * j; }
+  }
+}
 print(total);

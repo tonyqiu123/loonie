@@ -214,6 +214,11 @@ foreach(guide ${guides})
   endforeach()
 endforeach()
 
+# The programs of this repository are formatted. What the compiler must reject is not, because
+# the formatter needs valid syntax.
+add_test(NAME commands.fmt.repository COMMAND loonie fmt --check examples bench std
+  tests/golden/programs tests/golden/runtime_errors WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+
 # Links from the documentation into the code, the dumps that it shows, and the error codes.
 add_test(NAME docs.references COMMAND Python3::Interpreter
   ${PROJECT_SOURCE_DIR}/docs/check_refs.py $<TARGET_FILE:loonie>)

@@ -12,7 +12,10 @@ let kept = build(6);
 let makers: [fn() -> string] = [];
 for i in 0..40 {
   let text = str(i);
-  let maker = fn() -> string { text = text + "."; return text; };
+  let maker = fn() -> string {
+    text = text + ".";
+    return text;
+  };
   maker();
   if i % 10 == 0 { push(makers, maker); }
   if size(build(4)) != 15 { print("lost a tree"); }

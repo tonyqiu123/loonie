@@ -1,6 +1,6 @@
 struct Point { x: float, y: float }
 struct Line { from: Point, to: Point, label: string }
-struct Empty { }
+struct Empty {}
 fn length(line: Line) -> float {
   let dx = line.to.x - line.from.x;
   let dy = line.to.y - line.from.y;

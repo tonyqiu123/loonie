@@ -1,6 +1,6 @@
 // Precedence, integer division and wrap around.
 print(1 + 2 * 3, (1 + 2) * 3, 10 - 4 - 3, 2 * 3 % 4);
-print(7 / 2, -7 / 2, 7 % 3, -7 % 3, - 3 - -4);
+print(7 / 2, -7 / 2, 7 % 3, -7 % 3, -3 - -4);
 let max = 9223372036854775807;
 let min = -max - 1;
 print(max + 1 == min, min - 1 == max, -min == min, min / -1 == min, min % -1);

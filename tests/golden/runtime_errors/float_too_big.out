@@ -1,9 +1,9 @@
 1000000000000000000
 runtime error: 1e+19 does not fit in an int
- --> float_too_big.loonie:1:25
+ --> float_too_big.loonie:2:7
   |
-1 | print(int(1e18)); print(int(1e19));
-  |                         ^~~
+2 | print(int(1e19));
+  |       ^~~
 stack trace, most recent call first:
-  at script (float_too_big.loonie:1:25)
+  at script (float_too_big.loonie:2:7)
 exit code 70

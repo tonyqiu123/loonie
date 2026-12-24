@@ -50,19 +50,38 @@ impl int {
     return Some(value);
   }
 }
-impl string { fn twice(self) -> string { return self + self; } }
-print(3.squared(), (-4).squared().squared(), "ab".twice().twice(), int.parse("42"), int.parse("4x"));
+impl string {
+  fn twice(self) -> string { return self + self; }
+}
+print(
+  3.squared(),
+  (-4).squared().squared(),
+  "ab".twice().twice(),
+  int.parse("42"),
+  int.parse("4x"),
+);
 
 impl<T> [T] {
-  fn first(self) -> T? { if len(self) == 0 { return None; } return Some(self[0]); }
+  fn first(self) -> T? {
+    if len(self) == 0 { return None; }
+    return Some(self[0]);
+  }
   fn filter(self, keep: fn(T) -> bool) -> [T] {
     let out: [T] = [];
-    for x in self { if keep(x) { push(out, x); } }
+    for x in self {
+      if keep(x) { push(out, x); }
+    }
     return out;
   }
 }
 // Only for arrays of ints. A method for [T] and one for [int] cannot share a name.
-impl [int] { fn sum(self) -> int { let n = 0; for x in self { n += x; } return n; } }
+impl [int] {
+  fn sum(self) -> int {
+    let n = 0;
+    for x in self { n += x; }
+    return n;
+  }
+}
 let none: [string] = [];
 print([1, 2, 3, 4].filter(fn(n) => n % 2 == 0).sum(), ["a"].first(), none.first());
 
@@ -72,8 +91,15 @@ impl<X, Y> Pair<Y, X> {
   fn swapped(self) -> Pair<X, Y> { return Pair(self.second, self.first); }
   fn of(second: X, first: Y) -> Pair<Y, X> { return Pair(first, second); }
 }
-impl<T> Pair<T, T> { fn both(self) -> [T] { return [self.first, self.second]; } }
-print(Pair(1, "one").swapped(), Pair(1, 2).both(), Pair.of(true, 'c'), Pair<int, bool>.of(false, 7));
+impl<T> Pair<T, T> {
+  fn both(self) -> [T] { return [self.first, self.second]; }
+}
+print(
+  Pair(1, "one").swapped(),
+  Pair(1, 2).both(),
+  Pair.of(true, 'c'),
+  Pair<int, bool>.of(false, 7),
+);
 
 // A field that holds a function is called like a method.
 struct Button { label: string, onClick: fn(string) -> int }
@@ -87,8 +113,17 @@ print(make(), area(Circle(1.0)));
 
 // Methods can call each other, and themselves, in any order.
 impl int {
-  fn isEven(self) -> bool { if self == 0 { return true; } return (self - 1).isOdd(); }
-  fn isOdd(self) -> bool { if self == 0 { return false; } return (self - 1).isEven(); }
-  fn depth<T>(self, x: T) -> int { if self == 0 { return 0; } return 1 + (self - 1).depth(x); }
+  fn isEven(self) -> bool {
+    if self == 0 { return true; }
+    return (self - 1).isOdd();
+  }
+  fn isOdd(self) -> bool {
+    if self == 0 { return false; }
+    return (self - 1).isEven();
+  }
+  fn depth<T>(self, x: T) -> int {
+    if self == 0 { return 0; }
+    return 1 + (self - 1).depth(x);
+  }
 }
 print(10.isEven(), 7.isEven(), 5.depth("x"));

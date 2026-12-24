@@ -1,8 +1,8 @@
 runtime error: an array cannot have length -3
- --> negative_length.loonie:1:19
+ --> negative_length.loonie:2:7
   |
-1 | let n = -3; print([0; n]);
-  |                   ^
+2 | print([0; n]);
+  |       ^
 stack trace, most recent call first:
-  at script (negative_length.loonie:1:19)
+  at script (negative_length.loonie:2:7)
 exit code 70

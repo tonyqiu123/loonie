@@ -1,6 +1,8 @@
 // T? is short for Option<T>.
 fn find(items: [int], wanted: int) -> int? {
-  for i, x in items { if x == wanted { return Some(i); } }
+  for i, x in items {
+    if x == wanted { return Some(i); }
+  }
   return None;
 }
 print(find([4, 5, 6], 5), find([1], 7));
@@ -18,7 +20,9 @@ let deep: int?? = Some(None);
 print(deep, match deep { None => 1, Some(None) => 2, Some(Some(_)) => 3 });
 let lists: [int]? = Some([1]);
 let functions: (fn(int) -> int)? = Some(fn(x) => x + 1);
-if let Some(f) = functions { if let Some(list) = lists { print(f(list[0])); } }
+if let Some(f) = functions {
+  if let Some(list) = lists { print(f(list[0])); }
+}
 
 // `else` has to leave, so the variable always has a value after it.
 fn first(items: [string]) -> string {
@@ -26,7 +30,9 @@ fn first(items: [string]) -> string {
   return items[i];
 }
 fn firstLong(items: [string]) -> int? {
-  for i, item in items { if len(item) > 3 { return Some(i); } }
+  for i, item in items {
+    if len(item) > 3 { return Some(i); }
+  }
   return None;
 }
 print(first(["a", "bcde"]), first([]));
@@ -58,7 +64,10 @@ fn take() -> int? {
   return Some(pop(queue));
 }
 while let Some(x) = take() {
-  if x > 1 && x < 6 { push(queue, x + x); continue; }
+  if x > 1 && x < 6 {
+    push(queue, x + x);
+    continue;
+  }
   if x == 1 { print("one"); }
   print(x);
 }

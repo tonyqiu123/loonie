@@ -37,7 +37,10 @@ print(g(65, 4), g(123456789012, 4), g(-1, 4));
 // Matches inside of matches, with values that are kept in closures.
 fn counter(start: Option<int>) -> fn() -> int {
   let count = match start { Some(n) => n, None => 100 };
-  return fn() -> int { count += 1; return count; };
+  return fn() -> int {
+    count += 1;
+    return count;
+  };
 }
 let a = counter(Some(5));
 let b = counter(None);

@@ -1,30 +1,117 @@
 // More live values than any processor has registers, in ints and floats, across
 // calls and around loops.
-fn mix(a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int, j: int,
-       x: float, k: int, y: float) -> int {
-  return a - b * 2 + c * 3 - d * 4 + e * 5 - f * 6 + g * 7 - h * 8 + i * 9 - j * 10
-      + int(x * 100.0) + k * 11 - int(y);
+fn mix(
+  a: int,
+  b: int,
+  c: int,
+  d: int,
+  e: int,
+  f: int,
+  g: int,
+  h: int,
+  i: int,
+  j: int,
+  x: float,
+  k: int,
+  y: float,
+) -> int {
+  return a
+    - b * 2
+    + c * 3
+    - d * 4
+    + e * 5
+    - f * 6
+    + g * 7
+    - h * 8
+    + i * 9
+    - j * 10
+    + int(x * 100.0)
+    + k * 11
+    - int(y);
 }
 
-fn floats(a: float, b: float, c: float, d: float, e: float, f: float, g: float, h: float,
-          i: float, j: float) -> float {
+fn floats(
+  a: float,
+  b: float,
+  c: float,
+  d: float,
+  e: float,
+  f: float,
+  g: float,
+  h: float,
+  i: float,
+  j: float,
+) -> float {
   return a - b / 2.0 + c - d / 4.0 + e - f / 8.0 + g - h / 16.0 + i - j / 32.0;
 }
 
 fn crowded(n: int) -> int {
-  let a = n + 1; let b = n * 2; let c = n - 3; let d = n % 7; let e = n / 3; let f = n * n;
-  let g = a + b; let h = b - c; let i = c * d; let j = d + e; let k = e - f; let l = f + a;
-  let m = g * 3; let o = h * 5; let p = i - 7; let q = j + 11; let r = k * 13; let s = l - 17;
-  let t = m + o; let u = p + q; let v = r + s; let w = t * u; let x = u - v; let y = w + x;
+  let a = n + 1;
+  let b = n * 2;
+  let c = n - 3;
+  let d = n % 7;
+  let e = n / 3;
+  let f = n * n;
+  let g = a + b;
+  let h = b - c;
+  let i = c * d;
+  let j = d + e;
+  let k = e - f;
+  let l = f + a;
+  let m = g * 3;
+  let o = h * 5;
+  let p = i - 7;
+  let q = j + 11;
+  let r = k * 13;
+  let s = l - 17;
+  let t = m + o;
+  let u = p + q;
+  let v = r + s;
+  let w = t * u;
+  let x = u - v;
+  let y = w + x;
   let z = mix(a, b, c, d, e, f, g, h, i, j, float(k), l, float(m));
-  return a + b + c + d + e + f + g + h + i + j + k + l + m + o + p + q + r + s + t + u + v + w
-      + x + y + z;
+  return a
+    + b
+    + c
+    + d
+    + e
+    + f
+    + g
+    + h
+    + i
+    + j
+    + k
+    + l
+    + m
+    + o
+    + p
+    + q
+    + r
+    + s
+    + t
+    + u
+    + v
+    + w
+    + x
+    + y
+    + z;
 }
 
 let total = 0;
 for i in 0..50 {
-  let a = i; let b = i + 1; let c = i + 2; let d = i + 3; let e = i + 4; let f = i + 5;
-  let g = i + 6; let h = i + 7; let k = i + 8; let l = i + 9; let m = i + 10; let o = i + 11;
+  let a = i;
+  let b = i + 1;
+  let c = i + 2;
+  let d = i + 3;
+  let e = i + 4;
+  let f = i + 5;
+  let g = i + 6;
+  let h = i + 7;
+  let k = i + 8;
+  let l = i + 9;
+  let m = i + 10;
+  let o = i + 11;
   for j in 0..20 {
     total = total + a * j - b + c * d - e * f + g - h * k + l * m - o;
     if total % 3 == 0 { total = total + crowded(i + j); }
@@ -34,20 +121,46 @@ for i in 0..50 {
 }
 print(total);
 
-let x0 = 0.5; let x1 = 1.5; let x2 = 2.5; let x3 = 3.5; let x4 = 4.5; let x5 = 5.5;
-let x6 = 6.5; let x7 = 7.5; let x8 = 8.5; let x9 = 9.5;
+let x0 = 0.5;
+let x1 = 1.5;
+let x2 = 2.5;
+let x3 = 3.5;
+let x4 = 4.5;
+let x5 = 5.5;
+let x6 = 6.5;
+let x7 = 7.5;
+let x8 = 8.5;
+let x9 = 9.5;
 for i in 0..30 {
   let sum = floats(x0, x1, x2, x3, x4, x5, x6, x7, x8, x9);
-  x0 = x1; x1 = x2; x2 = x3; x3 = x4; x4 = x5; x5 = x6; x6 = x7; x7 = x8; x8 = x9;
+  x0 = x1;
+  x1 = x2;
+  x2 = x3;
+  x3 = x4;
+  x4 = x5;
+  x5 = x6;
+  x6 = x7;
+  x7 = x8;
+  x8 = x9;
   x9 = sum / 3.0 + sqrt(float(i));
 }
 print(x0, x1, x2, x3, x4, x5, x6, x7, x8, x9);
 
 // Values that trade places in every round.
-let p = 1; let q = 2; let r = 3; let s = 4;
+let p = 1;
+let q = 2;
+let r = 3;
+let s = 4;
 for i in 0..1001 {
   let old = p;
-  p = q; q = r; r = s; s = old;
-  if i % 10 == 0 { let t = p; p = r; r = t; }
+  p = q;
+  q = r;
+  r = s;
+  s = old;
+  if i % 10 == 0 {
+    let t = p;
+    p = r;
+    r = t;
+  }
 }
 print(p, q, r, s);

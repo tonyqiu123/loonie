@@ -1,9 +1,9 @@
 before
 runtime error: index 3 is out of range for a string of length 3
- --> index_string.loonie:1:29
+ --> index_string.loonie:2:12
   |
-1 | print("before"); print("abc"[3]);
-  |                             ^
+2 | print("abc"[3]);
+  |            ^
 stack trace, most recent call first:
-  at script (index_string.loonie:1:29)
+  at script (index_string.loonie:2:12)
 exit code 70

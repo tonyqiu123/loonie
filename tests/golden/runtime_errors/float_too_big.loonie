@@ -1,1 +1,2 @@
-print(int(1e18)); print(int(1e19));
+print(int(1e18));
+print(int(1e19));

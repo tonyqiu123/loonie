@@ -25,7 +25,10 @@ print(check("limit", 'a', true), check("", 'a', true), check("", 'a', false));
 
 // The value is computed once, and the arms are tried from the top.
 let calls = 0;
-fn next() -> int { calls += 1; return calls; }
+fn next() -> int {
+  calls += 1;
+  return calls;
+}
 match next() { 5 => print("five"), 1 if next() == 7 => print("seven"), x => print("got", x, calls) }
 
 // Structs, and patterns inside patterns.
@@ -56,7 +59,11 @@ fn firstSmall(items: [int?]) -> int {
   }
   return 0;
 }
-print(firstSmall([Some(60), Some(5)]), firstSmall([Some(20), Some(5)]), firstSmall([None, Some(1)]));
+print(
+  firstSmall([Some(60), Some(5)]),
+  firstSmall([Some(20), Some(5)]),
+  firstSmall([None, Some(1)]),
+);
 
 // Every arm has variables of its own, and closures keep them.
 let printers: [fn() -> int] = [];
@@ -64,12 +71,18 @@ for item in [Some(1), None, Some(3)] {
   match item {
     Some(x) => {
       x += 10;
-      push(printers, fn() -> int { x += 1; return x; });
+      push(printers, fn() -> int {
+        x += 1;
+        return x;
+      });
     }
     None => push(printers, fn() => -1),
   }
 }
-for p in printers { p(); print(p()); }
+for p in printers {
+  p();
+  print(p());
+}
 
 // An arm that several values lead to, with a variable.
 enum Leaf { Off, On(bool) }

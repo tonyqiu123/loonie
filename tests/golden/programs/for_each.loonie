@@ -11,7 +11,10 @@ for i, c in "loonie" {
 for nothing in "" { print("never", nothing); }
 
 // The items are evaluated once, and so is the length.
-fn numbers() -> [int] { print("once"); return [1, 2, 3]; }
+fn numbers() -> [int] {
+  print("once");
+  return [1, 2, 3];
+}
 let grown = numbers();
 for x in grown { push(grown, x * 10); }
 print(grown);
@@ -31,11 +34,17 @@ for f in closures { print(f()); }
 // Nested, over the same array, and in a function that returns from the middle.
 let grid = [[1, 2], [3, 4]];
 let total = 0;
-for row in grid { for cell in row { total += cell; } }
-for a in grid[0] { for b in grid[0] { total += a * b; } }
+for row in grid {
+  for cell in row { total += cell; }
+}
+for a in grid[0] {
+  for b in grid[0] { total += a * b; }
+}
 print(total);
 fn find(text: string, wanted: char) -> int {
-  for i, c in text { if c == wanted { return i; } }
+  for i, c in text {
+    if c == wanted { return i; }
+  }
   return -1;
 }
 print(find("compiler", 'p'), find("compiler", 'z'));

@@ -54,7 +54,10 @@ impl float {
 
 impl bool {
   fn equals(self, other: bool) -> bool { return self == other; }
-  fn hash(self) -> int { if self { return 1; } return 0; }
+  fn hash(self) -> int {
+    if self { return 1; }
+    return 0;
+  }
 }
 
 impl char {
@@ -84,7 +87,9 @@ impl string {
 impl<T: Equal> [T] {
   fn equals(self, other: [T]) -> bool {
     if len(self) != len(other) { return false; }
-    for i, item in self { if item != other[i] { return false; } }
+    for i, item in self {
+      if item != other[i] { return false; }
+    }
     return true;
   }
 }

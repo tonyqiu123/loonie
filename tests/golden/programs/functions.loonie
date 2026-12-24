@@ -1,5 +1,11 @@
-fn isEven(n: int) -> bool { if n == 0 { return true; } return isOdd(n - 1); }
-fn isOdd(n: int) -> bool { if n == 0 { return false; } return isEven(n - 1); }
+fn isEven(n: int) -> bool {
+  if n == 0 { return true; }
+  return isOdd(n - 1);
+}
+fn isOdd(n: int) -> bool {
+  if n == 0 { return false; }
+  return isEven(n - 1);
+}
 fn many(a: int, b: float, c: string, d: [int], e: bool) -> string {
   return str(a) + str(b) + c + str(d) + str(e);
 }

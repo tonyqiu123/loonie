@@ -5,7 +5,9 @@ fn map<T, U>(items: [T], f: fn(T) -> U) -> [U] {
 }
 fn filter<T>(items: [T], keep: fn(T) -> bool) -> [T] {
   let out: [T] = [];
-  for x in items { if keep(x) { push(out, x); } }
+  for x in items {
+    if keep(x) { push(out, x); }
+  }
   return out;
 }
 fn fold<T, A>(items: [T], start: A, f: fn(A, T) -> A) -> A {
@@ -13,7 +15,9 @@ fn fold<T, A>(items: [T], start: A, f: fn(A, T) -> A) -> A {
   for x in items { total = f(total, x); }
   return total;
 }
-fn each<T>(items: [T], f: fn(T)) { for x in items { f(x); } }
+fn each<T>(items: [T], f: fn(T)) {
+  for x in items { f(x); }
+}
 
 // The type arguments come from the arguments, also for lambdas without types.
 print(map([1, 2, 3], fn(x) => x * 2));
@@ -63,7 +67,10 @@ fn nothing() -> float { return 0.0; }
 // Closures in a copy have the types of that copy.
 fn counterOf<T>(value: T) -> fn() -> [T] {
   let seen: [T] = [];
-  return fn() -> [T] { push(seen, value); return seen; };
+  return fn() -> [T] {
+    push(seen, value);
+    return seen;
+  };
 }
 let next = counterOf("n");
 next();
