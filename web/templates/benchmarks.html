@@ -10,7 +10,7 @@
   <div><dt>sieve</dt><dd>The inner loop has no checks left, but every item of a Loonie array takes 8 bytes, also a <code>bool</code>. So the 20 million flags are 160 MB here and 20 MB in C. The layout is all of the difference: on an Apple M4, the C program with 8-byte flags takes as long as Loonie (145 and 149 ms), and 49 ms with one byte.</dd></div>
   <div><dt>strings</dt><dd>A Loonie string never changes, so every <code>text + str(c)</code> is a call into the runtime that makes a new string object. The characters are not copied each time, because strings share a buffer that can grow. The C program writes one byte into a buffer of its own. On an Apple M4, building the strings takes 402 ms in Loonie and 37 ms in C, which is nine tenths of the difference. The rest is the scan, where clang looks at 16 characters at a time.</dd></div>
   <div><dt>nbody</dt><dd>clang computes two numbers with one vector instruction, and Loonie has no vector instructions. On an Apple M4 that is all of the difference. On the arm64 runner it is about half: 86 ms for C, 108 ms for C without them, 126 ms for Loonie. The other half is not explained yet.</dd></div>
-  <div><dt>fib</dt><dd>It is nothing but calls. clang turns the second of the two calls into a loop. Loonie copies the function into itself once, which also saves calls. The two are close on x86-64 and further apart on arm64.</dd></div>
+  <div><dt>fib</dt><dd>It is nothing but calls. clang turns the second of the two calls into a loop. Loonie copies the function into itself once, which also saves calls. How much each of the two saves depends on the processor: on the x86-64 runners so far, Loonie took between 1.04 and 1.41 times as long as C.</dd></div>
 </dl>
 
 <h2>How it was measured</h2>
