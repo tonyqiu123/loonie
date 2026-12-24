@@ -126,12 +126,12 @@ ctest --test-dir build -j4            # run the tests
 
 | Benchmark | Loonie | Loonie `--no-opt` | CPython 3.15.2 | Speed against CPython |
 |---|---|---|---|---|
-| fib (recursive calls) | 0.150 s | 0.253 s | 0.534 s | 3.57x faster |
-| nbody (float math, fields) | 0.257 s | 0.264 s | 1.273 s | 4.96x faster |
-| spectral_norm (floats, arrays, calls) | 0.256 s | 0.286 s | 1.514 s | 5.91x faster |
-| sieve (integer loops, one big array) | 0.157 s | 0.237 s | 0.708 s | 4.52x faster |
-| binary_trees (allocation, collection) | 0.711 s | 0.794 s | 1.697 s | 2.39x faster |
-| strings (append one character at a time) | 0.634 s | 0.637 s | 0.021 s | **30x slower** |
+| fib (recursive calls) | 0.150 s | 0.253 s | 0.534 s | 3.57x as fast |
+| nbody (float math, fields) | 0.257 s | 0.264 s | 1.273 s | 4.96x as fast |
+| spectral_norm (floats, arrays, calls) | 0.256 s | 0.286 s | 1.514 s | 5.91x as fast |
+| sieve (integer loops, one big array) | 0.157 s | 0.237 s | 0.708 s | 4.52x as fast |
+| binary_trees (allocation, collection) | 0.711 s | 0.794 s | 1.697 s | 2.39x as fast |
+| strings (append one character at a time) | 0.634 s | 0.637 s | 0.021 s | **0.03x as fast (30x slower)** |
 
 Method: Apple M4, macOS 15.6.1, Release build with Apple Clang 16, median of 11 runs. The
 time is CPU time (user plus system) of the whole process, including start-up and
