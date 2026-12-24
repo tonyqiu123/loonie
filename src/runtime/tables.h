@@ -10,6 +10,17 @@ struct Type;
 
 namespace loonie::runtime {
 
+// One of the files that the program comes from, for the line that an error shows.
+struct SourceRecord {
+  const char* name;
+  const char* text;
+  int64_t length;
+};
+struct FunctionRecord {
+  const char* name;
+  int64_t source;  // index into loonie_sources
+};
+
 // One entry for every call and every failing check in the program, in the order of
 // their addresses inside each function. Assembly writes these, so the layout is fixed.
 struct CallSite {
@@ -65,7 +76,8 @@ struct GlobalRecord {
 extern "C" {
 extern const char loonie_text[];  // the first byte of the program's code
 extern const char loonie_text_end;
-extern const char* const loonie_functions[];
+extern const loonie::runtime::SourceRecord loonie_sources[];
+extern const loonie::runtime::FunctionRecord loonie_functions[];
 extern const loonie::runtime::CallSite loonie_call_sites[];
 extern const int64_t loonie_call_site_count;
 extern const loonie::runtime::InlineSite loonie_inline_sites[];
@@ -78,9 +90,6 @@ extern const loonie::Type* loonie_type_pointers[];  // for StructObject::type. S
 extern loonie::runtime::Global loonie_globals[];
 extern const loonie::runtime::GlobalRecord loonie_global_records[];
 extern const int64_t loonie_global_count;
-extern const char* const loonie_source_name;
-extern const char loonie_source_text[];
-extern const int64_t loonie_source_length;
 
 void loonie_main();
 }

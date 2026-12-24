@@ -32,8 +32,13 @@ class DataWriter {
   std::string run(const std::vector<MFunction>& functions) {
     bool macos = target_.system == Target::System::MacOS;
     line(macos ? ".section __TEXT,__const" : ".section .rodata");
-    bytes("source_text", module_.functions[module_.entry]->source->text);
-    bytes("source_name_text", module_.functions[module_.entry]->source->name);
+    for (const auto& function : module_.functions) {
+      if (sourceNumber(*function) == sources_.size()) sources_.push_back(function->source.get());
+    }
+    for (size_t i = 0; i < sources_.size(); ++i) {
+      bytes(std::format("source_name_{}", i), sources_[i]->name);
+      bytes(std::format("source_text_{}", i), sources_[i]->text);
+    }
     for (size_t i = 0; i < module_.strings.size(); ++i) {
       bytes(std::format("string_bytes_{}", i), module_.strings[i]);
     }
@@ -59,10 +64,16 @@ class DataWriter {
     line(macos ? ".section __DATA,__const" : ".section .data.rel.ro,\"aw\"");
     line(".p2align 3");
     symbol("functions");
-    for (size_t i = 0; i < module_.functions.size(); ++i) pointer(std::format("name_{}", i));
-    symbol("source_name");
-    pointer("source_name_text");
-    number("source_length", module_.functions[module_.entry]->source->text.size());
+    for (size_t i = 0; i < module_.functions.size(); ++i) {
+      pointer(std::format("name_{}", i));
+      word(sourceNumber(*module_.functions[i]));
+    }
+    symbol("sources");
+    for (size_t i = 0; i < sources_.size(); ++i) {
+      pointer(std::format("source_name_{}", i));
+      pointer(std::format("source_text_{}", i));
+      word(sources_[i]->text.size());
+    }
     types();
     emptyVariants();
     closures();
@@ -94,9 +105,15 @@ class DataWriter {
     line(".asciz " + quoted(text));
   }
 
+  void word(size_t value) { line(std::format(".quad {}", value)); }
+
   void number(std::string_view name, size_t value) {
     symbol(name);
-    line(std::format(".quad {}", value));
+    word(value);
+  }
+
+  size_t sourceNumber(const ir::Function& function) const {
+    return std::ranges::find(sources_, function.source.get()) - sources_.begin();
   }
 
   // String constants are complete objects, so using one costs nothing.
@@ -263,6 +280,7 @@ class DataWriter {
 
   const ir::Module& module_;
   const Target& target_;
+  std::vector<const Source*> sources_;  // the files that the functions come from
   std::string out_;
 };
 

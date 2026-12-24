@@ -22,7 +22,7 @@ const Target& hostTarget() {
 std::unique_ptr<ir::Module> compileToIr(Session& session, const Source& source,
                                         const BuildOptions& options) {
   Block tree = session.analyze(source);
-  std::unique_ptr<ir::Module> module = ir::lower(tree, session.program().sources[source.file]);
+  std::unique_ptr<ir::Module> module = ir::lower(tree, session.program().sources, source.file);
   opt::run(*module, options.passes);
   return module;
 }

@@ -23,9 +23,9 @@ using runtime::Fn;
 
 class Lowering {
  public:
-  explicit Lowering(std::shared_ptr<const Source> source) : source_(std::move(source)) {}
+  explicit Lowering(const Sources& sources) : sources_(sources) {}
 
-  std::unique_ptr<Module> run(const loonie::Block& script) {
+  std::unique_ptr<Module> run(const loonie::Block& script, int file) {
     // Functions and shared variables first, since they can be used before they are
     // declared.
     for (const auto& stmt : script) {
@@ -38,7 +38,7 @@ class Lowering {
       }
     }
     Function* main = module_->addFunction("script");
-    main->source = source_;
+    main->source = sources_[file];
     module_->entry = main->index;
     Scope scope{.function = main};
     scope_ = &scope;
@@ -75,7 +75,7 @@ class Lowering {
 
   Function* declare(const loonie::Function& fn, const Type* type) {
     Function* function = module_->addFunction(fn.name);
-    function->source = source_;
+    function->source = sources_[fn.loc.file];
     function->loc = fn.loc;
     for (const Type* param : type->params) function->params.push_back(lowered(param));
     function->result = lowered(type->returnType);
@@ -740,7 +740,7 @@ class Lowering {
     return closure(*n.function, e.type, nullptr, e.loc);
   }
 
-  std::shared_ptr<const Source> source_;
+  const Sources& sources_;
   std::unique_ptr<Module> module_ = std::make_unique<Module>();
   Scope* scope_ = nullptr;
   Block* block_ = nullptr;  // where the next instruction goes
@@ -752,8 +752,8 @@ class Lowering {
 
 }  // namespace
 
-std::unique_ptr<Module> lower(const loonie::Block& script, std::shared_ptr<const Source> source) {
-  return Lowering(std::move(source)).run(script);
+std::unique_ptr<Module> lower(const loonie::Block& script, const Sources& sources, int file) {
+  return Lowering(sources).run(script, file);
 }
 
 }  // namespace loonie::ir

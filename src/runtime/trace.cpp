@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <unordered_map>
 #include <vector>
 
@@ -13,10 +14,17 @@
 namespace loonie::runtime {
 namespace {
 
-std::shared_ptr<const Source> source() {
-  static auto source = std::make_shared<const Source>(Source{
-      loonie_source_name, {loonie_source_text, static_cast<size_t>(loonie_source_length)}});
-  return source;
+// A call inside a function, whose file is the one that `loc` is in.
+RuntimeError::Entry entry(int function, Loc loc) {
+  static std::unordered_map<int64_t, std::shared_ptr<const Source>> sources;
+  const FunctionRecord& record = loonie_functions[function];
+  auto& source = sources[record.source];
+  if (!source) {
+    const SourceRecord& file = loonie_sources[record.source];
+    source = std::make_shared<const Source>(
+        Source{file.name, {file.text, static_cast<size_t>(file.length)}});
+  }
+  return {record.name, source, loc};
 }
 
 // Turns one return address into trace entries. There can be several: the function
@@ -25,10 +33,10 @@ void expand(const CallSite& site, std::vector<RuntimeError::Entry>& out) {
   Loc loc{site.line, site.column, site.length};
   for (int at = site.inlinedAt; at >= 0; at = loonie_inline_sites[at].parent) {
     const InlineSite& inlined = loonie_inline_sites[at];
-    out.push_back({loonie_functions[inlined.callee], source(), loc});
+    out.push_back(entry(inlined.callee, loc));
     loc = {inlined.line, inlined.column, inlined.length};
   }
-  out.push_back({loonie_functions[site.function], source(), loc});
+  out.push_back(entry(site.function, loc));
 }
 
 [[noreturn]] void stop(const std::string& message, const std::vector<const CallSite*>& calls) {
