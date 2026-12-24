@@ -1,0 +1,59 @@
+// A compiler can load the address of an array's items once, in front of a loop. The array
+// has to stay alive for as long as the loop reads through that address, even if nothing
+// else mentions it any more. Each round makes garbage, so that a collection runs.
+fn numbers(n: int) -> [int] {
+  let out: [int] = [];
+  for i in 0..n { push(out, i * i); }
+  return out;
+}
+
+fn names(n: int) -> [string] {
+  let out: [string] = [];
+  for i in 0..n { push(out, "name " + str(i)); }
+  return out;
+}
+
+fn sum(n: int) -> int {
+  let items = numbers(n);
+  let total = 0;
+  for i in 0..n {
+    let garbage = [i, i, i];
+    total += items[i] + garbage[0] - garbage[2];
+  }
+  return total;
+}
+
+fn longest(n: int) -> string {
+  let items = names(n);
+  let best = "";
+  for i in 0..n {
+    let garbage = str(i) + " is garbage";
+    if len(items[i]) > len(best) && len(garbage) > 0 { best = items[i]; }
+  }
+  return best;
+}
+
+fn bytes(n: int) -> int {
+  let text = "";
+  for i in 0..n { text += str(i); }
+  let total = 0;
+  for i in 0..len(text) {
+    let garbage = [text[i]];
+    if garbage[0] == '1' { total += 1; }
+  }
+  return total;
+}
+
+// The items move when the array grows, so their address has to be loaded again.
+fn growWhileReading(n: int) -> int {
+  let items = [1];
+  let total = 0;
+  for i in 0..n {
+    total += items[i];
+    push(items, total % 1000);
+    push(items, i);
+  }
+  return total + len(items);
+}
+
+print(sum(200), longest(120), bytes(150), growWhileReading(300));
