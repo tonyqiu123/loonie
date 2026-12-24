@@ -132,6 +132,14 @@ class X64Emitter : public Emitter {
     if (to != from) line("{} {}, {}", isFloat(to) ? "movapd" : "mov", name(to), name(from));
   }
 
+  // Two floats at a time. The place need not be a multiple of 16.
+  void loadPair(Reg to, const std::string& place) {
+    line("movupd {}, xmmword ptr {}", name(to), place);
+  }
+  void storePair(const std::string& place, Reg from) {
+    line("movupd xmmword ptr {}, {}", place, name(from));
+  }
+
   void load(Reg to, const std::string& place) {
     line("{} {}, qword ptr {}", isFloat(to) ? "movsd" : "mov", name(to), place);
   }
@@ -234,7 +242,20 @@ class X64Emitter : public Emitter {
   void negateFloat(const MInstr& instr) {
     move(instr.def, instr.a);
     moveImmediate(kFloatHelper, std::bit_cast<int64_t>(-0.0));
+    if (instr.isPair) line("unpcklpd {0}, {0}", name(kFloatHelper));
     line("xorpd {}, {}", name(instr.def), name(kFloatHelper));
+  }
+
+  // The same calculation for a float, or for two at a time.
+  void floats(std::string_view op, const MInstr& instr, bool operandsSwap) {
+    two(std::format("{}{}", op, instr.isPair ? "pd" : "sd"), instr, operandsSwap);
+  }
+
+  void addHalves(const MInstr& instr) {
+    move(kFloatHelper, instr.a);
+    line("unpckhpd {0}, {0}", name(kFloatHelper));
+    move(instr.def, instr.a);
+    line("addsd {}, {}", name(instr.def), name(kFloatHelper));
   }
 
   // --- Comparisons ---
@@ -338,12 +359,19 @@ class X64Emitter : public Emitter {
       case MOp::Shr: return shift("shr", instr);
       case MOp::Neg: move(instr.def, instr.a); return line("neg {}", name(instr.def));
       case MOp::Not: move(instr.def, instr.a); return line("xor {}, 1", name32(instr.def));
-      case MOp::FAdd: return two("addsd", instr, true);
-      case MOp::FSub: return two("subsd", instr, false);
-      case MOp::FMul: return two("mulsd", instr, true);
-      case MOp::FDiv: return two("divsd", instr, false);
+      case MOp::FAdd: return floats("add", instr, true);
+      case MOp::FSub: return floats("sub", instr, false);
+      case MOp::FMul: return floats("mul", instr, true);
+      case MOp::FDiv: return floats("div", instr, false);
       case MOp::FNeg: return negateFloat(instr);
-      case MOp::FSqrt: return line("sqrtsd {}, {}", name(instr.def), name(instr.a));
+      case MOp::FSqrt:
+        return line("{} {}, {}", instr.isPair ? "sqrtpd" : "sqrtsd", name(instr.def),
+                    name(instr.a));
+      case MOp::Pair: return two("unpcklpd", instr, false);
+      case MOp::SecondHalf:
+        move(instr.def, instr.a);
+        return line("unpckhpd {0}, {0}", name(instr.def));
+      case MOp::AddHalves: return addHalves(instr);
       case MOp::IntToFloat:
         // It writes only half of the register, so clear it first. Otherwise the
         // processor waits for whatever was there before.
@@ -351,21 +379,28 @@ class X64Emitter : public Emitter {
         return line("cvtsi2sd {}, {}", name(instr.def), name(instr.a));
       case MOp::FloatToInt: return line("cvttsd2si {}, {}", name(instr.def), name(instr.a));
       case MOp::FloatBits: return line("movq {}, {}", name(instr.def), name(instr.a));
-      case MOp::Load: return load(instr.def, place(instr, 8));
+      case MOp::Load:
+        if (instr.isPair) return loadPair(instr.def, place(instr, 8));
+        return load(instr.def, place(instr, 8));
       case MOp::LoadByte:
         return line("movzx {}, byte ptr {}", name32(instr.def), place(instr, 1));
       case MOp::StoreByte:
         if (instr.c != kNoReg) return line("mov {}, {}", place(instr, 1), name8(instr.c));
         return line("mov byte ptr {}, {}", place(instr, 1), instr.constant);
       case MOp::Store:
+        if (instr.isPair) return storePair(place(instr, 8), instr.c);
         if (instr.c != kNoReg) return store(place(instr, 8), instr.c);
         return line("mov qword ptr {}, {}", place(instr, 8), instr.constant);
       case MOp::LoadStatic: return load(instr.def, staticPlace(instr));
       case MOp::StoreStatic: return store(staticPlace(instr), instr.a);
       case MOp::Set: return set(instr);
       case MOp::Select: return select(instr);
-      case MOp::LoadSlot: return load(instr.def, onStack(slotOffset(instr.imm)));
-      case MOp::StoreSlot: return store(onStack(slotOffset(instr.imm)), instr.a);
+      case MOp::LoadSlot:
+        if (instr.isPair) return loadPair(instr.def, onStack(slotOffset(instr.imm)));
+        return load(instr.def, onStack(slotOffset(instr.imm)));
+      case MOp::StoreSlot:
+        if (instr.isPair) return storePair(onStack(slotOffset(instr.imm)), instr.a);
+        return store(onStack(slotOffset(instr.imm)), instr.a);
       case MOp::LoadIncoming:
         return load(instr.def, std::format("[rbp + {}]", 16 + 8 * instr.imm));
       case MOp::StoreOutgoing: return store(onStack(8 * instr.imm), instr.a);

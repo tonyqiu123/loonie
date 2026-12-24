@@ -23,6 +23,7 @@ struct Place {
 struct PlaceMove {
   Place to, from;
   bool isFloat;
+  bool isPair;
 };
 
 class Allocator {
@@ -134,13 +135,18 @@ class Allocator {
 
   std::vector<Reg> candidates(const Interval* interval) const {
     std::vector<Reg> out;
+    // A function that has to keep a register for its caller only keeps the first half on
+    // arm64, so a pair would not survive a call there.
+    bool isPair = function_.holdsPair(interval->reg);
+    auto fits = [&](Reg reg) { return !isPair || (target_.callerSaved & maskOf(reg)); };
     // Hints first, then the target's own order.
     for (Reg hint : hints_[index(interval->reg)]) {
       Reg real = isVirtual(hint) ? lastRegister(hint) : hint;
-      if (real != kNoReg && std::ranges::count(target_.allocatable, real)) out.push_back(real);
+      bool isKnown = real != kNoReg && std::ranges::count(target_.allocatable, real);
+      if (isKnown && fits(real)) out.push_back(real);
     }
     for (Reg reg : target_.allocatable) {
-      if ((reg >= kFirstFloat) == isFloat(interval)) out.push_back(reg);
+      if ((reg >= kFirstFloat) == isFloat(interval) && fits(reg)) out.push_back(reg);
     }
     return out;
   }
@@ -294,7 +300,8 @@ class Allocator {
 
   // --- Slots ---
 
-  // Values whose lives do not overlap can share a slot.
+  // Values whose lives do not overlap can share a slot. Pairs need two in a row, and get
+  // them behind all others, so that no slot is ever half of something.
   void assignSlots() {
     slot_.assign(live_.values.size(), -1);
     std::vector<size_t> order;
@@ -302,8 +309,9 @@ class Allocator {
       if (needsSlot_[i]) order.push_back(i);
     }
     std::ranges::sort(order, {}, [&](size_t i) { return live_.values[i].start(); });
-    std::vector<std::vector<size_t>> owners;  // by slot
+    std::vector<std::vector<size_t>> singleOwners, pairOwners;  // by slot
     for (size_t i : order) {
+      auto& owners = function_.isPair[i] ? pairOwners : singleOwners;
       auto isFree = [&](const std::vector<size_t>& others) {
         return std::ranges::all_of(others, [&](size_t other) {
           return firstOverlap(live_.values[i].ranges, live_.values[other].ranges) == kNever;
@@ -314,7 +322,11 @@ class Allocator {
       slot_[i] = static_cast<int>(found - owners.begin());
       found->push_back(i);
     }
-    function_.slotCount = static_cast<int>(owners.size());
+    int singles = static_cast<int>(singleOwners.size());
+    for (size_t i : order) {
+      if (function_.isPair[i]) slot_[i] = singles + 2 * slot_[i];
+    }
+    function_.slotCount = singles + 2 * static_cast<int>(pairOwners.size());
     forEachCollectingCall([&](MInstr& instr, int position) {
       std::vector<int> slots;
       forEachReferenceDuring(instr, position, [&](size_t i) { slots.push_back(slot_[i]); });
@@ -336,6 +348,10 @@ class Allocator {
     return {true, slot_[index(reg)]};
   }
 
+  PlaceMove moveOf(Reg value, Place to, Place from) const {
+    return {to, from, function_.floatRegister(value), function_.holdsPair(value)};
+  }
+
   void rewrite() {
     // Moves where a value changes its place in the middle of a block. Going to the
     // slot needs none: the slot is written wherever the value is defined.
@@ -349,7 +365,7 @@ class Allocator {
         if (std::ranges::binary_search(live_.blockStart, after.start())) continue;
         Place from = before.assigned != kNoReg ? Place{false, before.assigned}
                                                : Place{true, slot_[index(after.reg)]};
-        changes.push_back({after.start(), {{false, after.assigned}, from, isFloat(&after)}});
+        changes.push_back({after.start(), moveOf(after.reg, {false, after.assigned}, from)});
       }
     }
     std::ranges::sort(changes, {}, [](const auto& change) { return change.first; });
@@ -398,16 +414,16 @@ class Allocator {
       }
       reg = function_.floatRegister(reg) ? target_.floatScratch[floatScratch++]
                                          : target_.scratch[scratch++];
-      output_->push_back({.op = MOp::LoadSlot, .def = reg, .imm = place.number});
+      output_->push_back({.op = MOp::LoadSlot, .def = reg, .imm = place.number,
+                          .isPair = function_.holdsPair(value)});
       loaded.push_back({value, reg});
     };
     Reg def = instr.def;
     Place to = def == kNoReg ? Place{} : placeAt(def, position + 1);
     if (instr.op == MOp::Move) {
-      std::vector<PlaceMove> moves = {
-          {to, placeAt(instr.a, position), function_.floatRegister(def)}};
+      std::vector<PlaceMove> moves = {moveOf(def, to, placeAt(instr.a, position))};
       if (isVirtual(def) && !to.inSlot && needsSlot_[index(def)]) {
-        moves.push_back({{true, slot_[index(def)]}, moves[0].from, moves[0].isFloat});
+        moves.push_back(moveOf(def, {true, slot_[index(def)]}, moves[0].from));
       }
       return emitMoves(std::move(moves));
     }
@@ -437,7 +453,8 @@ class Allocator {
     Reg result = instr.def;
     output_->push_back(std::move(instr));
     if (isVirtual(def) && needsSlot_[index(def)]) {
-      output_->push_back({.op = MOp::StoreSlot, .a = result, .imm = slot_[index(def)]});
+      output_->push_back({.op = MOp::StoreSlot, .a = result, .imm = slot_[index(def)],
+                          .isPair = function_.holdsPair(def)});
     }
   }
 
@@ -464,16 +481,15 @@ class Allocator {
         std::vector<PlaceMove> moves;
         for (Reg reg : live_.liveIn[b]) {
           Place to = placeAt(reg, start);
-          if (!to.inSlot) moves.push_back({to, placeAt(reg, end), function_.floatRegister(reg)});
+          if (!to.inSlot) moves.push_back(moveOf(reg, to, placeAt(reg, end)));
         }
         for (const MPhi& phi : block.phis) {
           Place from = placeAt(phi.args[p], end);
           Place to = placeAt(phi.def, start);
-          bool asFloat = function_.floatRegister(phi.def);
-          moves.push_back({to, from, asFloat});
+          moves.push_back(moveOf(phi.def, to, from));
           // If it is the same value, its slot is up to date.
           if (!to.inSlot && needsSlot_[index(phi.def)] && phi.args[p] != phi.def) {
-            moves.push_back({{true, slot_[index(phi.def)]}, from, asFloat});
+            moves.push_back(moveOf(phi.def, {true, slot_[index(phi.def)]}, from));
           }
         }
         // Edges have been split, so one of the two blocks belongs to this edge alone.
@@ -509,11 +525,14 @@ class Allocator {
       // register. The other scratch register is for moves between slots.
       Place blocked = moves.front().to;
       bool asFloat = false;
+      bool asPair = false;
       for (const PlaceMove& move : moves) {
-        if (move.from == blocked) asFloat = move.isFloat;
+        if (move.from != blocked) continue;
+        asFloat = move.isFloat;
+        asPair |= move.isPair;
       }
       Place helper{false, asFloat ? target_.floatScratch[1] : target_.scratch[1]};
-      emitMove({helper, blocked, asFloat});
+      emitMove({helper, blocked, asFloat, asPair});
       for (PlaceMove& move : moves) {
         if (move.from == blocked) move.from = helper;
       }
@@ -523,15 +542,24 @@ class Allocator {
   void emitMove(const PlaceMove& move) {
     if (move.to.inSlot && move.from.inSlot) {
       Reg helper = move.isFloat ? target_.floatScratch[0] : target_.scratch[0];
-      output_->push_back({.op = MOp::LoadSlot, .def = helper, .imm = move.from.number});
-      output_->push_back({.op = MOp::StoreSlot, .a = helper, .imm = move.to.number});
-    } else if (move.to.inSlot) {
-      output_->push_back({.op = MOp::StoreSlot, .a = move.from.number, .imm = move.to.number});
-    } else if (move.from.inSlot) {
-      output_->push_back({.op = MOp::LoadSlot, .def = move.to.number, .imm = move.from.number});
-    } else {
-      output_->push_back({.op = MOp::Move, .def = move.to.number, .a = move.from.number});
+      emitMove({{false, helper}, move.from, move.isFloat, move.isPair});
+      emitMove({move.to, {false, helper}, move.isFloat, move.isPair});
+      return;
     }
+    MInstr out{.op = MOp::Move, .isPair = move.isPair};
+    if (move.to.inSlot) {
+      out.op = MOp::StoreSlot;
+      out.imm = move.to.number;
+    } else {
+      out.def = move.to.number;
+    }
+    if (move.from.inSlot) {
+      out.op = MOp::LoadSlot;
+      out.imm = move.from.number;
+    } else {
+      out.a = move.from.number;
+    }
+    output_->push_back(std::move(out));
   }
 
   MFunction& function_;

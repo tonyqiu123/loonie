@@ -74,9 +74,9 @@ class Selector {
   }
 
   // The code of a folded comparison is at the branches that it decides, and those can be
-  // in a loop that the comparison itself is not in.
+  // in a loop that the comparison itself is not in. It is the same with a folded pair.
   void shareConstant(const Instr* constant, const Instr* user) {
-    if (isComparison(user) && isFolded(user)) {
+    if ((isComparison(user) || user->op == Op::Pair) && isFolded(user)) {
       for (const Instr* next : users_[user->id]) shareConstant(constant, next);
     } else if (isSharedConstant(constant, user->block)) {
       shared_.insert(constant);
@@ -187,7 +187,7 @@ class Selector {
       bool isConstant = instr->op == Op::String || instr->op == Op::ByteString ||
                         instr->op == Op::StaticClosure || instr->op == Op::EmptyVariant;
       bool isRef = instr->ty == Ty::Ref && !isConstant;
-      found->second = out_.newRegister(instr->ty == Ty::F64, isRef);
+      found->second = out_.newRegister(instr->ty == Ty::F64, isRef, instr->ty == Ty::F64x2);
     }
     return found->second;
   }
@@ -232,6 +232,10 @@ class Selector {
     if (instr->op == Op::Mul || isSmallShift(*instr)) {
       return users.size() == 1 && innerOperand(*users[0]) == instr;
     }
+    if (instr->op == Op::Pair) {
+      return std::ranges::all_of(
+          users, [&](const Instr* user) { return singleFactor(*user) == instr; });
+    }
     return isComparison(instr) && std::ranges::all_of(users, [&](const Instr* user) {
       return user->op == Op::Branch || (user->op == Op::Not && isFolded(user)) ||
              (user->op == Op::Select && user->args[1] != instr && user->args[2] != instr);
@@ -254,6 +258,25 @@ class Selector {
     }
     return nullptr;
   }
+
+  // arm64 can multiply both halves of a pair by one single float. Returns the operand that
+  // would otherwise hold it twice.
+  const Instr* singleFactor(const Instr& instr) const {
+    if (target_.arch != Target::Arch::Arm64 || instr.op != Op::FMul) return nullptr;
+    auto isTwice = [](const Instr* operand) {
+      return operand->op == Op::Pair && operand->args[0] == operand->args[1];
+    };
+    if (isTwice(instr.args[0]) == isTwice(instr.args[1])) return nullptr;
+    return instr.args[isTwice(instr.args[1])];
+  }
+  void multiply(const Instr& instr) {
+    const Instr* twice = singleFactor(instr);
+    if (!twice) return binary(MOp::FMul, instr);
+    const Instr* other = instr.args[instr.args[0] == twice];
+    emit({.op = MOp::FMul, .def = define(&instr), .a = reg(other), .b = reg(twice->args[0]),
+          .isPair = true, .bIsSingle = true});
+  }
+
   static bool isSmallShift(const Instr& instr) {
     return instr.op == Op::Shl && instr.args[1]->isConst() && (instr.args[1]->imm & 63) <= 4;
   }
@@ -323,7 +346,7 @@ class Selector {
     bool swaps = op == MOp::Add || op == MOp::Mul || op == MOp::And || op == MOp::Or ||
                  op == MOp::Xor;
     if (swaps && a->isConst()) std::swap(a, b);
-    MInstr out{.op = op, .def = define(&instr), .a = reg(a)};
+    MInstr out{.op = op, .def = define(&instr), .a = reg(a), .isPair = instr.ty == Ty::F64x2};
     if (b->isConst() && target_.fitsImmediate(op, b->imm)) {
       out.imm = b->imm;
     } else {
@@ -367,7 +390,7 @@ class Selector {
 
   void unary(MOp op, const Instr& instr) {
     Reg a = reg(instr.args[0]);
-    emit({.op = op, .def = define(&instr), .a = a});
+    emit({.op = op, .def = define(&instr), .a = a, .isPair = instr.ty == Ty::F64x2});
   }
 
   void guard(const Instr& instr, Reg a, Cond cond, Reg b, int64_t imm, Fn fail,
@@ -417,11 +440,14 @@ class Selector {
       case Op::Shr: return shift(instr);
       case Op::FAdd: return binary(MOp::FAdd, instr);
       case Op::FSub: return binary(MOp::FSub, instr);
-      case Op::FMul: return binary(MOp::FMul, instr);
+      case Op::FMul: return multiply(instr);
       case Op::FDiv: return binary(MOp::FDiv, instr);
       case Op::Neg: return unary(MOp::Neg, instr);
       case Op::FNeg: return unary(MOp::FNeg, instr);
       case Op::FSqrt: return unary(MOp::FSqrt, instr);
+      case Op::Pair: return binary(MOp::Pair, instr);
+      case Op::Half: return unary(instr.imm == 0 ? MOp::Move : MOp::SecondHalf, instr);
+      case Op::AddHalves: return unary(MOp::AddHalves, instr);
       case Op::IntToFloat: return unary(MOp::IntToFloat, instr);
       case Op::FloatToInt: return unary(MOp::FloatToInt, instr);
       case Op::FloatBits: return unary(MOp::FloatBits, instr);
@@ -677,10 +703,11 @@ class Selector {
 
   void load(const Instr& instr, int64_t offset) {
     Reg object = reg(instr.args[0]);
-    emit({.op = MOp::Load, .def = define(&instr), .a = object, .imm = offset});
+    emit({.op = MOp::Load, .def = define(&instr), .a = object, .imm = offset,
+          .isPair = instr.ty == Ty::F64x2});
   }
   void store(Reg object, int64_t offset, const Instr* value, MOp op = MOp::Store) {
-    MInstr out{.op = op, .a = object, .imm = offset};
+    MInstr out{.op = op, .a = object, .imm = offset, .isPair = value->ty == Ty::F64x2};
     content(out, value);
     emit(std::move(out));
   }

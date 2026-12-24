@@ -65,6 +65,9 @@ std::string name(Reg reg) {
   return reg >= kFirstFloat ? std::format("d{}", reg - kFirstFloat) : std::format("x{}", reg);
 }
 
+// A register with two floats, as an operand of a calculation.
+std::string pairName(Reg reg) { return std::format("v{}.2d", reg - kFirstFloat); }
+
 class Arm64Emitter : public Emitter {
  public:
   using Emitter::Emitter;
@@ -120,6 +123,19 @@ class Arm64Emitter : public Emitter {
     line("{} {}, [sp, x{}]", op, name(reg), kHelper);
   }
 
+  // The same for two floats, which can be anywhere.
+  void pairMemory(std::string_view op, Reg reg, std::string base, int64_t offset) {
+    bool isScaled = offset % 16 == 0 && offset <= 65520;
+    if (!isScaled && offset > 255) {
+      immediate(kHelper, offset);
+      line("add x{0}, {1}, x{0}", kHelper, base);
+      base = name(kHelper);
+      offset = 0;
+    }
+    std::string_view unscaled = offset % 16 == 0 ? "r" : "ur";
+    line("{}{} q{}, [{}, #{}]", op, unscaled, reg - kFirstFloat, base, offset);
+  }
+
   // --- Instructions ---
 
   void immediate(Reg reg, int64_t value) {
@@ -171,6 +187,26 @@ class Arm64Emitter : public Emitter {
     line("{} {}, {}", op, name(instr.def), name(instr.a));
   }
 
+  // Calculations with floats, or with two at a time.
+  void floats(std::string_view op, const MInstr& instr) {
+    auto text = [&](Reg reg) { return instr.isPair ? pairName(reg) : name(reg); };
+    std::string rest = instr.b == kNoReg ? "" : ", " + text(instr.b);
+    if (instr.bIsSingle) rest = std::format(", v{}.d[0]", instr.b - kFirstFloat);
+    line("{} {}, {}{}", op, text(instr.def), text(instr.a), rest);
+  }
+
+  // Loads, stores and copies of two floats at a time.
+  void movePair(const MInstr& instr) {
+    switch (instr.op) {
+      case MOp::Load: return pairMemory("ld", instr.def, name(instr.a), instr.imm);
+      case MOp::Store: return pairMemory("st", instr.c, name(instr.a), instr.imm);
+      case MOp::LoadSlot: return pairMemory("ld", instr.def, "sp", slotOffset(instr.imm));
+      case MOp::StoreSlot: return pairMemory("st", instr.a, "sp", slotOffset(instr.imm));
+      default: break;
+    }
+    line("mov v{}.16b, v{}.16b", instr.def - kFirstFloat, instr.a - kFirstFloat);
+  }
+
   void compare(const MInstr& instr) {
     if (instr.a >= kFirstFloat) {
       line("fcmp {}, {}", name(instr.a), name(instr.b));
@@ -206,7 +242,9 @@ class Arm64Emitter : public Emitter {
 
   void emit(const MInstr& instr) override {
     switch (instr.op) {
-      case MOp::Move: return two(instr.def >= kFirstFloat ? "fmov" : "mov", instr);
+      case MOp::Move:
+        if (instr.isPair) return movePair(instr);
+        return two(instr.def >= kFirstFloat ? "fmov" : "mov", instr);
       case MOp::MoveImm: return moveImmediate(instr);
       case MOp::Address: return address(name(instr.def), instr.symbol);
       case MOp::Add:
@@ -235,22 +273,30 @@ class Arm64Emitter : public Emitter {
       case MOp::Shr: return three("lsr", instr);
       case MOp::Neg: return two("neg", instr);
       case MOp::Not: return line("eor {}, {}, #1", name(instr.def), name(instr.a));
-      case MOp::FAdd: return three("fadd", instr);
-      case MOp::FSub: return three("fsub", instr);
-      case MOp::FMul: return three("fmul", instr);
-      case MOp::FDiv: return three("fdiv", instr);
-      case MOp::FNeg: return two("fneg", instr);
-      case MOp::FSqrt: return two("fsqrt", instr);
+      case MOp::FAdd: return floats("fadd", instr);
+      case MOp::FSub: return floats("fsub", instr);
+      case MOp::FMul: return floats("fmul", instr);
+      case MOp::FDiv: return floats("fdiv", instr);
+      case MOp::FNeg: return floats("fneg", instr);
+      case MOp::FSqrt: return floats("fsqrt", instr);
+      case MOp::Pair:
+        return line("zip1 {}, {}, {}", pairName(instr.def), pairName(instr.a), pairName(instr.b));
+      case MOp::SecondHalf:
+        return line("mov {}, v{}.d[1]", name(instr.def), instr.a - kFirstFloat);
+      case MOp::AddHalves: return line("faddp {}, {}", name(instr.def), pairName(instr.a));
       case MOp::IntToFloat: return two("scvtf", instr);
       case MOp::FloatToInt: return two("fcvtzs", instr);
       case MOp::FloatBits: return two("fmov", instr);
-      case MOp::Load: return line("ldr {}, {}", name(instr.def), place(instr));
+      case MOp::Load:
+        if (instr.isPair) return movePair(instr);
+        return line("ldr {}, {}", name(instr.def), place(instr));
       case MOp::LoadByte:
         return line("ldrb w{}, [{}, {}]", instr.def, name(instr.a), second(instr));
       case MOp::StoreByte:
         return line("strb {}, [{}, {}]", instr.c == kNoReg ? "wzr" : std::format("w{}", instr.c),
                     name(instr.a), second(instr));
       case MOp::Store:
+        if (instr.isPair) return movePair(instr);
         return line("str {}, {}", name(instr.c == kNoReg ? kZero : instr.c), place(instr));
       case MOp::LoadStatic: return staticMemory("ldr", instr.def, instr);
       case MOp::StoreStatic: return staticMemory("str", instr.a, instr);
@@ -261,8 +307,12 @@ class Arm64Emitter : public Emitter {
         compare(instr);
         return line("{} {}, {}, {}, {}", instr.def >= kFirstFloat ? "fcsel" : "csel",
                     name(instr.def), name(instr.c), name(instr.d), condition(instr.cond));
-      case MOp::LoadSlot: return memory("ldr", instr.def, slotOffset(instr.imm));
-      case MOp::StoreSlot: return memory("str", instr.a, slotOffset(instr.imm));
+      case MOp::LoadSlot:
+        if (instr.isPair) return movePair(instr);
+        return memory("ldr", instr.def, slotOffset(instr.imm));
+      case MOp::StoreSlot:
+        if (instr.isPair) return movePair(instr);
+        return memory("str", instr.a, slotOffset(instr.imm));
       case MOp::LoadIncoming:
         return line("ldr {}, [x29, #{}]", name(instr.def), 16 + 8 * instr.imm);
       case MOp::StoreOutgoing: return memory("str", instr.a, 8 * instr.imm);

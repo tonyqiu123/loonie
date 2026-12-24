@@ -32,7 +32,8 @@ std::string detail(const Function& function, const Instr& instr) {
   switch (instr.op) {
     case Op::Const: return constant(instr);
     case Op::String: return escaped(function.module->strings[instr.imm]);
-    case Op::Param: return std::to_string(instr.imm);
+    case Op::Param:
+    case Op::Half: return std::to_string(instr.imm);
     case Op::LocalGet:
     case Op::LocalSet: return "$" + function.locals[instr.imm].name;
     case Op::Call:
@@ -42,7 +43,12 @@ std::string detail(const Function& function, const Instr& instr) {
     case Op::EmptyVariant:
     case Op::NewArray: return instr.type->name;
     case Op::FieldGet:
-    case Op::FieldSet: return instr.type->name + "." + instr.type->fields[instr.imm].name;
+    case Op::FieldSet: {
+      const auto& fields = instr.type->fields;
+      Ty ty = instr.op == Op::FieldSet ? instr.args[1]->ty : instr.ty;
+      std::string first = std::format("{}.{}", instr.type->name, fields[instr.imm].name);
+      return ty == Ty::F64x2 ? std::format("{}+{}", first, fields[instr.imm + 1].name) : first;
+    }
     case Op::EnumGet: return std::format("{}.{}", instr.type->name, instr.imm - 1);
     case Op::Capture: return std::to_string(instr.imm);
     case Op::CheckGlobal:

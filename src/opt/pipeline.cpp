@@ -10,6 +10,7 @@
 #include "opt/inline.h"
 #include "opt/licm.h"
 #include "opt/mem2reg.h"
+#include "opt/pairs.h"
 #include "opt/recursion.h"
 #include "opt/rotation.h"
 #include "opt/scalars.h"
@@ -64,6 +65,9 @@ const std::vector<Pass> kPipeline = {
     // Late, because a branch tells the passes above more than a select does.
     {"if-conversion", convertBranches},
     {"simplify-cfg", simplifyCfg},
+    // Last, so that no other pass has to know about pairs.
+    {"float-pairs", pairFloats},
+    {"dce", removeDeadInstructions},
 };
 
 }  // namespace

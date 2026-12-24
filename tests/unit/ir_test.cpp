@@ -437,3 +437,43 @@ TEST(inline_closure_that_a_function_returns) {
   CHECK(script.find("call") == std::string::npos);
   CHECK(script.find("new.closure") == std::string::npos);
 }
+
+namespace {
+// The dump of a function with this body. a and b may be the same object.
+std::string withVectors(const std::string& body) {
+  return dumpOf("struct V { x: float, y: float, z: float }\n"
+                "fn f(a: V, b: V, m: float) -> float { " + body + " return 0.0; }", "f");
+}
+size_t pairsIn(const std::string& dump) {
+  size_t count = 0;
+  for (size_t at = 0; (at = dump.find(": f64x2 =", at)) != std::string::npos; ++at) ++count;
+  return count;
+}
+}  // namespace
+
+TEST(pairs_join_neighbouring_fields) {
+  for (std::string body : {"a.x = a.x - b.x * m; a.y = a.y - b.y * m;",
+                           "a.y = a.y - b.y * m; a.x = a.x - b.x * m;"}) {
+    // Two loads, m twice, a multiplication and a subtraction.
+    std::string dump = withVectors(body);
+    CHECK_EQ(pairsIn(dump), 5u);
+    CHECK(dump.find(": f64 = field.get") == std::string::npos);
+  }
+  std::string sum = withVectors("return b.x * b.x + b.y * b.y;");
+  CHECK_EQ(pairsIn(sum), 2u);
+  CHECK(sum.find("add_halves") != std::string::npos);
+}
+
+TEST(pairs_leave_what_has_to_stay_single) {
+  for (std::string body : {
+           "a.x = b.x; print(a.x); a.y = b.y;",       // somebody looks in between
+           "a.x = b.y; a.y = b.x;",                   // the second line may read what the first wrote
+           "a.x = b.x; a.y = b.x * b.y;",             // the same
+           "a.x = a.x + b.x; a.z = a.z + b.z;",       // no neighbours
+           "a.x = a.x + b.x; a.y = a.y - b.y;",       // nothing in common
+           "let x = b.x * m; a.x = x; a.y = x * m;",  // one needs the other
+           "a.x = m; a.y = b.z;",                     // not worth it
+       }) {
+    CHECK_EQ(pairsIn(withVectors(body)), 0u);
+  }
+}

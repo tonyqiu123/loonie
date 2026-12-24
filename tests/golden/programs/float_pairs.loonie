@@ -1,0 +1,229 @@
+// Neighbouring fields that are treated alike, so that two floats can share a register. Every
+// case here has a reason why that could go wrong.
+struct Body { x: float, y: float, z: float, vx: float, vy: float, vz: float, mass: float }
+
+fn show(name: string, b: Body) {
+  print(name, b.x, b.y, b.z, b.vx, b.vy, b.vz, b.mass);
+}
+
+// Both bodies can be the same one.
+fn pull(a: Body, b: Body, dt: float) {
+  let dx = a.x - b.x;
+  let dy = a.y - b.y;
+  let dz = a.z - b.z;
+  let squared = dx * dx + dy * dy + dz * dz;
+  let mag = dt / (squared * sqrt(squared));
+  a.vx = a.vx - dx * b.mass * mag;
+  a.vy = a.vy - dy * b.mass * mag;
+  a.vz = a.vz - dz * b.mass * mag;
+  b.vx = b.vx + dx * a.mass * mag;
+  b.vy = b.vy + dy * a.mass * mag;
+  b.vz = b.vz + dz * a.mass * mag;
+}
+
+let sun = Body(0.0, 0.1, 0.0, 0.0, 0.0, 0.0, 39.47);
+let earth = Body(1.0, 0.0, 0.25, 0.5, 6.25, 0.0, 0.0001);
+for i in 0..100 {
+  pull(sun, earth, 0.001);
+  for body in [sun, earth] {
+    body.x = body.x + 0.001 * body.vx;
+    body.y = body.y + 0.001 * body.vy;
+    body.z = body.z + 0.001 * body.vz;
+  }
+}
+show("sun", sun);
+show("earth", earth);
+pull(sun, sun, 0.001);
+show("itself", sun);
+
+// The second field first.
+fn backwards(a: Body, b: Body) {
+  a.y = b.y * 3.0;
+  a.x = b.x * 3.0;
+}
+
+// What the first line has written, the second one reads if a and b are the same.
+fn exchange(a: Body, b: Body) {
+  a.x = b.y;
+  a.y = b.x;
+}
+fn chain(a: Body, b: Body) {
+  a.x = b.x + 1.0;
+  a.y = b.x + b.y;
+}
+fn shifted(a: Body, b: Body) {
+  a.y = b.x * 2.0;
+  a.z = b.y * 2.0;
+}
+let one = Body(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0);
+let two = Body(1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5);
+for change in [backwards, exchange, chain, shifted] {
+  change(one, two);
+  show("two bodies", one);
+  change(two, two);
+  show("one body", two);
+}
+
+// Somebody looks at the fields when only one of them has changed.
+fn inBetween(a: Body, factor: float) {
+  a.x = a.x * factor;
+  show("in between", a);
+  a.y = a.y * factor;
+}
+inBetween(one, 2.0);
+show("after", one);
+
+// One half is also needed on its own, and even before the other one exists.
+fn halves(a: Body, b: Body) -> float {
+  let dx = a.x - b.x;
+  let early = dx * 10.0;
+  let dy = a.y - b.y;
+  a.vx = dx / 3.0;
+  a.vy = dy / 3.0;
+  return early + dx - dy;
+}
+print(halves(one, two));
+show("halves", one);
+
+// Values that are neither big nor small, and how they are rounded.
+let zero = 0.0;
+let special = [
+  0.0,
+  -0.0,
+  1.0 / zero,
+  -1.0 / zero,
+  zero / zero,
+  5e-324,
+  1.7976931348623157e308,
+  0.1,
+];
+for x in special {
+  for y in special {
+    let a = Body(x, y, 0.0, y, x, 0.0, 0.0);
+    a.x = a.x + a.vx;
+    a.y = a.y + a.vy;
+    show("add", a);
+    a.x = -(a.vx * 3.0);
+    a.y = -(a.vy * 3.0);
+    show("negate", a);
+    a.vx = sqrt(a.vx) / a.x;
+    a.vy = sqrt(a.vy) / a.y;
+    show("divide", a);
+    print(a.vx - a.vy, a.x * a.x + a.y * a.y);
+  }
+}
+
+// Pairs that are needed again after a call, and more of them than there are registers.
+fn far(a: Body, b: Body, factor: float) -> float {
+  let total = 0.0;
+  for i in 0..3 {
+    let dx = a.x - b.x;
+    let dy = a.y - b.y;
+    let ex = a.vx - b.vx;
+    let ey = a.vy - b.vy;
+    let fx = a.x * b.vx;
+    let fy = a.y * b.vy;
+    print(total);
+    a.x = dx * factor + ex / fx;
+    a.y = dy * factor + ey / fy;
+    a.vx = ex * factor - dx * fx;
+    a.vy = ey * factor - dy * fy;
+    total += a.x * b.x + a.y * b.y;
+  }
+  return total;
+}
+print(far(earth, two, 0.5));
+show("far", earth);
+
+// Fields that are far away from the start of the object, at odd and even places.
+struct Wide {
+  f0: float,
+  f1: float,
+  f2: float,
+  f3: float,
+  f4: float,
+  f5: float,
+  f6: float,
+  f7: float,
+  f8: float,
+  f9: float,
+  f10: float,
+  f11: float,
+  f12: float,
+  f13: float,
+  f14: float,
+  f15: float,
+  f16: float,
+  f17: float,
+  f18: float,
+  f19: float,
+  f20: float,
+  f21: float,
+  f22: float,
+  f23: float,
+  f24: float,
+  f25: float,
+  f26: float,
+  f27: float,
+  f28: float,
+  f29: float,
+  f30: float,
+  f31: float,
+  f32: float,
+  f33: float,
+  f34: float,
+  f35: float,
+  f36: float,
+  f37: float,
+  f38: float,
+  f39: float,
+}
+let w = Wide(
+  0.5,
+  1.5,
+  2.5,
+  3.5,
+  4.5,
+  5.5,
+  6.5,
+  7.5,
+  8.5,
+  9.5,
+  10.5,
+  11.5,
+  12.5,
+  13.5,
+  14.5,
+  15.5,
+  16.5,
+  17.5,
+  18.5,
+  19.5,
+  20.5,
+  21.5,
+  22.5,
+  23.5,
+  24.5,
+  25.5,
+  26.5,
+  27.5,
+  28.5,
+  29.5,
+  30.5,
+  31.5,
+  32.5,
+  33.5,
+  34.5,
+  35.5,
+  36.5,
+  37.5,
+  38.5,
+  39.5,
+);
+for i in 0..3 {
+  w.f34 = w.f34 * 0.5 + w.f0;
+  w.f35 = w.f35 * 0.5 + w.f1;
+  w.f37 = w.f37 * 0.5 + w.f1;
+  w.f38 = w.f38 * 0.5 + w.f2;
+}
+print(w.f33, w.f34, w.f35, w.f36, w.f37, w.f38, w.f39);

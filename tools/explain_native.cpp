@@ -47,6 +47,8 @@ constexpr std::array kPassNotes = {
                                   "of loops that stay inside an array."},
     PassNote{"if-conversion", "Where two ways differ only in a value, both are computed and a select "
                               "picks one, so the processor has no branch to guess."},
+    PassNote{"float-pairs", "Where two neighbouring fields are treated alike, one instruction "
+                            "calculates with both floats at once."},
     PassNote{"bypass-checks", "Everything uses the operand of a check and not its result, so a "
                               "checked value needs one register. Nothing may move after this."},
 };

@@ -17,7 +17,7 @@ namespace loonie::ir {
 
 // The machine-level type of a value. The language type is gone by now, except
 // where the garbage collector or the optimizer needs it (Instr::type).
-enum class Ty : uint8_t { Void, I64, F64, Bool, Ref };
+enum class Ty : uint8_t { Void, I64, F64, Bool, Ref, F64x2 };  // the last one is two floats
 Ty lowered(const Type* type);
 
 // What the optimizer may assume about an instruction.
@@ -64,12 +64,16 @@ enum Trait : unsigned {
   X(Shl, "shl", kPure) /* shifts use the low 6 bits of the count */             \
   X(Sar, "sar", kPure) /* keeps the sign */                                     \
   X(Shr, "shr", kPure) /* fills with zeros */                                   \
+  /* Of two floats, or of two pairs (F64x2). Then each half is on its own */    \
   X(FAdd, "fadd", kPure)                                                        \
   X(FSub, "fsub", kPure)                                                        \
   X(FMul, "fmul", kPure)                                                        \
   X(FDiv, "fdiv", kPure)                                                        \
   X(FNeg, "fneg", kPure)                                                        \
   X(FSqrt, "fsqrt", kPure)                                                      \
+  X(Pair, "pair", kPure) /* two floats in one register */                       \
+  X(Half, "half", kPure) /* of a pair; imm: 0 or 1 */                           \
+  X(AddHalves, "add_halves", kPure)                                             \
   X(Lt, "lt", kPure)                                                            \
   X(Le, "le", kPure)                                                            \
   X(Eq, "eq", kPure) /* also bools and references */                            \
@@ -89,6 +93,7 @@ enum Trait : unsigned {
   X(NewArray, "new.array", kAlloc) /* type; operands: the items */              \
   X(NewClosure, "new.closure", kAlloc) /* imm: function; operands: captures */  \
   X(NewCell, "new.cell", kAlloc) /* operand: the first value */                 \
+  /* A pair is this field and the next one */                                   \
   X(FieldGet, "field.get", kRead) /* type: the struct; imm: which field */      \
   X(FieldSet, "field.set", kWrite) /* struct, value */                          \
   /* An enum never changes, so nothing here counts as a read of memory. The last */ \

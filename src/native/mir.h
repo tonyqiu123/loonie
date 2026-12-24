@@ -43,7 +43,10 @@ enum class MOp : uint8_t {
   MulAdd, MulSub,                 // def = c + a * b, def = c - a * b. Only on arm64
   And, Or, Xor, Shl, Sar, Shr,
   Neg, Not,                       // Not is for bools: def = a ^ 1
-  FAdd, FSub, FMul, FDiv, FNeg, FSqrt,
+  FAdd, FSub, FMul, FDiv, FNeg, FSqrt,  // of both halves if `isPair`
+  Pair,         // def = the floats a and b in one register
+  SecondHalf,   // def = the float that is the second half of a. The first one needs only a Move
+  AddHalves,    // def = the first half of a + the second one
   IntToFloat, FloatToInt,
   FloatBits,    // def = the bits of the float a
   Load,         // def = the word at a + (b * 8 or imm)
@@ -87,6 +90,11 @@ struct MInstr {
   // b is first shifted to the left by `imm`. Only on arm64, and only for Add, Sub, And,
   // Or and Xor.
   bool bIsShifted = false;
+  // Works on two floats at a time: calculations, Load, Store, Move and the slots. The other
+  // one is in the next word.
+  bool isPair = false;
+  // b is a single float for both halves of a. Only on arm64, and only for FMul.
+  bool bIsSingle = false;
   Cond cond = Cond::Equal;
   std::string symbol;
   runtime::Fn fail = {};
@@ -129,6 +137,7 @@ struct MFunction {
   std::vector<MBlock> blocks;  // in the order they are laid out
   std::vector<bool> isRef;     // by virtual register, counted from kFirstVirtual
   std::vector<bool> isFloat;
+  std::vector<bool> isPair;    // of floats. These have isFloat, too
   std::vector<Position> positions;
 
   // Set by the register allocator.
@@ -137,14 +146,16 @@ struct MFunction {
   RegMask savedRegisters = 0;                // callee-saved registers that are in use
   int outgoingWords = 0;                     // the most argument words that any call needs
 
-  Reg newRegister(bool asFloat, bool asRef = false) {
-    isFloat.push_back(asFloat);
+  Reg newRegister(bool asFloat, bool asRef = false, bool asPair = false) {
+    isFloat.push_back(asFloat || asPair);
     isRef.push_back(asRef);
+    isPair.push_back(asPair);
     return kFirstVirtual + static_cast<int>(isFloat.size()) - 1;
   }
   bool floatRegister(Reg reg) const {
     return isVirtual(reg) ? isFloat[reg - kFirstVirtual] : reg >= kFirstFloat;
   }
+  bool holdsPair(Reg reg) const { return isVirtual(reg) && isPair[reg - kFirstVirtual]; }
 };
 
 // What the shared parts of the back end need to know about a processor.

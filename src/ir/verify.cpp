@@ -12,8 +12,8 @@ namespace loonie::ir {
 namespace {
 
 // Types of the operands and the result, written like in runtime/abi.h: i = I64,
-// f = F64, b = Bool, r = Ref, v = Void, ? = any. A result of 0 means that other rules
-// apply.
+// f = F64, b = Bool, r = Ref, v = Void, ? = any. p is a pair of floats, and F is one or the
+// other, but the same everywhere. A result of 0 means that other rules apply.
 struct Signature {
   std::string_view args;
   char result;
@@ -39,9 +39,12 @@ Signature signature(Op op) {
     case Op::FAdd:
     case Op::FSub:
     case Op::FMul:
-    case Op::FDiv: return {"ff", 'f'};
+    case Op::FDiv: return {"FF", 'F'};
     case Op::FNeg:
-    case Op::FSqrt:
+    case Op::FSqrt: return {"F", 'F'};
+    case Op::Pair: return {"ff", 'p'};
+    case Op::Half:
+    case Op::AddHalves: return {"p", 'f'};
     case Op::CheckFits: return {"f", 'f'};
     case Op::Lt:
     case Op::Le: return {"ii", 'b'};
@@ -94,6 +97,8 @@ bool matches(char code, Ty ty) {
   switch (code) {
     case 'i': return ty == Ty::I64;
     case 'f': return ty == Ty::F64;
+    case 'p': return ty == Ty::F64x2;
+    case 'F': return ty == Ty::F64 || ty == Ty::F64x2;
     case 'b': return ty == Ty::Bool;
     case 'r': return ty == Ty::Ref;
     case 'v': return ty == Ty::Void;
@@ -144,7 +149,9 @@ class Verifier {
     if (Signature want = signature(instr.op); want.result) {
       if (instr.args.size() != want.args.size()) return fail(block, &instr, "operand count");
       for (size_t i = 0; i < want.args.size(); ++i) {
-        if (!matches(want.args[i], instr.args[i]->ty)) fail(block, &instr, "operand type");
+        Ty ty = instr.args[i]->ty;
+        bool isSame = want.args[i] != 'F' || ty == instr.ty;
+        if (!matches(want.args[i], ty) || !isSame) fail(block, &instr, "operand type");
       }
       if (!matches(want.result, instr.ty)) fail(block, &instr, "result type");
     }
@@ -196,9 +203,13 @@ class Verifier {
       case Op::FieldGet:
       case Op::EnumGet:
       case Op::FieldSet: {
-        Ty field = lowered(instr.type->fields[instr.imm].type);
+        const auto& fields = instr.type->fields;
         Ty value = instr.op == Op::FieldSet ? instr.args[1]->ty : instr.ty;
-        if (value != field) fail(block, &instr, "field type");
+        bool isPair = value == Ty::F64x2;
+        for (size_t i = instr.imm; i <= static_cast<size_t>(instr.imm + isPair); ++i) {
+          bool ok = i < fields.size() && lowered(fields[i].type) == (isPair ? Ty::F64 : value);
+          if (!ok) fail(block, &instr, "field type");
+        }
         break;
       }
       case Op::CallClosure:

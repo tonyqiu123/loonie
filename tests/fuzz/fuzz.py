@@ -73,6 +73,7 @@ impl<A, B> Two<A, B> {
   fn swapped(self) -> Two<B, A> { return Two(self.second, self.first); }
   fn of(a: A, b: B) -> Two<A, B> { return Two(a, b); }
 }
+struct Point { x: float, y: float, z: float, w: float }
 struct Cells { items: [int] }
 impl Cells {
   fn at(self, i: int) -> int { return self.items[i & 1]; }
@@ -101,7 +102,7 @@ class Generator:
     """Builds one random, type-correct program that always ends."""
 
     TYPES = ["int", "float", "bool", "char", "string", "[int]", "[string]", "Pair", "Cells",
-             "fn(int) -> int", *ENUMS, *TUPLES, *CONTAINERS]
+             "Point", "fn(int) -> int", *ENUMS, *TUPLES, *CONTAINERS]
 
     def __init__(self, rng, module):
         self.rng = rng
@@ -142,6 +143,8 @@ class Generator:
             return f'Pair({self.literal("int")}, {self.literal("string")}, None)'
         if type_ == "Cells":
             return f'Cells([{self.literal("int")}, {self.literal("int")}])'
+        if type_ == "Point":
+            return f"Point({', '.join(self.literal('float') for _ in range(4))})"
         if type_ in TUPLES:
             return f"({', '.join(self.literal(t) for t in TUPLES[type_])})"
         if type_ in CONTAINERS:
@@ -291,6 +294,8 @@ class Generator:
             return self.container(type_, e)
         if type_ == "Cells":
             return f"Cells([{e('int')}, {e('int')}])"
+        if type_ == "Point":
+            return f"Point({', '.join(e('float') for _ in range(4))})"
         if type_ == "int":
             divisor = e("int") if r.random() < 0.05 else r.choice(["1", "3", "-1", "10"])
             return r.choice([
@@ -319,6 +324,7 @@ class Generator:
                 lambda: f"-{e('float')}",
                 lambda: f"float({e('int')})",
                 lambda: f"sqrt({e('float')})",
+                lambda: f"{e('Point')}.{r.choice('xyzw')}",
                 lambda: f"math.{r.choice(['floor', 'ceil', 'round'])}({e('float')})",
             ])()
         if type_ == "bool":
@@ -515,12 +521,41 @@ class Generator:
         return (text + f'let {c} = {a} + "1"; let {d} = {a} + "22"; {b} += "3"; '
                 f"print({a}, {b}, {c}, {d}, {lines});")
 
+    def change_points(self):
+        """Does nearly the same to all fields of a point, which may be the one that it reads."""
+        r = self.rng
+        a, b = self.pick("Point"), self.pick("Point")
+        if not a or r.random() < 0.2:
+            a = self.fresh("p")
+            text = f"let {a} = {self.expr('Point', 1)};"
+            self.declare(a, "Point")
+            return text
+        m, d, factor = self.fresh("m"), self.fresh("d"), self.expr("float", 1)
+        inner, outer = r.choice("+-*/"), r.choice("+-*/")
+        change = r.choice([
+            f"{a}.F = {a}.F {outer} {b}.F {inner} {m};",
+            f"{a}.F = {b}.F;",
+            f"{a}.F = {b}.N {inner} {m};",
+            f"{a}.F = {m} {outer} -{a}.F {inner} sqrt({b}.F);",
+            f"let {d}F = {a}.F - {b}.F; {a}.F = {d}F {outer} {m}; {b}.F = {d}F {inner} {d}F;"])
+        fields = "xyzw"[r.randint(0, 2):]
+        lines = [change.replace("F", f).replace("N", "yzwx"["xyzw".index(f)]) for f in fields]
+        if r.random() < 0.3:
+            r.shuffle(lines)
+        if r.random() < 0.3:
+            self.scopes.append([])
+            lines.insert(r.randint(0, len(lines)), self.statement())
+            self.scopes.pop()
+        sums = " + ".join(f"{a}.{f} * {b}.{f}" for f in fields)
+        shown = ", ".join(f"{p}.{f}" for p in (a, b) for f in "xyzw")
+        return f"{{ let {m} = {factor}; {' '.join(lines)} print({sums}, {shown}); }}"
+
     def statement(self):
         r = self.rng
         kind = r.choice(["let", "let", "assign", "assign", "compound", "if", "for", "while", "each", "print",
                          "const", "push", "item", "field", "block", "local", "leave", "match", "match",
                          "if let", "while let", "let else", "early", "assert",
-                         "take apart", "at once", "change", "change", "build"])
+                         "take apart", "at once", "change", "change", "build", "points"])
         depth = r.randint(1, 3)
         if kind in ("for", "while", "each", "while let") and self.loops >= 2:
             kind = "print"
@@ -641,6 +676,8 @@ class Generator:
             return f"{text} print({name}({self.expr(type_, depth)}));"
         if kind == "build" and self.loops == 0:
             return self.build_text()
+        if kind == "points":
+            return self.change_points()
         if kind == "local":
             name = self.fresh("g")
             function = self.lambda_(has_type=True).replace("fn(", f"fn {name}(", 1)

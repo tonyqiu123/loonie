@@ -24,7 +24,7 @@ unsigned traits(Op op) {
 }
 
 std::string_view name(Ty ty) {
-  constexpr std::string_view names[] = {"void", "i64", "f64", "bool", "ref"};
+  constexpr std::string_view names[] = {"void", "i64", "f64", "bool", "ref", "f64x2"};
   return names[static_cast<int>(ty)];
 }
 
