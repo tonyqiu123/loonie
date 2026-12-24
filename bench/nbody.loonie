@@ -83,5 +83,5 @@ fn offsetMomentum(bodies: [Body]) {
 let bodies = planets();
 offsetMomentum(bodies);
 print(energy(bodies));
-for step in 0..100000 { advance(bodies, 0.01); }
+for step in 0..500000 { advance(bodies, 0.01); }
 print(energy(bodies));

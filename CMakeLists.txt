@@ -11,7 +11,9 @@ endif()
 option(LOONIE_SANITIZE "Build with AddressSanitizer and UBSan" OFF)
 option(LOONIE_SWITCH_DISPATCH "Use a switch in the VM instead of computed goto" OFF)
 
-add_compile_options(-Wall -Wextra -Wpedantic -Werror)
+# Leaving fields out of `{.name = value}` on purpose is common here: they get
+# their defaults.
+add_compile_options(-Wall -Wextra -Wpedantic -Werror -Wno-missing-field-initializers)
 if(LOONIE_SANITIZE)
   add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
   add_link_options(-fsanitize=address,undefined)

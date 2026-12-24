@@ -14,4 +14,4 @@ fn countLetter(text: string, letter: string) -> int {
   return count;
 }
 
-print(countLetter(build(100000), "c"));
+print(countLetter(build(200000), "c"));

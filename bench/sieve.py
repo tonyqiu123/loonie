@@ -12,4 +12,4 @@ def count_primes(limit):
     return count
 
 
-print(count_primes(5000000))
+print(count_primes(10000000))

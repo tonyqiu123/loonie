@@ -11,7 +11,7 @@ fn count(tree: Tree) -> int {
   return 1 + count(tree.left) + count(tree.right);
 }
 
-let maxDepth = 14;
+let maxDepth = 16;
 let longLived = build(maxDepth);
 let depth = 4;
 while depth <= maxDepth {

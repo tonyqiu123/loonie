@@ -15,4 +15,4 @@ fn countPrimes(limit: int) -> int {
   return count;
 }
 
-print(countPrimes(5000000));
+print(countPrimes(10000000));

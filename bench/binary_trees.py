@@ -20,7 +20,7 @@ def count(tree):
 
 
 def main():
-    max_depth = 14
+    max_depth = 16
     long_lived = build(max_depth)
     depth = 4
     while depth <= max_depth:

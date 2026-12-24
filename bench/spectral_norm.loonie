@@ -38,4 +38,4 @@ fn spectralNorm(n: int) -> float {
   return sqrt(vBv / vv);
 }
 
-print(spectralNorm(300));
+print(spectralNorm(700));
