@@ -1,5 +1,6 @@
 assert
 control-flow
+let_else_too_early
 modules
 panic
 std_math

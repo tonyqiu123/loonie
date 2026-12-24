@@ -20,9 +20,10 @@ std::string join(const std::vector<std::string>& items) {
   return text;
 }
 
-void collectVariables(const Pattern& pattern, std::vector<Symbol*>& out) {
-  if (pattern.variable) out.push_back(pattern.variable);
-  for (const Pattern& part : pattern.parts) collectVariables(part, out);
+// The places in the pattern that name a variable.
+void collectVariables(Pattern& pattern, std::vector<Symbol**>& out) {
+  if (pattern.variable) out.push_back(&pattern.variable);
+  for (Pattern& part : pattern.parts) collectVariables(part, out);
 }
 
 }  // namespace
@@ -211,7 +212,9 @@ StmtNode Checker::check(const syntax::WhileLetStmt& n, const syntax::Stmt& s) {
 }
 
 // The variables belong to the scope around the statement, so statements() puts what
-// this returns there without a block.
+// this returns there without a block. The match works on variables of its own, because a
+// global counts as set from its `let` on, and the block after else can still use functions
+// that read it.
 StmtNode Checker::check(const syntax::LetElseStmt& n, const syntax::Stmt& s) {
   ExprPtr value = infer(*n.init);
   bool before = reachable_;
@@ -225,14 +228,25 @@ StmtNode Checker::check(const syntax::LetElseStmt& n, const syntax::Stmt& s) {
   arms[0].pattern = check(n.pattern, value->type);
   arms[0].isDeclared = true;
 
-  std::vector<Symbol*> variables;
-  collectVariables(arms[0].pattern, variables);
+  std::vector<Symbol**> places;
+  collectVariables(arms[0].pattern, places);
+  std::vector<std::pair<Symbol*, Symbol*>> variables;  // the hidden one first
+  for (Symbol** place : places) {
+    Symbol* symbol = *place;
+    *place = newSymbol(symbol->name, symbol->type, Symbol::Kind::Variable, symbol->loc);
+    variables.push_back({*place, symbol});
+  }
+  // All of them get the same place, because check() sorts the top level by that.
   BlockStmt result;
-  auto add = [&](Loc loc, StmtNode node) {
-    result.body.push_back(std::make_unique<Stmt>(Stmt{loc, s.range, std::move(node)}));
+  auto add = [&](StmtNode node) {
+    result.body.push_back(std::make_unique<Stmt>(Stmt{s.loc, s.range, std::move(node)}));
   };
-  for (Symbol* variable : variables) add(variable->loc, LetStmt{nullptr, variable});
-  add(s.loc, BlockStmt{lower(std::move(value), std::move(arms), n.pattern.loc, false)});
+  for (auto [hidden, variable] : variables) add(LetStmt{nullptr, hidden});
+  add(BlockStmt{lower(std::move(value), std::move(arms), n.pattern.loc, false)});
+  for (auto [hidden, variable] : variables) {
+    ExprPtr read = std::make_unique<Expr>(Expr{hidden->loc, s.range, hidden->type, Name{hidden}});
+    add(LetStmt{std::move(read), variable});
+  }
   return result;
 }
 
