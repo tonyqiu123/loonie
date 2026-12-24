@@ -153,6 +153,11 @@ class Checker {
   // A program can declare the names of the prelude again.
   bool isPrelude(Loc loc) const { return loc.file <= lastPreludeFile_; }
 
+  // Names that start with _ (privacy.cpp)
+  bool isVisible(const std::string& name, Loc declared, Loc used) const;
+  bool mayUse(const syntax::Ident& name, Loc declared, const std::string& owner);
+  bool mayUseFields(const Declaration& decl, Loc used, bool isPattern);
+
   // Declarations (declarations.cpp)
   void declareTypes(const syntax::Block& program);
   void declareConstants(const syntax::Block& program);
@@ -400,6 +405,7 @@ class Checker {
   std::set<std::pair<const Type*, int>> asking_;              // what fitsInterface() is asking
   std::map<size_t, int> tuples_;                 // the numbers of their declarations, by size
   std::deque<syntax::StructStmt> tupleSyntax_;
+  std::set<int> moduleFiles_;  // the imported ones
   int lastPreludeFile_ = -1;  // they are the first files of a session
   Names prelude_;  // what every file starts with
   std::vector<std::shared_ptr<const Names>> modules_;

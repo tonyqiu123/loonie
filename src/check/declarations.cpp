@@ -123,7 +123,7 @@ void Checker::declareTypes(const syntax::Block& program) {
     Types asking;
     if (canExist(decl.gives, asking)) continue;
     error({Code::CannotExist, decl.loc,
-           std::format("making a {0} takes another {0}, so there can never be one", decl.name),
+           std::format("every {0} would need another {0} first, so there can never be one", decl.name),
            "write ? behind the type of a part that may be missing, as in next: Node?"});
   }
 }

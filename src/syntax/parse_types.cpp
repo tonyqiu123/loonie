@@ -182,8 +182,9 @@ Type Parser::plainType() {
   if (!at(Tok::Identifier)) {
     fail({Code::ExpectedType, loc, std::format("expected a type, found {}", found())});
   }
-  auto [nameLoc, module, name] = path("for the type");
+  auto [nameLoc, module, name, moduleLoc] = path("for the type");
   Type named{.loc = nameLoc, .name = std::move(name), .module = std::move(module)};
+  named.moduleLoc = moduleLoc;
   named.args = typeArguments();
   return named;
 }

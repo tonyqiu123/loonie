@@ -15,10 +15,12 @@ error[E105]: expected ';' after the expression, found '}'
   |
 8 | if a == 8 { a }
   |              ^
+  = help: a function gives back a value with 'return'
 
 error[E105]: expected ';' after the expression, found '}'
  --> block_value_unused.loonie:9:18
   |
 9 | fn f() -> int { a }
   |                  ^
+  = help: a function gives back a value with 'return'
 exit code 65

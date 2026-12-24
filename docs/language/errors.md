@@ -426,6 +426,25 @@ error[E212]: an imported file can only declare things
   = help: put this into a function, or into the file that you start
 ```
 
+## E213: a private name
+
+A name that starts with `_` belongs to its file. That goes for functions and types, and also
+for fields and methods. A struct with such a field can only be made in its own file, so that
+nobody can put one together that does not work.
+
+```loonie
+let ages = Map<string, int>();
+```
+
+```output
+error[E213]: 'Map' has private fields, so only its own file can write Map(...)
+ --> example.loonie:1:12
+  |
+1 | let ages = Map<string, int>();
+  |            ^~~
+  = help: Map.new() makes one
+```
+
 ## E301: the wrong type
 
 ```loonie
@@ -685,7 +704,7 @@ struct Node { value: int, next: Node }
 ```
 
 ```output
-error[E316]: making a Node takes another Node, so there can never be one
+error[E316]: every Node would need another Node first, so there can never be one
  --> example.loonie:1:8
   |
 1 | struct Node { value: int, next: Node }

@@ -52,7 +52,7 @@ void Checker::declareInterfaceFunctions() {
 }
 
 void Checker::declareBounds(const syntax::TypeParam& param, const Type* type) {
-  for (const auto& [loc, module, name] : param.bounds) {
+  for (const auto& [loc, module, name, _] : param.bounds) {
     const Names& names = namesIn(module);
     auto found = names.interfaces.find(name);
     if (found != names.interfaces.end()) {

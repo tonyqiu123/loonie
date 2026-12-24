@@ -262,7 +262,9 @@ ExprPtr Checker::callOf(Callee callee, const syntax::Expr& name,
   const Declaration& decl = declarations_[callee.declaration];
   size_t takes = decl.takes[callee.variant].size() - (self ? 1 : 0);
   bool isWrong = false;
-  if (decl.enumeration && takes == 0 && std::holds_alternative<syntax::Call>(e.node)) {
+  if (!mayUseFields(decl, e.loc, false)) {
+    isWrong = true;
+  } else if (decl.enumeration && takes == 0 && std::holds_alternative<syntax::Call>(e.node)) {
     error({Code::WrongArgumentCount, e.loc,
            std::format("'{}' has no values inside", nameOf(callee)),
            std::format("write {} without parentheses", nameOf(callee))});

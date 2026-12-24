@@ -112,6 +112,10 @@ Pattern Checker::checkVariant(const syntax::Pattern& p, const Type* type, bool c
     inside = variant->payload;
     recordUse(p.loc, variant->loc);
   } else if (type->is(Kind::Struct) && p.owner.empty() && p.name == decl->name) {
+    if (!mayUseFields(*decl, p.loc, true)) {
+      result.hasError = true;
+      return result;
+    }
     for (const FieldInfo& field : type->fields) inside.push_back(field.type);
     recordUse(p.loc, decl->loc);
   } else {

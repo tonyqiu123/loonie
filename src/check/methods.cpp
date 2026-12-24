@@ -143,9 +143,9 @@ std::optional<Checker::Callee> Checker::functionOf(const syntax::Name& type,
       }
       if (other == name.text) {
         recordUse(name.loc, decl.loc);
-        return Callee{*number};
+        return Callee{mayUse(name, decl.loc, type.name) ? *number : -1};
       }
-      known[other] = decl.loc;
+      if (isVisible(other, decl.loc, name.loc)) known[other] = decl.loc;
     }
   }
   if (!isDeclared) return std::nullopt;

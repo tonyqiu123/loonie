@@ -54,7 +54,7 @@ class Parser {
   Ident identifier(std::string_view where);
   // The name of a declaration that can be in an imported file.
   Path path(std::string_view where);
-  void semicolon(std::string_view after);
+  void semicolon(std::string_view after, std::string help = "");
   std::string found() const;
 
   // Where a statement stands. The last one in a ValueBlock can be a value without a ';'.

@@ -39,6 +39,7 @@ namespace loonie {
   X(NoSuchFile, "E210")           \
   X(ImportCycle, "E211")          \
   X(OnlyDeclarations, "E212")     \
+  X(PrivateName, "E213")          \
   X(WrongType, "E301")            \
   X(OperatorType, "E302")         \
   X(WrongArgumentCount, "E303")   \

@@ -1,39 +1,39 @@
-error[E316]: making a Node takes another Node, so there can never be one
+error[E316]: every Node would need another Node first, so there can never be one
  --> endless_structs.loonie:2:8
   |
 2 | struct Node { value: int, next: Node }
   |        ^~~~
   = help: write ? behind the type of a part that may be missing, as in next: Node?
 
-error[E316]: making a Husband takes another Husband, so there can never be one
+error[E316]: every Husband would need another Husband first, so there can never be one
  --> endless_structs.loonie:3:8
   |
 3 | struct Husband { wife: Wife }
   |        ^~~~~~~
   = help: write ? behind the type of a part that may be missing, as in next: Node?
 
-error[E316]: making a Wife takes another Wife, so there can never be one
+error[E316]: every Wife would need another Wife first, so there can never be one
  --> endless_structs.loonie:4:8
   |
 4 | struct Wife { husband: Husband }
   |        ^~~~
   = help: write ? behind the type of a part that may be missing, as in next: Node?
 
-error[E316]: making a Chain takes another Chain, so there can never be one
+error[E316]: every Chain would need another Chain first, so there can never be one
  --> endless_structs.loonie:5:6
   |
 5 | enum Chain { Link(Chain), Links(int, Chain) }
   |      ^~~~~
   = help: write ? behind the type of a part that may be missing, as in next: Node?
 
-error[E316]: making a Wrapped takes another Wrapped, so there can never be one
+error[E316]: every Wrapped would need another Wrapped first, so there can never be one
  --> endless_structs.loonie:6:8
   |
 6 | struct Wrapped { inside: (int, Wrapped) }
   |        ^~~~~~~
   = help: write ? behind the type of a part that may be missing, as in next: Node?
 
-error[E316]: making a Box takes another Box, so there can never be one
+error[E316]: every Box would need another Box first, so there can never be one
  --> endless_structs.loonie:7:8
   |
 7 | struct Box<T> { value: T, other: Box<T> }

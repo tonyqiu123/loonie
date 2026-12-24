@@ -91,6 +91,14 @@ TEST(vm_keeps_methods_between_repl_entries) {
   CHECK_EQ(repl.enter("four(1)"), "error: int does not fit Twice, which 'four' needs");
 }
 
+TEST(vm_sees_private_names_of_earlier_repl_lines) {
+  Repl repl;
+  CHECK_EQ(repl.enter("struct Counter { _count: int }"), "");
+  CHECK_EQ(repl.enter("Counter(4)._count"), "4\n");
+  CHECK_EQ(repl.enter("Set<int>()"),
+           "error: 'Set' has private fields, so only its own file can write Set(...)");
+}
+
 TEST(vm_imports_at_any_time_in_the_repl) {
   Repl repl;
   CHECK_EQ(repl.enter("let x = 1;"), "");

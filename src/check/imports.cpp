@@ -32,6 +32,7 @@ int Checker::addModule(syntax::Block program, const std::vector<int>& imports, b
                      "put this into a function, or into the file that you start"});
   }
   int file = program.empty() ? -1 : program.front()->loc.file;
+  moduleFiles_.insert(file);
   Names outer = std::exchange(names_, prelude_);
   // Methods belong to types and not to files. Everybody who has the object can use them.
   names_.methods = std::move(outer.methods);

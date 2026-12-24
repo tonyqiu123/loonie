@@ -37,7 +37,12 @@ ExprPtr Checker::infer(const syntax::Call& n, const syntax::Expr& e, const Type*
   if (const auto* field = std::get_if<syntax::Field>(&n.callee->node)) {
     ExprPtr object = infer(*field->object);
     if (int method = methodOf(object->type, field->name.text); method >= 0) {
-      recordUse(field->name.loc, declarations_[method].loc);
+      Loc declared = declarations_[method].loc;
+      recordUse(field->name.loc, declared);
+      if (!mayUse(field->name, declared, object->type->name)) {
+        for (const auto& arg : n.args) infer(*arg, types_.errorType);
+        return placeholder(e, types_.errorType);
+      }
       return callOf({method}, *n.callee, n.args, e, expected, std::move(object));
     }
     callee = fieldOf(std::move(object), *field, *n.callee, true);

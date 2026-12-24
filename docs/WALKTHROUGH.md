@@ -392,7 +392,7 @@ Hindley-Milner.
 **8. Then how do `[]` and `None` get a type?**
 They have none of their own, so the checker passes the expected type down to them: from a
 type annotation, a parameter, a field, a return type, or the other side of `==`
-([`Checker::infer(const syntax::ArrayLit` src/check/expressions.cpp:165](../src/check/expressions.cpp#L165)). If nothing is
+([`Checker::infer(const syntax::ArrayLit` src/check/expressions.cpp:169](../src/check/expressions.cpp#L169)). If nothing is
 expected, as in `let x = [];`, that is an error with a hint to add a type.
 
 **9. Why are there no implicit conversions?**

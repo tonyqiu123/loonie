@@ -77,11 +77,11 @@ std::string Parser::found() const {
 
 // A missing ';' is reported right after the previous token, which is where the
 // reader has to type it. Nothing has to be skipped then.
-void Parser::semicolon(std::string_view after) {
+void Parser::semicolon(std::string_view after, std::string help) {
   if (accept(Tok::Semicolon) || (repl_ && at(Tok::End))) return;
   Loc loc{end().line, end().column, 1, peek().loc.file};
   report({Code::UnexpectedToken, loc,
-          std::format("expected ';' after {}, found {}", after, found())});
+          std::format("expected ';' after {}, found {}", after, found()), std::move(help)});
   if (peek().loc.line == loc.line) throw SyntaxError();
 }
 
@@ -344,8 +344,12 @@ StmtPtr Parser::expressionStatement(Where where) {
   StmtPtr stmt = simpleStatement();
   bool isValue = std::holds_alternative<ExprStmt>(stmt->node);
   if (where == Where::ValueBlock && isValue && at(Tok::RightBrace)) return stmt;
+  // Somebody who comes from Rust may have meant the result, unless it is a call.
+  bool isResult = isValue && at(Tok::RightBrace) &&
+                  !std::holds_alternative<Call>(std::get<ExprStmt>(stmt->node).expr->node);
   bool isAssignment = std::holds_alternative<AssignStmt>(stmt->node);
-  semicolon(!what.empty() ? what : isAssignment ? "the assignment" : "the expression");
+  semicolon(!what.empty() ? what : isAssignment ? "the assignment" : "the expression",
+            isResult ? "a function gives back a value with 'return'" : "");
   stmt->range.end = end();
   return stmt;
 }

@@ -1,0 +1,75 @@
+error[E213]: 'Map' has private fields, so only its own file can write Map(...)
+ --> private_names.loonie:2:30
+  |
+2 | let ages: Map<string, int> = Map([], [], [], [0; 8], 0);
+  |                              ^~~
+  = help: Map.new() makes one
+
+error[E213]: 'Set' has private fields, so only its own file can write Set(...)
+ --> private_names.loonie:3:13
+  |
+3 | let empty = Set<int>();
+  |             ^~~
+  = help: Set.new() makes one
+
+error[E213]: '_size' of Map<string, int> is private
+ --> private_names.loonie:4:12
+  |
+4 | print(ages._size, ages._rebuild());
+  |            ^~~~~
+  = help: a name that starts with _ can only be used in its own file
+
+error[E213]: '_rebuild' of Map<string, int> is private
+ --> private_names.loonie:4:24
+  |
+4 | print(ages._size, ages._rebuild());
+  |                        ^~~~~~~~
+  = help: a name that starts with _ can only be used in its own file
+
+error[E213]: '_size' of Map<string, int> is private
+ --> private_names.loonie:5:6
+  |
+5 | ages._size = 3;
+  |      ^~~~~
+  = help: a name that starts with _ can only be used in its own file
+
+error[E213]: 'Map' has private fields, so only its own file can take it apart
+ --> private_names.loonie:6:14
+  |
+6 | match ages { Map(keys, _, _, _, _) => print(keys) }
+  |              ^~~
+  = help: a name that starts with _ can only be used in its own file
+
+error[E201]: undefined name 'keys'
+ --> private_names.loonie:6:45
+  |
+6 | match ages { Map(keys, _, _, _, _) => print(keys) }
+  |                                             ^~~~
+
+error[E213]: '_state' of Random is private
+ --> private_names.loonie:8:6
+  |
+8 | dice._state = 2;
+  |      ^~~~~~
+  = help: a name that starts with _ can only be used in its own file
+
+error[E205]: Random has no field 'state'
+ --> private_names.loonie:9:12
+  |
+9 | print(dice.state, Random(5));
+  |            ^~~~~
+
+error[E213]: 'Random' has private fields, so only its own file can write Random(...)
+ --> private_names.loonie:9:19
+  |
+9 | print(dice.state, Random(5));
+  |                   ^~~~~~
+  = help: Random.new() makes one
+
+error[E205]: Counter has no field 'count'
+  --> private_names.loonie:14:31
+   |
+14 | print(counter._count, counter.count);
+   |                               ^~~~~
+   = help: did you mean '_count'?
+exit code 65

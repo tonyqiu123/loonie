@@ -38,7 +38,8 @@ means there are no global variables in imported files, and it never matters in w
 are read. Two files cannot import each other; what both need goes into a third one.
 
 Methods belong to the type and not to the file. Whoever has a value can call them, with or
-without an import.
+without an import. Only the fields and methods that start with `_` are for the file alone, and a
+struct with such a field cannot be made with `Name(...)` elsewhere. Give it a function `new`.
 
 ## The standard library
 

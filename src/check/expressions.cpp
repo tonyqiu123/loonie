@@ -135,9 +135,10 @@ ExprPtr Checker::fieldOf(ExprPtr object, const syntax::Field& n, const syntax::E
     const FieldInfo& field = type->fields[i];
     if (field.name == n.name.text) {
       recordUse(n.name.loc, field.loc);
+      if (!mayUse(n.name, field.loc, type->name)) return placeholder(e, types_.errorType);
       return makeExpr(e, field.type, Field{std::move(object), field.name, static_cast<int>(i)});
     }
-    known[field.name] = field.loc;
+    if (isVisible(field.name, field.loc, e.loc)) known[field.name] = field.loc;
   }
   if (methodOf(type, n.name.text) >= 0) {
     return fail(e, {Code::NotAValue, e.loc,
@@ -146,7 +147,10 @@ ExprPtr Checker::fieldOf(ExprPtr object, const syntax::Field& n, const syntax::E
   }
   std::string help;
   for (const auto& [name, numbers] : visible_->methods) {
-    if (int method = methodOf(type, name); method >= 0) known[name] = declarations_[method].loc;
+    if (int method = methodOf(type, name); method >= 0) {
+      Loc declared = declarations_[method].loc;
+      if (isVisible(name, declared, e.loc)) known[name] = declared;
+    }
     if (type->declaration < 0 || name != n.name.text) continue;
     bool isInType = std::ranges::any_of(numbers, [&](int number) {
       return declarations_[number].self->declaration == type->declaration;

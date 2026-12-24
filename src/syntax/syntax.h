@@ -38,6 +38,7 @@ struct Path {
   Loc loc;  // of the name
   std::string module;  // or ""
   std::string text;
+  Loc moduleLoc = {};
 };
 
 // The T: Ordered + Printable in fn largest<T: Ordered + Printable>(...)
@@ -58,7 +59,12 @@ struct StringLit { std::string value; };
 // f"a {x} b": the texts before, between and after the values, one more than there
 // are values.
 struct Interpolation { std::vector<std::string> texts; std::vector<ExprPtr> values; };
-struct Name { std::string name; std::vector<Type> typeArgs; std::string module; };  // see Path
+struct Name {
+  std::string name;
+  std::vector<Type> typeArgs;
+  std::string module;  // see Path
+  Loc moduleLoc = {};
+};
 struct Unary { UnaryOp op; ExprPtr operand; };
 struct Binary { BinaryOp op; ExprPtr left, right; };
 struct Call { ExprPtr callee; std::vector<ExprPtr> args; };
@@ -98,6 +104,7 @@ struct Type {
   Kind kind = Kind::Named;
   std::string name;           // Named, and see Path for the module
   std::string module;
+  Loc moduleLoc = {};
   // Named: what is between < and >. Array: the element. Tuple: the items. Function: the
   // parameters.
   std::vector<Type> args;
