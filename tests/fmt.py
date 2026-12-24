@@ -4,7 +4,7 @@
   fmt.py LOONIE [--seconds 5] [--seed 1]
 
 For each program: formatting twice is the same as formatting once, and the formatted
-program prints what the original does. Then, until the time is up, the same for
+program has the bytecode of the original. Then, until the time is up, the same for
 programs whose line breaks, spaces and comments have been scrambled.
 """
 import argparse
@@ -24,9 +24,9 @@ KEEP = re.compile(r"""`[^`]*`|f?"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|//[^\n]*
 
 
 def loonie(command, *args, text=""):
-    with tempfile.TemporaryDirectory() as folder:  # some programs write files
-        result = subprocess.run([command, *args], input=text, capture_output=True, text=True,
-                                timeout=300, cwd=folder)
+    # A listing can have a string with bytes that are no characters.
+    result = subprocess.run([command, *args], input=text, capture_output=True, text=True,
+                            errors="replace", timeout=300)
     return result.returncode, result.stdout, result.stderr
 
 
@@ -38,6 +38,13 @@ def format_twice(command, text, name):
     if twice != once:
         sys.exit(f"{name}: formatting again changes this\n{once}\nto this\n{twice}")
     return once
+
+
+def bytecode(command, program):
+    # Some files are only there to be imported and do not compile alone, which is code 65.
+    code, listing, _ = loonie(command, "--dump-bytecode", str(program))
+    # In front of an instruction there is the number of its line, which may have moved.
+    return code, re.sub(r"^[ \d]{5}(?= *\d+  [A-Z])", "", listing, flags=re.M)
 
 
 def scramble(text, rng):
@@ -70,11 +77,9 @@ def main():
             copy = copies / program.relative_to(ROOT)
             copy.write_text(format_twice(args.loonie, program.read_text(), program.name))
         for program in programs:
-            before = loonie(args.loonie, str(program))
-            after = loonie(args.loonie, str(copies / program.relative_to(ROOT)))
-            # The errors name lines, which may have moved.
-            if before[:2] != after[:2]:
-                sys.exit(f"{program.name}: the formatted program prints something else")
+            copy = copies / program.relative_to(ROOT)
+            if bytecode(args.loonie, program) != bytecode(args.loonie, copy):
+                sys.exit(f"{program.name}: the formatted program is another one")
 
     # The standard library does not run on its own.
     library = sorted((ROOT / "std").glob("**/*.loonie"))

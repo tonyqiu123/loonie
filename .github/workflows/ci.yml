@@ -16,40 +16,42 @@ concurrency:
 jobs:
   test:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
+    name: Linux ${{ matrix.name }}${{ matrix.sanitize && ', sanitizers' || '' }}
+    runs-on: ${{ matrix.name == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: Linux gcc, os: ubuntu-24.04, compiler: g++ }
-          - { name: Linux clang, os: ubuntu-24.04, compiler: clang++ }
-          - { name: Linux arm64, os: ubuntu-24.04-arm, compiler: clang++ }
+        name: [gcc, clang, arm64]
+        sanitize: [false, true]
     env:
-      CXX: ${{ matrix.compiler }}
+      CXX: ${{ matrix.name == 'gcc' && 'g++' || 'clang++' }}
     steps:
       - uses: actions/checkout@v5
 
       - name: Release build and tests
+        if: ${{ !matrix.sanitize }}
         run: |
           cmake -S . -B build
           cmake --build build -j4
           ctest --test-dir build -j4 --output-on-failure
 
-      - name: Tests under AddressSanitizer and UBSan
-        run: |
-          cmake -S . -B build-san -DLOONIE_SANITIZE=ON -DCMAKE_BUILD_TYPE=Debug
-          cmake --build build-san -j4
-          ctest --test-dir build-san -j4 --output-on-failure
-
       - name: Tests with switch dispatch
+        if: ${{ !matrix.sanitize }}
         run: |
           cmake -S . -B build-switch -DLOONIE_SWITCH_DISPATCH=ON
           cmake --build build-switch -j4
           ctest --test-dir build-switch -j4 --output-on-failure
 
+      - name: Tests under AddressSanitizer and UBSan
+        if: matrix.sanitize
+        run: |
+          cmake -S . -B build-san -DLOONIE_SANITIZE=ON -DCMAKE_BUILD_TYPE=Debug
+          cmake --build build-san -j4
+          ctest --test-dir build-san -j4 --output-on-failure
+
       - name: Fuzz for 30 seconds
+        if: matrix.sanitize
         run: python3 tests/fuzz/fuzz.py build-san/loonie --seconds 30 --seed ${{ github.run_number }}
 
   # macOS machines are scarce, so only main waits for one.
