@@ -670,7 +670,7 @@ src/opt/licm.cpp:52](../src/opt/licm.cpp#L52)).
 **39. How does register allocation work?**
 Every value has a lifetime, from its definition to its last use. The allocator goes through
 them by their start and hands out free registers ([`void scan`
-src/native/regalloc.cpp:109](../src/native/regalloc.cpp#L109)). If none is free, the value
+src/native/regalloc.cpp:112](../src/native/regalloc.cpp#L112)). If none is free, the value
 that is needed last goes to the stack. Lifetimes can be cut, so a value can be on the stack
 around a call and in a register inside a loop. Coloring a graph can give better code, but it
 takes longer and is harder to combine with cutting. `--few-registers` leaves only a few
@@ -678,7 +678,7 @@ registers, so that the tests go through the rare paths.
 
 **40. How does the collector find references in the registers of compiled code?**
 It never looks there. A reference that is needed after a call that can collect is also in
-its stack slot during that call, and a table says which slots those are ([`findValuesInStackMaps` src/native/regalloc.cpp:72](../src/native/regalloc.cpp#L72)). It can
+its stack slot during that call, and a table says which slots those are ([`findValuesInStackMaps` src/native/regalloc.cpp:75](../src/native/regalloc.cpp#L75)). It can
 stay in a register at the same time, because objects never move. The price is one store per
 reference that lives across a call.
 
@@ -691,7 +691,7 @@ opened, and the error waits until compiled code goes on.
 
 **42. How can a stack trace name a function that was inlined?**
 Every instruction remembers the call that it was copied in for, and calls inside of calls
-form a chain ([`struct InlineSite` src/ir/ir.h:176](../src/ir/ir.h#L176)). The table in the
+form a chain ([`struct InlineSite` src/ir/ir.h:177](../src/ir/ir.h#L177)). The table in the
 program has these chains, and the trace prints one line for each link. So the trace is the
 same with and without optimizations, and the tests compare that.
 

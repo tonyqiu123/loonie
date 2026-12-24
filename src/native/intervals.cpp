@@ -64,6 +64,7 @@ void forEachUse(const MInstr& instr, F body) {
   if (instr.a != kNoReg) body(instr.a);
   if (instr.b != kNoReg) body(instr.b);
   if (instr.c != kNoReg) body(instr.c);
+  if (instr.d != kNoReg) body(instr.d);
 }
 
 class Analysis {

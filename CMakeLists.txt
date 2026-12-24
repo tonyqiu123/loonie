@@ -69,7 +69,8 @@ add_library(loonie_core STATIC
   src/opt/cfg.cpp src/opt/checks.cpp src/opt/dce.cpp src/opt/evaluate.cpp src/opt/facts.cpp
   src/opt/gvn.cpp src/opt/inline.cpp src/opt/licm.cpp src/opt/mem2reg.cpp
   src/opt/memory.cpp src/opt/pipeline.cpp src/opt/rewrite.cpp src/opt/scalars.cpp
-  src/opt/sccp.cpp src/opt/simplify.cpp src/opt/strength.cpp src/opt/strings.cpp src/opt/threading.cpp)
+  src/opt/sccp.cpp src/opt/selects.cpp src/opt/simplify.cpp src/opt/strength.cpp
+  src/opt/strings.cpp src/opt/threading.cpp)
 target_include_directories(loonie_core PUBLIC src)
 if(NOT EMSCRIPTEN)
   # Compares the object layout with the one that native code relies on. In the web page

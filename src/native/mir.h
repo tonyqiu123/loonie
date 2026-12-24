@@ -53,6 +53,7 @@ enum class MOp : uint8_t {
   LoadStatic,   // def = the word at `symbol` + imm
   StoreStatic,  // the word at `symbol` + imm = a
   Set,          // def = 1 if `cond` holds for a and (b or imm), else 0
+  Select,       // def = c if `cond` holds for a and (b or imm), else d
   LoadSlot,     // def = stack slot `imm`
   StoreSlot,    // stack slot `imm` = a
   LoadIncoming,   // def = argument word `imm` that the caller left on the stack
@@ -73,7 +74,8 @@ struct MInstr {
   Reg def = kNoReg;
   Reg a = kNoReg;
   Reg b = kNoReg;  // kNoReg means: use imm
-  Reg c = kNoReg;  // stores, MulAdd and MulSub only
+  Reg c = kNoReg;  // stores, MulAdd, MulSub and Select only
+  Reg d = kNoReg;  // Select only
   int64_t imm = 0;
   int64_t constant = 0;
   // b is first shifted to the left by `imm`. Only on arm64, and only for Add, Sub, And,

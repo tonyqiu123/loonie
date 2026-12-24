@@ -49,6 +49,7 @@ Signature signature(Op op) {
     case Op::FLe:
     case Op::FEq: return {"ff", 'b'};
     case Op::Not: return {"b", 'b'};
+    case Op::Select: return {"b??", '?'};
     case Op::IntToFloat: return {"i", 'f'};
     case Op::FloatToInt: return {"f", 'i'};
     case Op::Branch: return {"b", 'v'};
@@ -157,6 +158,11 @@ class Verifier {
         break;
       case Op::Eq:
         if (instr.args.size() != 2 || instr.args[0]->ty != instr.args[1]->ty) {
+          fail(block, &instr, "operand type");
+        }
+        break;
+      case Op::Select:
+        if (instr.args[1]->ty != instr.ty || instr.args[2]->ty != instr.ty) {
           fail(block, &instr, "operand type");
         }
         break;

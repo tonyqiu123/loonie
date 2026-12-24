@@ -127,7 +127,7 @@ class Coalescer {
         return std::ranges::all_of(phi.args, [&](Reg arg) { return arg == phi.def; });
       });
       for (MInstr& instr : block.instrs) {
-        for (Reg* reg : {&instr.def, &instr.a, &instr.b, &instr.c}) update(*reg);
+        for (Reg* reg : {&instr.def, &instr.a, &instr.b, &instr.c, &instr.d}) update(*reg);
         std::ranges::for_each(instr.keepAlive, update);
       }
     }

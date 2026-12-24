@@ -77,6 +77,7 @@ enum Trait : unsigned {
   X(FLe, "fle", kPure)                                                          \
   X(FEq, "feq", kPure)                                                          \
   X(Not, "not", kPure)                                                          \
+  X(Select, "select", kPure) /* a bool; the result if it is true, and if not */ \
   X(IntToFloat, "int_to_float", kPure)                                          \
   X(FloatToInt, "float_to_int", kPure) /* needs a float that fits */            \
   X(CheckNonZero, "check.nonzero", kGuard) /* int; stops with a division error */ \

@@ -42,6 +42,7 @@ std::optional<int64_t> evaluate(const ir::Instr& instr, const std::vector<int64_
     case Op::FLe: return x <= y;
     case Op::FEq: return x == y;
     case Op::Not: return a ^ 1;
+    case Op::Select: return a ? b : operands[2];
     case Op::IntToFloat: return number(static_cast<double>(a));
     case Op::FloatToInt:
       return x >= -0x1p63 && x < 0x1p63 ? std::optional(static_cast<int64_t>(x)) : std::nullopt;

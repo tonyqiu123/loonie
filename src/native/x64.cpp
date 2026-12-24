@@ -263,6 +263,35 @@ class X64Emitter : public Emitter {
     line("j{} {}", test.code, target);
   }
 
+  void select(const MInstr& instr) {
+    Reg def = instr.def, yes = instr.c, no = instr.d;
+    if (isFloat(def)) {  // there is no conditional move for these
+      std::string other = newLabel(), end = newLabel();
+      branchIf(negate(instr.cond), instr, other);
+      move(def, yes);
+      if (def != no) line("jmp {}", end);
+      label(other);
+      move(def, no);
+      return label(end);
+    }
+    Test test = testFor(instr.cond);
+    compare(instr, test.swap);
+    if (instr.cond == Cond::FEqual || instr.cond == Cond::FNotEqual) {
+      // Unequal, or not comparable because one is a NaN.
+      bool isEqual = instr.cond == Cond::FEqual;
+      move(kHelper, isEqual ? yes : no);
+      for (const char* code : {"ne", "p"}) {
+        line("cmov{} {}, {}", code, name(kHelper), name(isEqual ? no : yes));
+      }
+      return move(def, kHelper);
+    }
+    if (def == yes) {
+      return line("cmov{} {}, {}", testFor(negate(instr.cond)).code, name(def), name(no));
+    }
+    move(def, no);
+    line("cmov{} {}, {}", test.code, name(def), name(yes));
+  }
+
   void set(const MInstr& instr) {
     Test test = testFor(instr.cond);
     compare(instr, test.swap);
@@ -334,6 +363,7 @@ class X64Emitter : public Emitter {
       case MOp::LoadStatic: return load(instr.def, staticPlace(instr));
       case MOp::StoreStatic: return store(staticPlace(instr), instr.a);
       case MOp::Set: return set(instr);
+      case MOp::Select: return select(instr);
       case MOp::LoadSlot: return load(instr.def, onStack(slotOffset(instr.imm)));
       case MOp::StoreSlot: return store(onStack(slotOffset(instr.imm)), instr.a);
       case MOp::LoadIncoming:

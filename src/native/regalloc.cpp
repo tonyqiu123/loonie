@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <memory>
 #include <queue>
+#include <set>
 #include <stdexcept>
 #include <utility>
 
@@ -59,9 +60,11 @@ class Allocator {
       }
       for (const MInstr& instr : block.instrs) {
         bool same = instr.op == MOp::Move ||
-                    (target_.resultIsFirstOperand && instr.def != kNoReg && instr.a != kNoReg &&
+                    (target_.resultIsFirstOperand && instr.op != MOp::Select &&
+                     instr.def != kNoReg && instr.a != kNoReg &&
                      function_.floatRegister(instr.def) == function_.floatRegister(instr.a));
         if (same) link(instr.def, instr.a);
+        if (instr.op == MOp::Select) link(instr.def, instr.d);
       }
     }
   }
@@ -408,9 +411,25 @@ class Allocator {
       }
       return emitMoves(std::move(moves));
     }
+    if (instr.op == MOp::Select && !hasEnoughScratch(instr, position)) {
+      // The comparison on its own first. Then only its result is needed.
+      MInstr set{.op = MOp::Set, .a = instr.a, .b = instr.b, .imm = instr.imm,
+                 .cond = instr.cond, .loc = instr.loc};
+      read(set.a);
+      read(set.b);
+      set.def = instr.a = target_.scratch[0];
+      output_->push_back(std::move(set));
+      instr.b = kNoReg;
+      instr.imm = 0;
+      instr.cond = Cond::NotEqual;
+      loaded.clear();
+      scratch = 1;
+      floatScratch = 0;
+    }
     read(instr.a);
     read(instr.b);
     read(instr.c);
+    read(instr.d);
     if (def != kNoReg) {
       bool asFloat = function_.floatRegister(def);
       instr.def = !to.inSlot ? to.number : asFloat ? target_.floatScratch[0] : target_.scratch[0];
@@ -420,6 +439,17 @@ class Allocator {
     if (isVirtual(def) && needsSlot_[index(def)]) {
       output_->push_back({.op = MOp::StoreSlot, .a = result, .imm = slot_[index(def)]});
     }
+  }
+
+  // Whether all operands that are in slots can be loaded at the same time.
+  bool hasEnoughScratch(const MInstr& instr, int position) const {
+    std::set<Reg> integers, floats;
+    for (Reg reg : {instr.a, instr.b, instr.c, instr.d}) {
+      if (!isVirtual(reg) || !placeAt(reg, position).inSlot) continue;
+      (function_.floatRegister(reg) ? floats : integers).insert(reg);
+    }
+    return integers.size() <= target_.scratch.size() &&
+           floats.size() <= target_.floatScratch.size();
   }
 
   // Phis, and values that are in one place at the end of a block and in another one

@@ -1,0 +1,121 @@
+// Branches that only pick a value. The compiler may compute both values and drop one, but
+// not if that could fail, or if somebody else would see it.
+
+// The largest item and its place: two values that depend on one test.
+fn largest(xs: [int]) -> (int, int) {
+  let best = xs[0];
+  let at = 0;
+  for i in 1..len(xs) {
+    if xs[i] > best {
+      best = xs[i];
+      at = i;
+    }
+  }
+  return (best, at);
+}
+print(largest([3, 9, 2, 9]), largest([-5]), largest([1, 2, 3]));
+
+// Both ways change something, and nobody can guess which one it will be.
+fn find(xs: [int], x: int) -> int {
+  let from = 0;
+  let to = len(xs);
+  while from < to {
+    let middle = (from + to) >> 1;
+    if xs[middle] < x { from = middle + 1; } else { to = middle; }
+  }
+  return from;
+}
+let odd = [1, 3, 5, 7, 9];
+let places: [int] = [];
+for x in 0..11 { push(places, find(odd, x)); }
+print(places);
+
+// Floats, where a NaN makes every comparison false except !=.
+fn compared(x: float, y: float) -> int {
+  let bits = 0;
+  if x < y { bits += 1; }
+  if x <= y { bits += 2; }
+  if x == y { bits += 4; }
+  if x != y { bits += 8; }
+  if !(x < y) { bits += 16; }
+  if !(x <= y) { bits += 32; }
+  if x > y { bits = bits | 64; } else { bits = bits | 128; }
+  return bits;
+}
+let nan = 0.0 / 0.0;
+print(compared(1.0, 2.0), compared(2.0, 1.0), compared(2.0, 2.0));
+print(compared(nan, 1.0), compared(1.0, nan), compared(nan, nan), compared(0.0, -0.0));
+
+fn nearest(xs: [float], x: float) -> float {
+  let best = 1000000.0;
+  let distance = 1000000.0;
+  for y in xs {
+    let d = if y < x { x - y } else { y - x };
+    if d < distance {
+      distance = d;
+      best = y;
+    }
+  }
+  return best;
+}
+print(nearest([1.5, 0.5, 2.5], 2.1), nearest([], 1.0), nearest([nan, 7.0], 1.0));
+
+// Values of other types, and choices inside of choices.
+fn sizeOf(n: int, small: string, large: string) -> string {
+  let name = small;
+  if n > 9 {
+    name = large;
+    if n > 99 { name = "huge"; }
+  }
+  return name;
+}
+print(sizeOf(5, "small", "large"), sizeOf(50, "small", "large"), sizeOf(500, "small", "large"));
+fn between(x: int, low: int, high: int) -> bool {
+  let isInside = true;
+  if x < low { isInside = false; }
+  if x > high { isInside = false; }
+  return isInside;
+}
+print(between(1, 2, 4), between(3, 2, 4), between(5, 2, 4));
+
+// More values than there are registers, while many choices are made.
+fn many(n: int) -> int {
+  let a = 1;
+  let b = 2;
+  let c = 3;
+  let d = 4;
+  let e = 5;
+  let f = 6;
+  let g = 7;
+  let h = 8;
+  for i in 0..n {
+    let x = i * 7919 % 101;
+    let y = i * 104729 % 103;
+    if a < x { b = y; } else { b = c; }
+    if c < y { d = a; } else { d = e; }
+    if b < d { e = f; } else { e = g; }
+    if f < h { g = x; } else { g = b; }
+    if x < y { h = g + 1; }
+    if e == b { a = h; }
+    if y < g { f = d - 1; }
+    c = (c + h) % 97;
+  }
+  return a + b * 3 + c * 5 + d * 7 + e * 11 + f * 13 + g * 17 + h * 19;
+}
+print(many(0), many(1), many(10), many(1000));
+
+// None of these may run early.
+fn careful(xs: [int], i: int, by: int) -> int {
+  let result = -1;
+  if by != 0 { result = i / by; }
+  if i < len(xs) { result = result * 10 + xs[i]; }
+  return result;
+}
+print(careful(odd, 2, 0), careful(odd, 7, 2), careful(odd, 1, 1));
+struct Counter { hits: int, misses: int }
+fn count(counter: Counter, isHit: bool) {
+  if isHit { counter.hits += 1; } else { counter.misses += 1; }
+}
+let counter = Counter(0, 0);
+for i in 0..10 { count(counter, i % 3 == 0); }
+print(counter);

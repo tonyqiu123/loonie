@@ -225,7 +225,7 @@ class Selector {
     }
   }
 
-  // A comparison that only decides branches becomes a part of them. Comparing twice is
+  // A comparison that only decides branches and selects becomes a part of them. Comparing twice is
   // cheaper than turning the result into a bool and testing that.
   bool isFolded(const Instr* instr) const {
     const auto& users = users_[instr->id];
@@ -233,7 +233,8 @@ class Selector {
       return users.size() == 1 && innerOperand(*users[0]) == instr;
     }
     return isComparison(instr) && std::ranges::all_of(users, [&](const Instr* user) {
-      return user->op == Op::Branch || (user->op == Op::Not && isFolded(user));
+      return user->op == Op::Branch || (user->op == Op::Not && isFolded(user)) ||
+             (user->op == Op::Select && user->args[1] != instr && user->args[2] != instr);
     });
   }
 
@@ -560,6 +561,15 @@ class Selector {
       case Op::Jump:
         emit({.op = MOp::Jump, .target = block_->succs[0]});
         return;
+      case Op::Select: {
+        MInstr out{.op = MOp::Select};
+        compare(out, instr.args[0]);
+        out.c = reg(instr.args[1]);
+        out.d = reg(instr.args[2]);
+        out.def = define(&instr);
+        emit(std::move(out));
+        return;
+      }
       case Op::Branch: {
         MInstr out{.op = MOp::Branch, .target = block_->succs[0], .otherwise = block_->succs[1]};
         compare(out, instr.args[0]);

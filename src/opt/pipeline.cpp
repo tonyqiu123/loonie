@@ -12,6 +12,7 @@
 #include "opt/mem2reg.h"
 #include "opt/scalars.h"
 #include "opt/sccp.h"
+#include "opt/selects.h"
 #include "opt/strength.h"
 #include "opt/strings.h"
 #include "opt/threading.h"
@@ -56,6 +57,8 @@ const std::vector<Pass> kPipeline = {
     {"licm", hoistInvariants},
     {"gvn", numberValues},
     {"dce", removeDeadInstructions},
+    // Late, because a branch tells the passes above more than a select does.
+    {"if-conversion", convertBranches},
     {"simplify-cfg", simplifyCfg},
 };
 

@@ -116,8 +116,10 @@ TEST(ir_verifier_finds_a_broken_edge) {
 }
 
 TEST(ir_mem2reg_puts_one_phi_where_values_meet) {
+  // Without the call, the phi would become a select.
   std::string dump = dumpOf(
-      "fn f(a: int) -> int { let x = 1; if a > 0 { x = 2; } return x; } print(f(1));", "f");
+      "fn f(a: int) -> int { let x = 1; if a > 0 { x = 2; print(a); } return x; } print(f(1));",
+      "f");
   CHECK(dump.find("local") == std::string::npos);
   CHECK(dump.find("= phi ") != std::string::npos);
   CHECK(dump.find("= phi ") == dump.rfind("= phi "));
@@ -126,7 +128,8 @@ TEST(ir_mem2reg_puts_one_phi_where_values_meet) {
 TEST(ir_mem2reg_makes_no_phi_for_a_dead_variable) {
   // x is never read after the if, so nothing has to be merged.
   std::string dump = dumpOf(
-      "fn f(a: int) -> int { let x = 1; if a > 0 { x = 2; } return a; } print(f(1));", "f");
+      "fn f(a: int) -> int { let x = 1; if a > 0 { x = 2; print(a); } return a; } print(f(1));",
+      "f");
   CHECK(dump.find("phi") == std::string::npos);
 }
 
@@ -193,6 +196,41 @@ TEST(licm_field_that_some_rounds_read) {
 }
 
 namespace {
+int selectsIn(const std::string& body) {
+  std::string dump = dumpOf("fn f(xs: [int], x: int, y: int) -> int { let r = x; " + body +
+                            " return r; } for i in 0..9 { print(f([i], i, i)); }", "f");
+  int count = 0;
+  for (size_t at = 0; (at = dump.find("= select ", at)) != dump.npos; ++at) ++count;
+  return count;
+}
+}  // namespace
+
+TEST(selects_small_choices) {
+  CHECK_EQ(selectsIn("if x < y { r = y; }"), 1);
+  CHECK_EQ(selectsIn("if x < y { r = y + 1; } else { r = y - 1; }"), 1);
+  CHECK_EQ(selectsIn("let s = y; if x < y { r = y; s = x; } r = r * 3 + s;"), 2);
+}
+
+// These branches nearly always go the same way.
+TEST(selects_nothing_that_the_next_round_compares) {
+  CHECK_EQ(selectsIn("for v in xs { if v > r { r = v; } }"), 0);
+  CHECK_EQ(selectsIn("for v in xs { r += 1; if r == y { r = 0; } }"), 0);
+  CHECK_EQ(selectsIn("for v in xs { if v > y { r += 1; } }"), 1);
+  CHECK_EQ(selectsIn("for v in xs { let w = v; if v > y { w = y; } r += w; }"), 1);
+}
+
+TEST(selects_nothing_that_could_fail_or_be_seen) {
+  CHECK_EQ(selectsIn("if x != 0 { r = y / x; }"), 0);
+  CHECK_EQ(selectsIn("if x < len(xs) { r = xs[x]; }"), 0);
+  CHECK_EQ(selectsIn("if x < y { xs[0] = y; }"), 0);
+}
+
+TEST(selects_nothing_that_takes_long) {
+  CHECK_EQ(selectsIn("if x < y { r = (x + y) ^ (x - y) ^ 5; }"), 0);
+  CHECK_EQ(selectsIn("if x < y { r = x * y; }"), 0);
+}
+
+namespace {
 bool makesStrings(const std::string& text) {
   std::string dump = dumpOf(text, "f");
   if (dump.empty()) throw std::runtime_error("there is no function f");
@@ -250,7 +288,7 @@ TEST(threading_flag) {
 TEST(threading_leaves_loops_alone) {
   std::string dump = dumpOf(
       "fn f(n: int) -> int { let first = true; let sum = 0; for i in 0..n {"
-      " if first { first = false; sum += 5; } else { sum += i; } } return sum; }",
+      " if first { first = false; print(n); } else { sum += i; } } return sum; }",
       "f");
   CHECK(count(dump, "branch ") >= 3u);
 }

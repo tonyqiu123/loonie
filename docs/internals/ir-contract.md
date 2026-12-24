@@ -155,6 +155,7 @@ listed program that starts to work fails the test too, so the list can only shri
 | `check-elimination` | Removes bounds checks and other checks that cannot fail. |
 | `strength-reduction` | Replaces division by a constant with a multiplication or shifts. |
 | `dce` | Removes what nobody uses. |
+| `if-conversion` | Replaces a branch around a little work by a select. |
 | `bypass-checks` | Frees the remaining checks from the order that kept them safe. Always runs, last. |
 
 Things that a pass has to respect:

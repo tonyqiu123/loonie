@@ -40,6 +40,8 @@ constexpr std::array kPassNotes = {
     PassNote{"licm", "Work that gives the same result in every round moves out of its loop."},
     PassNote{"check-elimination", "Checks that cannot fail are gone, most of all the bounds checks "
                                   "of loops that stay inside an array."},
+    PassNote{"if-conversion", "Where two ways differ only in a value, both are computed and a select "
+                              "picks one, so the processor has no branch to guess."},
     PassNote{"bypass-checks", "Everything uses the operand of a check and not its result, so a "
                               "checked value needs one register. Nothing may move after this."},
 };
