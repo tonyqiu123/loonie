@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux gcc, os: ubuntu-24.04, compiler: g++ }
+          - { name: Linux clang, os: ubuntu-24.04, compiler: clang++ }
+          - { name: macOS clang, os: macos-15, compiler: clang++ }
+    env:
+      CXX: ${{ matrix.compiler }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Release build and tests
+        run: |
+          cmake -S . -B build
+          cmake --build build -j4
+          ctest --test-dir build -j4 --output-on-failure
+
+      - name: Tests under AddressSanitizer and UBSan
+        run: |
+          cmake -S . -B build-san -DLOONIE_SANITIZE=ON -DCMAKE_BUILD_TYPE=Debug
+          cmake --build build-san -j4
+          ctest --test-dir build-san -j4 --output-on-failure
+
+      - name: Tests with switch dispatch
+        run: |
+          cmake -S . -B build-switch -DLOONIE_SWITCH_DISPATCH=ON
+          cmake --build build-switch -j4
+          ctest --test-dir build-switch -j4 --output-on-failure
+
+      - name: Fuzz for 30 seconds
+        run: python3 tests/fuzz/fuzz.py build-san/loonie --seconds 30 --seed ${{ github.run_number }}

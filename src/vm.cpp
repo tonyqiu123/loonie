@@ -56,7 +56,9 @@ std::vector<RuntimeError::Entry> VM::stackTrace() const {
 }
 
 // The roots are: the reference registers of every active call, the closures
-// those calls run, and the global variables that hold references.
+// those calls run, and the global variables that hold references. A running
+// closure is also in a register of its caller today, so marking it here is a
+// safeguard that does not rely on how the compiler assigns registers.
 void VM::markRoots() {
   for (size_t i = 0; i < frameCount_; ++i) {
     const Frame& frame = frames_[i];
