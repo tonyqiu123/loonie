@@ -1,0 +1,36 @@
+name: Benchmarks
+
+# Started by hand, with `gh workflow run bench.yml`. The runners are virtual machines
+# that share their hardware, so compare the columns with each other and not with numbers
+# from another machine.
+on: workflow_dispatch
+
+jobs:
+  bench:
+    name: ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86-64, os: ubuntu-24.04 }
+          - { arch: arm64, os: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        env:
+          CXX: clang++
+        run: |
+          cmake -S . -B build
+          cmake --build build -j4
+
+      - name: Run
+        shell: bash  # with pipefail, so that a failure in front of the pipe counts
+        run: python3 bench/run.py --json bench-${{ matrix.arch }}.json | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bench-${{ matrix.arch }}
+          path: bench-${{ matrix.arch }}.json

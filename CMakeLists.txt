@@ -170,6 +170,11 @@ foreach(program ${benchmarks})
   cmake_path(GET program STEM name)
   add_test(NAME bench.${name}.compiles COMMAND loonie --dump-bytecode ${program})
 endforeach()
+# The shortest one runs once, to see that the runner works and that all languages agree.
+if(native_modes)
+  add_test(NAME bench.runner COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/bench/run.py
+    --loonie $<TARGET_FILE:loonie> --runs 1 --only strings)
+endif()
 
 # The examples in the language guide are programs too.
 file(GLOB guides CONFIGURE_DEPENDS docs/language/*.md)
