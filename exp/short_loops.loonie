@@ -1,0 +1,8 @@
+// The worst case: loops of three rounds, so the tests in front hardly pay.
+fn add(total: [float], values: [float], weight: float) {
+  for i in 0..len(total) { total[i] = total[i] + weight * values[i]; }
+}
+let total = [0.0, 0.0, 0.0];
+let values = [1.0, 2.0, 3.0];
+for round in 0..5000000 { add(total, values, 0.5); }
+print(total);

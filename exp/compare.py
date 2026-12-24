@@ -36,6 +36,12 @@ for name, (source, arguments) in programs.items():
         sizes[version] = int(subprocess.run(["size", f"{name}-{version}-0"], capture_output=True, text=True).stdout.split("\n")[1].split()[0])
     if len(set(texts.values())) == 1:
         print(f"{name:14} the same code"); continue
+    in_c = source.with_suffix(".c")
+    if in_c.exists():
+        for flags in (["-O2"], ["-O2", "-ffp-contract=off"]):
+            file = f"{name}-c{len(flags)}"
+            subprocess.run(["clang", *flags, in_c, "-o", file], check=True)
+            commands[f"C {' '.join(flags)}", 0] = ["./" + file]
     repeat = max(1, round(60 / run(commands[versions[0], 0])[0]))
     times, outputs = {key: [] for key in commands}, set()
     for _ in range(9):
@@ -44,7 +50,7 @@ for name, (source, arguments) in programs.items():
             for _ in range(repeat):
                 taken, out = run(command)
                 total += taken
-                outputs.add(out)
+                if not key[0].startswith("C "): outputs.add(out)
             times[key].append(total / repeat)
     assert len(outputs) == 1, name
     raw[name] = {f"{v}+{p}": t for (v, p), t in times.items()}
@@ -59,6 +65,8 @@ for name, (source, arguments) in programs.items():
         apart = max(m[v, p] for p in PLACES) < min(m[base, p] for p in PLACES) or min(m[v, p] for p in PLACES) > max(m[base, p] for p in PLACES)
         spread = " ".join(f"{100 * (m[v, p] / m[base, p] - 1):+.1f}" for p in PLACES)
         line += f"   {v} {100 * (ratio - 1):+5.1f}%{'*' if apart else ' '} ({spread})  instr {100 * (counted[v][0] / max(counted[base][0], 1) - 1):+5.1f}%  size {100 * (sizes[v] / sizes[base] - 1):+.1f}%"
+    for version, place in commands:
+        if version.startswith("C "): line += f"   {version} {m[version, place]:.2f} ms, Loonie takes {mean[versions[-1]] / m[version, place]:.2f} times that"
     print(line, flush=True)
 print("geometric mean", "  ".join(f"{v} {100 * (statistics.geometric_mean(r) - 1):+.2f}%" for v, r in ratios.items()))
 print("RAW", json.dumps(raw))

@@ -1,0 +1,27 @@
+// Prices to returns, a moving average of three, and a portfolio, over arrays that fit the cache.
+fn returns(out: [float], prices: [float]) {
+  for i in 0..len(out) { out[i] = (prices[i + 1] - prices[i]) / prices[i]; }
+}
+fn smooth(out: [float], prices: [float]) {
+  for i in 1..len(out) - 1 { out[i] = (prices[i - 1] + prices[i] + prices[i + 1]) / 3.0; }
+}
+fn add(total: [float], values: [float], weight: float) {
+  for i in 0..len(total) { total[i] = total[i] + weight * values[i]; }
+}
+let n = 2000;
+let prices: [float] = [];
+let out: [float] = [];
+let total: [float] = [];
+for i in 0..n {
+  push(prices, 100.0 + float(i * 37 % 101) / 10.0);
+  push(out, 0.0);
+  push(total, 0.0);
+}
+push(prices, 104.0);
+for round in 0..3000 {
+  returns(out, prices);
+  add(total, out, 0.25);
+  smooth(out, prices);
+  add(total, out, 0.001);
+}
+print(total[0], total[n / 2], total[n - 1]);
