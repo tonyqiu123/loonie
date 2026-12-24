@@ -1,8 +1,10 @@
 #include "opt/rotation.h"
 
 #include <algorithm>
+#include <iterator>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "ir/loops.h"
@@ -27,22 +29,45 @@ void insertBefore(Instr* at, Instr* instr) {
   instrs.insert(std::ranges::find(instrs, at), instr);
 }
 
-// The one block that jumps back to the start of the loop, or null if this is no loop with its
-// test at the top.
-Block* findLatch(const ir::Loops& loops, const ir::Loop& loop) {
+// Whether the loop has its test at the top, and the test is short enough to be there twice.
+bool hasTestAtTop(const ir::Loops& loops, const ir::Loop& loop) {
   const Block* header = loop.header;
-  if (header->terminator()->op != Op::Branch) return nullptr;
+  if (header->terminator()->op != Op::Branch) return false;
   auto isInside = [&](const Block* block) { return loops.contains(&loop, block); };
-  if (std::ranges::count_if(header->succs, isInside) != 1) return nullptr;
-  if (std::ranges::count_if(header->preds, isInside) != 1) return nullptr;
-  Block* latch = *std::ranges::find_if(header->preds, isInside);
-  if (latch->succs.size() != 1) return nullptr;
+  if (std::ranges::count_if(header->succs, isInside) != 1) return false;
   int copied = 0;
   for (const Instr* instr : header->instrs) {
-    if (instr->has(ir::kCall | ir::kAlloc)) return nullptr;
+    if (instr->has(ir::kCall | ir::kAlloc)) return false;
     copied += instr->op != Op::Phi && !instr->isConst();
   }
-  return copied <= kMostCopied ? latch : nullptr;
+  return copied <= kMostCopied;
+}
+
+// The blocks that jump back to the start of the loop.
+std::vector<Block*> findLatches(const ir::Loops& loops, const ir::Loop& loop) {
+  std::vector<Block*> latches;
+  std::ranges::copy_if(loop.header->preds, std::back_inserter(latches),
+                       [&](const Block* block) { return loops.contains(&loop, block); });
+  return latches;
+}
+
+// Lets all of them meet in a new block, which is then the only one that jumps back.
+void joinLatches(ir::Function& function, Block* header, const std::vector<Block*>& latches) {
+  Block* joined = function.addBlock();
+  std::vector<std::pair<Instr*, Instr*>> phis;  // of the header, and what it gets from here
+  for (Instr* phi : header->instrs) {
+    if (phi->op != Op::Phi) break;
+    phis.emplace_back(phi, function.append(joined, Op::Phi, phi->ty, {}, 0, phi->loc));
+  }
+  function.append(joined, Op::Jump, ir::Ty::Void, {}, 0, header->terminator()->loc);
+  for (Block* latch : latches) {
+    size_t edge = edgeFrom(latch, header);
+    std::unordered_map<const Instr*, Instr*> values;
+    for (auto [phi, next] : phis) values[next] = phi->args[edge];
+    ir::redirect(latch, header, joined, [&](const Instr* next) { return values.at(next); });
+  }
+  ir::connect(joined, header);
+  for (auto [phi, next] : phis) phi->args.push_back(next);
 }
 
 class Rotation {
@@ -153,13 +178,27 @@ class Rotation {
 }  // namespace
 
 void rotateLoops(ir::Function& function) {
+  bool isJoined = false;
+  {
+    ir::Dominators dominators(function);
+    ir::Loops loops(function, dominators);
+    for (const auto& loop : loops.all()) {
+      std::vector<Block*> latches = findLatches(loops, *loop);
+      if (latches.size() < 2 || !hasTestAtTop(loops, *loop)) continue;
+      joinLatches(function, loop->header, latches);
+      isJoined = true;
+    }
+  }
+  if (isJoined) function.removeUnreachable();  // puts the new blocks where they belong
+
   ir::Dominators dominators(function);
   ir::Loops loops(function, dominators);
   bool changed = false;
   for (const auto& loop : loops.all()) {
-    Block* latch = findLatch(loops, *loop);
-    if (!latch) continue;
-    Rotation(function, loop->header, latch).run();
+    std::vector<Block*> latches = findLatches(loops, *loop);
+    if (latches.size() != 1 || latches[0]->succs.size() != 1) continue;
+    if (!hasTestAtTop(loops, *loop)) continue;
+    Rotation(function, loop->header, latches[0]).run();
     changed = true;
   }
   if (!changed) return;
