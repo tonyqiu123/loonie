@@ -263,6 +263,11 @@ class Selector {
     if (instr->op == Op::Mul || isSmallShift(*instr)) {
       return users.size() == 1 && innerOperand(*users[0]) == instr;
     }
+    if (instr->op == Op::Add) {
+      if (users.size() != 1 || users[0]->op != Op::Select) return false;
+      int next = nextOperand(*users[0]);
+      return next && users[0]->args[next] == instr;
+    }
     if (instr->op == Op::Pair) {
       return std::ranges::all_of(
           users, [&](const Instr* user) { return singleFactor(*user) == instr; });
@@ -288,6 +293,19 @@ class Selector {
       if (isSmallShift(*operand) || (operand->op == Op::Mul && isSum)) return operand;
     }
     return nullptr;
+  }
+
+  // arm64 can also add 1 to one of the two values that a select chooses from. Returns which
+  // operand that is, or 0.
+  int nextOperand(const Instr& select) const {
+    if (target_.arch != Target::Arch::Arm64) return 0;
+    for (int i : {2, 1}) {
+      const Instr* operand = select.args[i];
+      if (operand->op != Op::Add || operand->block != select.block) continue;
+      const Instr* by = operand->args[1];
+      if (by->isConst() && by->imm == 1 && users_[operand->id].size() == 1) return i;
+    }
+    return 0;
   }
 
   // arm64 can multiply both halves of a pair by one single float. Returns the operand that
@@ -621,8 +639,18 @@ class Selector {
       case Op::Select: {
         MInstr out{.op = MOp::Select};
         compare(out, instr.args[0]);
-        out.c = reg(instr.args[1]);
-        out.d = reg(instr.args[2]);
+        const Instr* yes = instr.args[1];
+        const Instr* no = instr.args[2];
+        if (int next = nextOperand(instr)) {
+          if (next == 1) {
+            std::swap(yes, no);
+            out.cond = negate(out.cond);
+          }
+          no = no->args[0];
+          out.takesNext = true;
+        }
+        out.c = reg(yes);
+        out.d = reg(no);
         out.def = define(&instr);
         emit(std::move(out));
         return;

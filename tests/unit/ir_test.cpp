@@ -449,6 +449,31 @@ TEST(layout_loop_stores_nothing) {
   }
 }
 
+// arm64 has one instruction for `r + 1 if a < b, else r`.
+TEST(layout_counting_takes_one_instruction) {
+  using native::MOp;
+  auto count = [](const std::string& body, const native::Target& target, MOp op) {
+    native::MFunction f = selected("fn f(xs: [int], x: int) -> int { let r = 0;"
+                                   " for v in xs { " + body + " } return r; }"
+                                   " print(f([1], 2)); print(f([2], 1));", target);
+    size_t out = 0;
+    for (const auto& block : f.blocks) {
+      out += std::ranges::count_if(block.instrs,
+                                   [&](const native::MInstr& instr) { return instr.op == op; });
+    }
+    return out;
+  };
+  const native::Target& arm64 = native::arm64(native::Target::System::Linux);
+  const native::Target& x64 = native::x64(native::Target::System::Linux);
+  for (std::string body : {"if v > x { r += 1; }", "if v > x { r += 0; } else { r += 1; }"}) {
+    CHECK_EQ(count(body, arm64, MOp::Select), 1u);
+    CHECK_EQ(count(body, arm64, MOp::Add), 1u);  // for the next item
+    CHECK_EQ(count(body, x64, MOp::Add), 2u);
+  }
+  // Nothing to save if the sum is needed anyway.
+  CHECK_EQ(count("let s = r + 1; if v > x { r = s; } r = r ^ s;", arm64, MOp::Add), 2u);
+}
+
 TEST(coalesce_loop_variable) {
   using native::MOp;
   native::MFunction f;

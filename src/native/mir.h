@@ -95,6 +95,8 @@ struct MInstr {
   bool isPair = false;
   // b is a single float for both halves of a. Only on arm64, and only for FMul.
   bool bIsSingle = false;
+  // The value of a Select is c or d + 1. Only on arm64.
+  bool takesNext = false;
   Cond cond = Cond::Equal;
   std::string symbol;
   runtime::Fn fail = {};
