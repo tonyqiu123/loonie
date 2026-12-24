@@ -22,6 +22,52 @@ std::string_view opOperands(Op op) {
   return operands[static_cast<int>(op)];
 }
 
+InstrText describe(const Proto& proto, size_t index, const Program& program) {
+  Instr in = proto.code[index];
+  std::string operands;
+  std::string note;
+  int small[] = {in.a(), in.b(), in.c()};
+  int position = 0;
+  for (char kind : opOperands(in.op())) {
+    std::string text;
+    int value = small[position++];
+    switch (kind) {
+      case 'w':
+      case 'r':
+        if (value == kNoReg) continue;
+        text = std::format("r{}", value);
+        break;
+      case 'u': text = std::to_string(value); break;
+      case 's': text = std::to_string(static_cast<int8_t>(value)); break;
+      case 't':
+        text = std::to_string(value);
+        note = program.types[value]->name;
+        break;
+      case 'T':
+        text = std::to_string(in.bx());
+        note = program.types[in.bx()]->name;
+        break;
+      case 'K':
+        text = std::format("k{}", in.bx());
+        note = toString(proto.constants[in.bx()], proto.constantTypes[in.bx()], true);
+        break;
+      case 'I': text = std::to_string(in.sbx()); break;
+      case 'G':
+        text = std::format("g{}", in.bx());
+        note = program.globals[in.bx()].name;
+        break;
+      case 'F':
+        text = std::format("f{}", in.bx());
+        note = program.functions[in.bx()]->name;
+        break;
+      case 'L':
+      case 'J': text = std::format("-> {}", static_cast<int>(index) + 1 + in.distance()); break;
+    }
+    operands += (operands.empty() ? "" : ", ") + text;
+  }
+  return {opName(in.op()), std::move(operands), std::move(note)};
+}
+
 std::string disassemble(const Proto& proto, const Program& program) {
   std::string out = std::format("fn {}: {} parameters, {} registers", proto.name, proto.paramCount,
                                 proto.registerCount);
@@ -35,54 +81,12 @@ std::string disassemble(const Proto& proto, const Program& program) {
   out += "\n";
   int line = 0;
   for (size_t i = 0; i < proto.code.size(); ++i) {
-    Instr in = proto.code[i];
     // The source line, only where it changes.
     bool newLine = proto.locs[i].line != line;
     line = proto.locs[i].line;
     out += newLine ? std::format("{:5} ", line) : std::string(6, ' ');
-    out += std::format("{:4}  {:<14}", i, opName(in.op()));
-
-    std::string operands;
-    std::string note;
-    int small[] = {in.a(), in.b(), in.c()};
-    int position = 0;
-    for (char kind : opOperands(in.op())) {
-      std::string text;
-      int value = small[position++];
-      switch (kind) {
-        case 'w':
-        case 'r':
-          if (value == kNoReg) continue;
-          text = std::format("r{}", value);
-          break;
-        case 'u': text = std::to_string(value); break;
-        case 's': text = std::to_string(static_cast<int8_t>(value)); break;
-        case 't':
-          text = std::to_string(value);
-          note = program.types[value]->name;
-          break;
-        case 'T':
-          text = std::to_string(in.bx());
-          note = program.types[in.bx()]->name;
-          break;
-        case 'K':
-          text = std::format("k{}", in.bx());
-          note = toString(proto.constants[in.bx()], proto.constantTypes[in.bx()], true);
-          break;
-        case 'I': text = std::to_string(in.sbx()); break;
-        case 'G':
-          text = std::format("g{}", in.bx());
-          note = program.globals[in.bx()].name;
-          break;
-        case 'F':
-          text = std::format("f{}", in.bx());
-          note = program.functions[in.bx()]->name;
-          break;
-        case 'L':
-        case 'J': text = std::format("-> {}", static_cast<int>(i) + 1 + in.distance()); break;
-      }
-      operands += (operands.empty() ? "" : ", ") + text;
-    }
+    auto [name, operands, note] = describe(proto, i, program);
+    out += std::format("{:4}  {:<14}", i, name);
     out += note.empty() ? operands : std::format("{:<16}; {}", operands, note);
     while (out.back() == ' ') out.pop_back();
     out += '\n';

@@ -16,51 +16,59 @@ namespace {
 
 class Dumper {
  public:
-  std::string take() { return std::move(out_); }
+  std::vector<TreeLine> take() { return std::move(lines_); }
 
   void block(const Block& stmts) {
     for (const auto& stmt : stmts) {
+      loc_ = stmt->loc;
+      type_.clear();
       std::visit([&](const auto& node) { dump(node); }, stmt->node);
     }
   }
 
  private:
-  void line(const std::string& text) { out_ += std::string(indent_ * 2, ' ') + text + "\n"; }
+  void line(const std::string& text) { lines_.push_back({depth_, text, type_, loc_}); }
 
-  // Prints a node's own line, then its children one level deeper.
+  // Adds a node's own line, then its children one level deeper.
   template <typename Children>
   void nest(const std::string& text, Children children) {
     line(text);
-    ++indent_;
+    ++depth_;
     children();
-    --indent_;
+    --depth_;
+  }
+
+  // A line that only groups the children after it, such as "Then".
+  void group(const std::string& text, const Block& stmts, Loc loc) {
+    type_.clear();
+    loc_ = loc;
+    nest(text, [&] { block(stmts); });
   }
 
   void expr(const Expr& e) {
-    suffix_ = e.type ? " : " + e.type->name : "";
+    type_ = e.type ? e.type->name : "";
+    loc_ = e.loc;
     std::visit([&](const auto& node) { dump(node); }, e.node);
   }
 
-  void leaf(const std::string& text) { line(text + suffix_); }
-
   void tree(const std::string& text, std::initializer_list<const Expr*> children) {
-    nest(text + suffix_, [&] {
+    nest(text, [&] {
       for (const Expr* child : children) expr(*child);
     });
   }
 
   void list(const std::string& text, const std::vector<ExprPtr>& children) {
-    nest(text + suffix_, [&] {
+    nest(text, [&] {
       for (const auto& child : children) expr(*child);
     });
   }
 
-  void dump(const IntLit& n) { leaf(std::format("Int {}", n.value)); }
-  void dump(const FloatLit& n) { leaf(std::format("Float {}", n.value)); }
-  void dump(const BoolLit& n) { leaf(std::format("Bool {}", n.value)); }
-  void dump(const StringLit& n) { leaf(std::format("String \"{}\"", n.value)); }
-  void dump(const NilLit&) { leaf("Nil"); }
-  void dump(const Name& n) { leaf("Name " + n.name); }
+  void dump(const IntLit& n) { line(std::format("Int {}", n.value)); }
+  void dump(const FloatLit& n) { line(std::format("Float {}", n.value)); }
+  void dump(const BoolLit& n) { line(std::format("Bool {}", n.value)); }
+  void dump(const StringLit& n) { line(std::format("String \"{}\"", n.value)); }
+  void dump(const NilLit&) { line("Nil"); }
+  void dump(const Name& n) { line("Name " + n.name); }
   void dump(const Unary& n) { tree(std::format("Unary {}", spelling(n.op)), {n.operand.get()}); }
   void dump(const Binary& n) {
     tree(std::format("Binary {}", spelling(n.op)), {n.left.get(), n.right.get()});
@@ -75,7 +83,7 @@ class Dumper {
       list("Call " + name->name, n.args);
       return;
     }
-    nest("Call" + suffix_, [&] {
+    nest("Call", [&] {
       expr(*n.callee);
       for (const auto& arg : n.args) expr(*arg);
     });
@@ -98,23 +106,26 @@ class Dumper {
   }
   void dump(const ExprStmt& n) { expr(*n.expr); }
   void dump(const IfStmt& n) {
+    Loc loc = loc_;
     nest("If", [&] {
       expr(*n.condition);
-      nest("Then", [&] { block(n.thenBlock); });
-      if (!n.elseBlock.empty()) nest("Else", [&] { block(n.elseBlock); });
+      group("Then", n.thenBlock, loc);
+      if (!n.elseBlock.empty()) group("Else", n.elseBlock, loc);
     });
   }
   void dump(const WhileStmt& n) {
+    Loc loc = loc_;
     nest("While", [&] {
       expr(*n.condition);
-      nest("Do", [&] { block(n.body); });
+      group("Do", n.body, loc);
     });
   }
   void dump(const ForStmt& n) {
+    Loc loc = loc_;
     nest("For " + n.name, [&] {
       expr(*n.from);
       expr(*n.to);
-      nest("Do", [&] { block(n.body); });
+      group("Do", n.body, loc);
     });
   }
   void dump(const ReturnStmt& n) {
@@ -132,17 +143,29 @@ class Dumper {
     line(std::format("Struct {}({})", n.name, fields));
   }
 
-  std::string out_;
-  std::string suffix_;  // " : type" of the expression being printed
-  int indent_ = 0;
+  std::vector<TreeLine> lines_;
+  int depth_ = 0;
+  // Of the node being printed.
+  std::string type_;
+  Loc loc_;
 };
 
 }  // namespace
 
-std::string dumpAst(const Block& program) {
+std::vector<TreeLine> describeAst(const Block& program) {
   Dumper dumper;
   dumper.block(program);
   return dumper.take();
+}
+
+std::string dumpAst(const Block& program) {
+  std::string out;
+  for (const TreeLine& line : describeAst(program)) {
+    out += std::string(line.depth * 2, ' ') + line.text;
+    if (!line.type.empty()) out += " : " + line.type;
+    out += '\n';
+  }
+  return out;
 }
 
 }  // namespace loonie

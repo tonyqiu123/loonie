@@ -192,6 +192,15 @@ struct Program {
   std::deque<StringObject> strings;
 };
 
+// One instruction as text. The note names what an index stands for: a constant,
+// a global, a type or a function.
+struct InstrText {
+  std::string_view name;
+  std::string operands;
+  std::string note;
+};
+
+InstrText describe(const Proto& proto, size_t index, const Program& program);
 std::string disassemble(const Proto& proto, const Program& program);
 
 }  // namespace loonie

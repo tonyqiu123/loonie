@@ -2,8 +2,13 @@ name: CI
 
 on:
   push:
-    branches: [main]
   pull_request:
+
+# A newer push to the same branch makes the older run pointless. Every commit on
+# main keeps its own result.
+concurrency:
+  group: ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:

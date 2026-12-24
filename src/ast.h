@@ -138,7 +138,18 @@ struct Stmt {
   StmtNode node;
 };
 
-// One line per node, indented by depth, with types once the checker has run.
+// One line of the printed tree. `type` is empty until the checker has run, and
+// for nodes that have none.
+struct TreeLine {
+  int depth;
+  std::string text;
+  std::string type;
+  Loc loc;
+};
+
+// The tree as lines, a node before its children.
+std::vector<TreeLine> describeAst(const Block& program);
+// The same as text, indented by depth.
 std::string dumpAst(const Block& program);
 
 }  // namespace loonie
