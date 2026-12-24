@@ -1,0 +1,278 @@
+// An interpreter for a small Lisp: a reader, an evaluator with closures and tail calls,
+// and a program for it that sorts a list and counts to 20000 without a deep stack.
+
+enum Value {
+  Number(int),
+  Truth(bool),
+  Word(string),  // a name, or what '(a b) has in it
+  List([Value]),
+  Builtin(string, fn([Value]) -> Outcome),
+  Closure([string], Value, Scope),  // parameters, body, and where it was made
+}
+
+enum Outcome { Good(Value), Bad(string) }
+
+struct Scope { names: Map<string, Value>, outer: Scope? }
+
+// --- Reading ---
+
+// "(+ 1 (* 2 3))" becomes ["(", "+", "1", "(", "*", "2", "3", ")", ")"].
+fn split(text: string) -> [string] {
+  let parts: [string] = [];
+  for line in text.lines() {
+    let code = line.split(";")[0];  // the rest is a comment
+    for mark in ["(", ")", "'"] { code = code.replace(mark, " " + mark + " "); }
+    for word in code.words() { push(parts, word); }
+  }
+  return parts;
+}
+
+struct Reader { parts: [string], place: int }
+
+impl Reader {
+  fn atEnd(self) -> bool { return self.place == len(self.parts); }
+
+  fn value(self) -> Result<Value, string> {
+    if self.atEnd() { return Err("the text ends inside a list"); }
+    let part = self.parts[self.place];
+    self.place += 1;
+    return match part {
+      "(" => {
+        let items: [Value] = [];
+        while self.atEnd() || self.parts[self.place] != ")" { push(items, self.value()?); }
+        self.place += 1;
+        Ok(List(items))
+      }
+      ")" => Err("a ')' closes nothing"),
+      "'" => Ok(List([Word("quote"), self.value()?])),
+      "#t" => Ok(Truth(true)),
+      "#f" => Ok(Truth(false)),
+      _ => Ok(part.toInt().map(fn(n) => Value.Number(n)).or(Word(part))),
+    };
+  }
+}
+
+// --- Writing ---
+
+impl Value {
+  fn show(self) -> string {
+    return match self {
+      Number(n) => str(n),
+      Truth(value) => if value { "#t" } else { "#f" },
+      Word(name) => name,
+      List(items) => "(" + items.map(fn(item) => item.show()).join(" ") + ")",
+      Builtin(name, _) => f"<builtin {name}>",
+      Closure(names, _, _) => f"<function of {len(names)}>",
+    };
+  }
+}
+
+// --- Evaluating ---
+
+impl Scope {
+  // The scope that has the name, from the inside to the outside.
+  fn find(self, name: string) -> Scope? {
+    let here = Some(self);
+    while let Some(scope) = here {
+      if scope.names.has(name) { return here; }
+      here = scope.outer;
+    }
+    return None;
+  }
+}
+
+fn eval(code: Value, scope: Scope) -> Result<Value, string> {
+  // A call at the end of a function goes on in this loop, and not in another eval().
+  while true {
+    let items = match code {
+      Word(name) => {
+        let Some(owner) = scope.find(name) else { return Err(f"nobody knows '{name}'"); };
+        return Ok(owner.names[name]);
+      }
+      List(items) => items,
+      _ => { return Ok(code); }
+    };
+    if len(items) == 0 { return Err("() is not a call"); }
+    if let Word(name) = items[0] {
+      match special(name, items, scope)? {
+        Done(value) => { return Ok(value); }
+        Next(rest) => {
+          code = rest;
+          continue;
+        }
+        Call => {}
+      }
+    }
+    let values: [Value] = [];
+    for item in items { push(values, eval(item, scope)?); }
+    match values[0] {
+      Builtin(_, run) => {
+        return match run(values[1..]) { Good(value) => Ok(value), Bad(problem) => Err(problem) };
+      }
+      Closure(names, body, home) => {
+        if len(names) != len(values) - 1 {
+          return Err(f"{items[0].show()} takes {len(names)} values, not {len(values) - 1}");
+        }
+        scope = Scope(Map.new(), Some(home));
+        for i, name in names { scope.names[name] = values[i + 1]; }
+        code = body;
+      }
+      _ => { return Err(f"{values[0].show()} is not a function"); }
+    }
+  }
+}
+
+enum Step {
+  Done(Value),
+  Next(Value),  // the result is the value of this code
+  Call,         // not special
+}
+
+// What looks like a call but does not evaluate everything in it.
+fn special(name: string, items: [Value], scope: Scope) -> Result<Step, string> {
+  let count = len(items) - 1;
+  return match name {
+    "quote" if count == 1 => Ok(Done(items[1])),
+    "if" if count == 3 => {
+      let isFalse = if let Truth(false) = eval(items[1], scope)? { true } else { false };
+      Ok(Next(if isFalse { items[3] } else { items[2] }))
+    }
+    "define" if count == 2 => {
+      let Word(target) = items[1] else { return Err("define needs a name"); };
+      let value = eval(items[2], scope)?;
+      scope.names[target] = value;
+      Ok(Done(value))
+    }
+    "set" if count == 2 => {
+      let Word(target) = items[1] else { return Err("set needs a name"); };
+      let value = eval(items[2], scope)?;
+      let Some(owner) = scope.find(target) else { return Err(f"nobody knows '{target}'"); };
+      owner.names[target] = value;
+      Ok(Done(value))
+    }
+    "do" if count > 0 => {
+      for item in items[1..count] { eval(item, scope)?; }
+      Ok(Next(items[count]))
+    }
+    "fn" if count == 2 => {
+      let List(params) = items[1] else { return Err("fn needs a list of names"); };
+      let names: [string] = [];
+      for param in params {
+        let Word(name) = param else { return Err("fn needs a list of names"); };
+        push(names, name);
+      }
+      Ok(Done(Closure(names, items[2], scope)))
+    }
+    "quote" | "if" | "define" | "set" | "do" | "fn" => Err(f"'{name}' does not go like this"),
+    _ => Ok(Call),
+  };
+}
+
+// --- Builtins ---
+
+fn onNumbers(name: string, run: fn(int, int) -> Value) -> Value {
+  return Builtin(name, fn(values: [Value]) -> Outcome {
+    return match values {
+      _ if len(values) != 2 => Bad(f"{name} takes 2 numbers"),
+      _ => match (values[0], values[1]) {
+        (Number(a), Number(b)) => Good(run(a, b)),
+        _ => Bad(f"{name} takes numbers, not {values[0].show()} and {values[1].show()}"),
+      },
+    };
+  });
+}
+
+fn onList(name: string, run: fn([Value]) -> Value) -> Value {
+  return Builtin(name, fn(values: [Value]) -> Outcome {
+    if len(values) == 1 {
+      if let List(items) = values[0] {
+        if name == "empty" || len(items) > 0 { return Good(run(items)); }
+        return Bad(f"{name} of an empty list");
+      }
+    }
+    return Bad(f"{name} takes a list");
+  });
+}
+
+fn builtins() -> Scope {
+  let all = [
+    onNumbers("+", fn(a, b) => Number(a + b)),
+    onNumbers("-", fn(a, b) => Number(a - b)),
+    onNumbers("*", fn(a, b) => Number(a * b)),
+    onNumbers("<", fn(a, b) => Truth(a < b)),
+    onNumbers("=", fn(a, b) => Truth(a == b)),
+    onList("empty", fn(items) => Truth(len(items) == 0)),
+    onList("first", fn(items) => items[0]),
+    onList("rest", fn(items) => List(items[1..])),
+    Builtin("list", fn(values) => Good(List(values))),
+    Builtin("join", fn(values: [Value]) -> Outcome {
+      let all: [Value] = [];
+      for value in values {
+        let List(items) = value else { return Bad("join takes lists"); };
+        for item in items { push(all, item); }
+      }
+      return Good(List(all));
+    }),
+  ];
+  let scope = Scope(Map.new(), None);
+  for value in all {
+    if let Builtin(name, _) = value { scope.names[name] = value; }
+  }
+  return scope;
+}
+
+fn run(text: string, scope: Scope) -> Result<string, string> {
+  let reader = Reader(split(text), 0);
+  let shown = "";
+  while !reader.atEnd() { shown = eval(reader.value()?, scope)?.show(); }
+  return Ok(shown);
+}
+
+// --- Programs for it ---
+
+let scope = builtins();
+let library = `
+  (define filter (fn (test items)
+    (if (empty items) '()
+      (join (if (test (first items)) (list (first items)) '())
+            (filter test (rest items))))))
+
+  (define sort (fn (items)
+    (if (empty items) '()
+      ((fn (pivot others)
+         (join (sort (filter (fn (x) (< x pivot)) others))
+               (list pivot)
+               (sort (filter (fn (x) (if (< x pivot) #f #t)) others))))
+       (first items) (rest items)))))
+
+  (define factorial (fn (n) (if (= n 0) 1 (* n (factorial (- n 1))))))
+  (define count (fn (n sum) (if (= n 0) sum (count (- n 1) (+ sum n)))))  ; a tail call
+
+  (define counter (fn (step)
+    ((fn (total) (fn () (set total (+ total step)))) 0)))
+  (define tick (counter 5))
+`;
+print(run(library, scope).isOk());
+
+for text in [
+  "(+ 1 (* 2 3))",
+  "(factorial 20)",
+  "(sort '(3 1 4 1 5 9 2 6 5 3 5 8 9 7 9))",
+  "(count 20000 0)",
+  "(tick) (tick) (tick)",
+  "(list 'a (quote (b c)) #t + sort)",
+  "((fn (f x) (f (f x))) (fn (x) (* x x)) 7)",
+  "(+ 1 missing)",
+  "(+ 1 '(2))",
+  "(tick 1)",
+  "(first '())",
+  "(1 2)",
+  "(if #t 1)",
+  "(+ 1 (* 2 3)",
+  ")",
+] {
+  match run(text, scope) {
+    Ok(value) => print(f"{text} = {value}"),
+    Err(problem) => print(f"{text} fails: {problem}"),
+  }
+}

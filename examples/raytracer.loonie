@@ -1,0 +1,116 @@
+// A small ray tracer. It follows a ray from the eye through each character of the picture,
+// lets it bounce off mirrors, and prints brighter characters where more light arrives.
+
+struct Vector { x: float, y: float, z: float }
+
+impl Vector {
+  fn plus(self, o: Vector) -> Vector { return Vector(self.x + o.x, self.y + o.y, self.z + o.z); }
+  fn minus(self, o: Vector) -> Vector { return Vector(self.x - o.x, self.y - o.y, self.z - o.z); }
+  fn times(self, by: float) -> Vector { return Vector(self.x * by, self.y * by, self.z * by); }
+  fn dot(self, o: Vector) -> float { return self.x * o.x + self.y * o.y + self.z * o.z; }
+  fn unit(self) -> Vector { return self.times(1.0 / sqrt(self.dot(self))); }
+  // The direction after hitting a mirror that faces `normal`.
+  fn reflected(self, normal: Vector) -> Vector {
+    return self.minus(normal.times(2.0 * self.dot(normal)));
+  }
+}
+
+struct Ray { from: Vector, direction: Vector }  // the direction has length 1
+impl Ray {
+  fn at(self, distance: float) -> Vector {
+    return self.from.plus(self.direction.times(distance));
+  }
+}
+
+struct Surface { brightness: float, mirror: float }  // both from 0.0 to 1.0
+
+enum Shape {
+  Sphere(Vector, float, Surface),  // center, radius
+  Floor(float, Surface, Surface),  // height, and the two kinds of tiles
+}
+
+struct Hit { distance: float, normal: Vector, surface: Surface }
+
+const CLOSE = 0.0001;  // hits nearer than this are the surface that the ray comes from
+
+impl Shape {
+  fn hit(self, ray: Ray) -> Hit? {
+    return match self {
+      Sphere(center, radius, surface) => {
+        let toCenter = center.minus(ray.from);
+        let middle = toCenter.dot(ray.direction);
+        let inside = radius * radius - (toCenter.dot(toCenter) - middle * middle);
+        if inside < 0.0 { return None; }
+        let near = middle - sqrt(inside);
+        let distance = if near > CLOSE { near } else { middle + sqrt(inside) };
+        if distance < CLOSE { return None; }
+        let normal = ray.at(distance).minus(center).times(1.0 / radius);
+        Some(Hit(distance, normal, surface))
+      }
+      Floor(height, light, dark) => {
+        if ray.direction.y.abs() < CLOSE { return None; }
+        let distance = (height - ray.from.y) / ray.direction.y;
+        if distance < CLOSE { return None; }
+        let place = ray.at(distance);
+        let isLight = (tile(place.x) + tile(place.z)) % 2 == 0;
+        Some(Hit(distance, Vector(0.0, 1.0, 0.0), if isLight { light } else { dark }))
+      }
+    };
+  }
+}
+fn tile(x: float) -> int { return int(x + 1000.0); }  // so that it never gets below 0
+
+struct Scene { shapes: [Shape], light: Vector }
+
+impl Scene {
+  fn nearest(self, ray: Ray) -> Hit? {
+    let best: Hit? = None;
+    for shape in self.shapes {
+      let Some(hit) = shape.hit(ray) else { continue; };
+      if best.map(fn(b) => hit.distance < b.distance).or(true) { best = Some(hit); }
+    }
+    return best;
+  }
+
+  // How bright the ray looks to someone who looks along it.
+  fn trace(self, ray: Ray, bounces: int) -> float {
+    let Some(hit) = self.nearest(ray) else {
+      return 0.3 * max(ray.direction.y, 0.0);  // the sky
+    };
+    let place = ray.at(hit.distance);
+    let toLight = self.light.minus(place);
+    let distance = sqrt(toLight.dot(toLight));
+    let direction = toLight.times(1.0 / distance);
+    let blocked = self.nearest(Ray(place, direction)).map(fn(other) => other.distance < distance);
+    let light = 0.12;
+    if !blocked.or(false) { light += 0.88 * max(hit.normal.dot(direction), 0.0); }
+    let own = light * hit.surface.brightness;
+    if hit.surface.mirror == 0.0 || bounces == 0 { return own; }
+    let bounced = self.trace(Ray(place, ray.direction.reflected(hit.normal)), bounces - 1);
+    return own * (1.0 - hit.surface.mirror) + bounced * hit.surface.mirror;
+  }
+}
+
+let scene = Scene([
+  Sphere(Vector(-1.1, 0.0, 4.2), 1.0, Surface(1.1, 0.0)),
+  Sphere(Vector(1.1, 0.1, 3.8), 1.1, Surface(0.6, 0.6)),
+  Sphere(Vector(0.0, -0.7, 2.6), 0.3, Surface(1.0, 0.1)),
+  Floor(-1.0, Surface(0.7, 0.0), Surface(0.2, 0.2)),
+], Vector(-4.0, 6.0, -2.0));
+
+const WIDTH = 78;
+const HEIGHT = 34;
+const SHADES = " .,:;-=+*oxO#%@";
+let eye = Vector(0.0, 0.3, -1.0);
+for row in 0..HEIGHT {
+  let line = "";
+  for column in 0..WIDTH {
+    let x = (float(column) + 0.5) / float(WIDTH) * 2.0 - 1.0;
+    let y = 1.0 - (float(row) + 0.5) / float(HEIGHT) * 2.0;
+    let direction = Vector(x * 1.15, y - 0.15, 2.0).unit();
+    let brightness = scene.trace(Ray(eye, direction), 4);
+    let shade = min(int(brightness * float(len(SHADES))), len(SHADES) - 1);
+    line += str(SHADES[shade]);
+  }
+  print(line);
+}

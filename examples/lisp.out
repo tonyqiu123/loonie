@@ -1,0 +1,16 @@
+true
+(+ 1 (* 2 3)) = 7
+(factorial 20) = 2432902008176640000
+(sort '(3 1 4 1 5 9 2 6 5 3 5 8 9 7 9)) = (1 1 2 3 3 4 5 5 5 6 7 8 9 9 9)
+(count 20000 0) = 200010000
+(tick) (tick) (tick) = 15
+(list 'a (quote (b c)) #t + sort) = (a (b c) #t <builtin +> <function of 1>)
+((fn (f x) (f (f x))) (fn (x) (* x x)) 7) = 2401
+(+ 1 missing) fails: nobody knows 'missing'
+(+ 1 '(2)) fails: + takes numbers, not 1 and (2)
+(tick 1) fails: tick takes 0 values, not 1
+(first '()) fails: first of an empty list
+(1 2) fails: 1 is not a function
+(if #t 1) fails: 'if' does not go like this
+(+ 1 (* 2 3) fails: the text ends inside a list
+) fails: a ')' closes nothing

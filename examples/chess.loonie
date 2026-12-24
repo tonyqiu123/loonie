@@ -1,0 +1,349 @@
+// The rules of chess, and a search that finds a mate in two.
+//
+// To test the rules, it counts how many games of a certain length there are. The right
+// numbers are known: https://www.chessprogramming.org/Perft_Results
+
+enum Color { White, Black }
+enum Kind { Pawn, Knight, Bishop, Rook, Queen, King }
+
+struct Piece { color: Color, kind: Kind }
+struct Move { from: int, to: int, becomes: Kind? }  // becomes: for a pawn at the end
+
+// Square 0 is a1, 7 is h1 and 63 is h8.
+struct Board {
+  squares: [Piece?],
+  turn: Color,
+  rights: int,   // to castle, one bit for each corner
+  passed: int?,  // the square that a pawn has just jumped over
+}
+
+let straight = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+let diagonal = [(1, 1), (1, -1), (-1, 1), (-1, -1)];
+let around = straight.concat(diagonal);
+let jumps = [(1, 2), (2, 1), (2, -1), (1, -2), (-1, -2), (-2, -1), (-2, 1), (-1, 2)];
+
+impl Color {
+  fn other(self) -> Color { return if self == White { Black } else { White }; }
+  fn forward(self) -> int { return if self == White { 1 } else { -1 }; }
+  fn homeRow(self) -> int { return if self == White { 0 } else { 7 }; }
+}
+
+// The square some steps away, or None if that is not on the board.
+fn step(square: int, right: int, up: int) -> int? {
+  let column = square % 8 + right;
+  let row = square / 8 + up;
+  if column < 0 || column > 7 || row < 0 || row > 7 { return None; }
+  return Some(row * 8 + column);
+}
+
+// --- Where pieces can go ---
+
+impl Board {
+  fn isEmpty(self, square: int) -> bool { return self.squares[square].isNone(); }
+
+  // Whether this piece stands there.
+  fn has(self, square: int?, color: Color, kind: Kind) -> bool {
+    let Some(at) = square else { return false; };
+    let Some(piece) = self.squares[at] else { return false; };
+    return piece.color == color && piece.kind == kind;
+  }
+
+  fn isAttacked(self, square: int, by: Color) -> bool {
+    for (right, up) in jumps {
+      if self.has(step(square, right, up), by, Knight) { return true; }
+    }
+    for (right, up) in around {
+      if self.has(step(square, right, up), by, King) { return true; }
+    }
+    for right in [-1, 1] {
+      if self.has(step(square, right, -by.forward()), by, Pawn) { return true; }
+    }
+    return self.seesSlider(square, straight, by, Rook)
+      || self.seesSlider(square, diagonal, by, Bishop);
+  }
+
+  // Whether the first piece in one of the directions is a queen or one of this kind.
+  fn seesSlider(self, square: int, directions: [(int, int)], by: Color, kind: Kind) -> bool {
+    for (right, up) in directions {
+      let here = step(square, right, up);
+      while let Some(at) = here {
+        if let Some(piece) = self.squares[at] {
+          if piece.color == by && (piece.kind == kind || piece.kind == Queen) { return true; }
+          break;
+        }
+        here = step(at, right, up);
+      }
+    }
+    return false;
+  }
+
+  fn isInCheck(self, color: Color) -> bool {
+    for square, item in self.squares {
+      let Some(piece) = item else { continue; };
+      if piece.kind == King && piece.color == color {
+        return self.isAttacked(square, color.other());
+      }
+    }
+    return false;
+  }
+
+  fn legalMoves(self) -> [Move] {
+    return self.moves().filter(fn(move) => !self.after(move).isInCheck(self.turn));
+  }
+
+  // All moves, also those that leave the king in check.
+  fn moves(self) -> [Move] {
+    let found: [Move] = [];
+    for square, item in self.squares {
+      let Some(piece) = item else { continue; };
+      if piece.color != self.turn { continue; }
+      match piece.kind {
+        Pawn => self.pawnMoves(square, found),
+        Knight => self.walk(square, jumps, 1, found),
+        Bishop => self.walk(square, diagonal, 7, found),
+        Rook => self.walk(square, straight, 7, found),
+        Queen => self.walk(square, around, 7, found),
+        King => {
+          self.walk(square, around, 1, found);
+          self.castle(square, found);
+        }
+      }
+    }
+    return found;
+  }
+
+  fn walk(self, from: int, directions: [(int, int)], most: int, found: [Move]) {
+    for (right, up) in directions {
+      let here = from;
+      for i in 0..most {
+        let Some(to) = step(here, right, up) else { break; };
+        if let Some(piece) = self.squares[to] {
+          if piece.color != self.turn { push(found, Move(from, to, None)); }
+          break;
+        }
+        push(found, Move(from, to, None));
+        here = to;
+      }
+    }
+  }
+
+  fn pawnMoves(self, from: int, found: [Move]) {
+    let up = self.turn.forward();
+    if let Some(to) = step(from, 0, up) {
+      if self.isEmpty(to) {
+        self.addPawnMove(from, to, found);
+        let isAtStart = from / 8 == self.turn.homeRow() + up;
+        if isAtStart && self.isEmpty(to + 8 * up) { push(found, Move(from, to + 8 * up, None)); }
+      }
+    }
+    for right in [-1, 1] {
+      let Some(to) = step(from, right, up) else { continue; };
+      let takes = match self.squares[to] {
+        Some(piece) => piece.color != self.turn,
+        None => self.passed == Some(to),
+      };
+      if takes { self.addPawnMove(from, to, found); }
+    }
+  }
+
+  fn addPawnMove(self, from: int, to: int, found: [Move]) {
+    if to / 8 != self.turn.other().homeRow() {
+      push(found, Move(from, to, None));
+      return;
+    }
+    for kind in [Queen, Rook, Bishop, Knight] { push(found, Move(from, to, Some(kind))); }
+  }
+
+  fn castle(self, king: int, found: [Move]) {
+    let enemy = self.turn.other();
+    let home = self.turn.homeRow() * 8;
+    if self.rights & rightsOf(king) == 0 || self.isAttacked(king, enemy) { return; }
+    if self.rights & rightsOf(home + 7) != 0
+          && self.isEmpty(home + 5)
+          && self.isEmpty(home + 6)
+          && !self.isAttacked(home + 5, enemy) {
+      push(found, Move(king, home + 6, None));
+    }
+    if self.rights & rightsOf(home) != 0
+          && self.isEmpty(home + 1)
+          && self.isEmpty(home + 2)
+          && self.isEmpty(home + 3)
+          && !self.isAttacked(home + 3, enemy) {
+      push(found, Move(king, home + 2, None));
+    }
+  }
+
+  // A new board, so that nothing has to be taken back.
+  fn after(self, move: Move) -> Board {
+    let squares = self.squares[..];
+    let piece = squares[move.from].unwrap();
+    let passed: int? = None;
+    if piece.kind == Pawn {
+      if self.passed == Some(move.to) {
+        squares[move.to - 8 * self.turn.forward()] = None;
+      } else if (move.to - move.from).abs() == 16 {
+        passed = Some((move.from + move.to) / 2);
+      }
+    } else if piece.kind == King && (move.to - move.from).abs() == 2 {
+      let (corner, beside) = if move.to > move.from {
+        (move.to + 1, move.to - 1)
+      } else {
+        (move.to - 2, move.to + 1)
+      };
+      squares[beside] = squares[corner];
+      squares[corner] = None;
+    }
+    squares[move.to] = Some(if let Some(kind) = move.becomes {
+      Piece(self.turn, kind)
+    } else {
+      piece
+    });
+    squares[move.from] = None;
+    let rights = self.rights & ~(rightsOf(move.from) | rightsOf(move.to));
+    return Board(squares, self.turn.other(), rights, passed);
+  }
+}
+
+// The rights that are gone when something moves away from this square, or takes there.
+fn rightsOf(square: int) -> int {
+  return match square { 0 => 1, 7 => 2, 4 => 3, 56 => 4, 63 => 8, 60 => 12, _ => 0 };
+}
+
+// --- Reading and writing ---
+
+const LETTERS = "pnbrqk";
+let kinds = [Pawn, Knight, Bishop, Rook, Queen, King];
+
+// Reads the first four parts of a FEN, the usual way to write down a position.
+fn board(fen: string) -> Board {
+  let parts = fen.words();
+  let squares: [Piece?] = [None; 64];
+  for down, row in parts[0].split("/") {
+    let square = (7 - down) * 8;
+    for c in row {
+      if let Some(empty) = c.toDigit() {
+        square += empty;
+        continue;
+      }
+      let kind = kinds[LETTERS.indexOf(str(c.lower())).unwrap()];
+      squares[square] = Some(Piece(if c.isUpper() { White } else { Black }, kind));
+      square += 1;
+    }
+  }
+  let rights = 0;
+  for i, letter in "QKqk" {
+    if parts[2].contains(str(letter)) { rights |= 1 << i; }
+  }
+  let passed = if parts[3] == "-" { None } else { Some(squareNamed(parts[3])) };
+  return Board(squares, if parts[1] == "w" { White } else { Black }, rights, passed);
+}
+
+fn squareNamed(name: string) -> int {
+  return int(name[0]) - int('a') + 8 * (int(name[1]) - int('1'));
+}
+
+fn nameOf(square: int) -> string { return str(char(int('a') + square % 8)) + str(square / 8 + 1); }
+
+impl Move {
+  fn show(self) -> string {
+    let end = if let Some(kind) = self.becomes { str(LETTERS[int(kind)]) } else { "" };
+    return nameOf(self.from) + nameOf(self.to) + end;
+  }
+}
+
+impl Board {
+  fn show(self) -> string {
+    let text = "";
+    for down in 0..8 {
+      for column in 0..8 {
+        let shown = match self.squares[(7 - down) * 8 + column] {
+          Some(piece) => {
+            let letter = LETTERS[int(piece.kind)];
+            if piece.color == White { letter.upper() } else { letter }
+          }
+          None => '.',
+        };
+        text += str(shown) + " ";
+      }
+      text += "\n";
+    }
+    return text;
+  }
+}
+
+// --- Counting games ---
+
+fn games(board: Board, moves: int) -> int {
+  let next = board.legalMoves();
+  if moves == 1 { return len(next); }
+  return next.map(fn(move) => games(board.after(move), moves - 1)).sum();
+}
+
+for (name, fen, known) in [
+  ("start", "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -", [20, 400]),
+  ("castling", "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq -", [48, 2039]),
+  ("en passant", "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - -", [14, 191, 2812]),
+  ("promotion", "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq -", [6, 264]),
+] {
+  for i, count in known {
+    let found = games(board(fen), i + 1);
+    assert(found == count);
+    print(f"{name}: {found} games of length {i + 1}");
+  }
+}
+
+// --- Searching ---
+
+const MATE = 100000;
+
+// How good the position is for the side that has the turn. `alpha` and `beta` are what both
+// sides can already get elsewhere: outside of that, the exact number does not matter.
+fn search(board: Board, depth: int, alpha: int, beta: int) -> (int, Move?) {
+  let moves = board.legalMoves();
+  if len(moves) == 0 {
+    let isMate = board.isInCheck(board.turn);
+    return (if isMate { -MATE - depth } else { 0 }, None);  // an early mate is better
+  }
+  if depth == 0 { return (material(board), None); }
+  let best: Move? = None;
+  for move in moves {
+    let (reply, _) = search(board.after(move), depth - 1, -beta, -alpha);
+    if -reply > alpha {
+      alpha = -reply;
+      best = Some(move);
+    }
+    if alpha >= beta { break; }
+  }
+  return (alpha, best);
+}
+
+fn material(board: Board) -> int {
+  let sum = 0;
+  for item in board.squares {
+    let Some(piece) = item else { continue; };
+    let worth = match piece.kind {
+      Pawn => 1,
+      Knight | Bishop => 3,
+      Rook => 5,
+      Queen => 9,
+      King => 0,
+    };
+    sum += if piece.color == board.turn { worth } else { -worth };
+  }
+  return sum;
+}
+
+let position = board("r2qkb1r/pp2nppp/3p4/2pNN1B1/2BnP3/3P4/PPP2PPP/R2bK2R w KQkq -");
+print();
+print(position.show());
+for depth in [3, 2, 1] {
+  // White looks for nothing less than a mate, and that makes the search much shorter.
+  let least = if position.turn == White { MATE - 1 } else { -2 * MATE };
+  let (_, best) = search(position, depth, least, 2 * MATE);
+  let move = best.unwrap();
+  print(position.turn, "plays", move.show());
+  position = position.after(move);
+}
+print("mate:", position.isInCheck(position.turn) && len(position.legalMoves()) == 0);
+print();
+print(position.show());

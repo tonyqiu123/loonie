@@ -23,6 +23,11 @@ impl<T> [T] {
     }
     return out;
   }
+  fn concat(self, other: [T]) -> [T] {
+    let out = self[..];
+    out.extend(other);
+    return out;
+  }
   fn reversed(self) -> [T] {
     let out = self[..];
     out.reverse();

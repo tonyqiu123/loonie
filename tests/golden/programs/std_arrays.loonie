@@ -15,6 +15,7 @@ print([[1], [2, 3]].contains([2, 3]), [Some(1), None].indexOf(None));
 print(numbers.smallest(), numbers.largest(), empty.smallest(), ["b", "a"].largest());
 
 // Changes in place. An array can be added to itself.
+print(numbers.concat([8, 9]), numbers.concat([]) == numbers);
 numbers.extend([7, 7]);
 numbers.insert(0, 100);
 numbers.insert(3, 200);

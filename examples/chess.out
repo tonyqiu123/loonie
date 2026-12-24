@@ -1,0 +1,33 @@
+start: 20 games of length 1
+start: 400 games of length 2
+castling: 48 games of length 1
+castling: 2039 games of length 2
+en passant: 14 games of length 1
+en passant: 191 games of length 2
+en passant: 2812 games of length 3
+promotion: 6 games of length 1
+promotion: 264 games of length 2
+
+r . . q k b . r 
+p p . . n p p p 
+. . . p . . . . 
+. . p N N . B . 
+. . B n P . . . 
+. . . P . . . . 
+P P P . . P P P 
+R . . b K . . R 
+
+White plays d5f6
+Black plays g7f6
+White plays c4f7
+mate: true
+
+r . . q k b . r 
+p p . . n B . p 
+. . . p . p . . 
+. . p . N . B . 
+. . . n P . . . 
+. . . P . . . . 
+P P P . . P P P 
+R . . b K . . R 
+

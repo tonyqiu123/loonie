@@ -1,0 +1,44 @@
+{"shop":"Corner Books","open":true,"owner":null,"books":[{"title":"Dune","price":9.5,"tags":["space","sand"]},{"title":"Emma","price":7,"tags":[]},{"title":"Café 😀","price":12.5,"tags":["a \"quote\""]}]}
+{
+  "shop": "Corner Books",
+  "open": true,
+  "owner": null,
+  "books": [
+    {
+      "title": "Dune",
+      "price": 9.5,
+      "tags": [
+        "space",
+        "sand"
+      ]
+    },
+    {
+      "title": "Emma",
+      "price": 7,
+      "tags": []
+    },
+    {
+      "title": "Café 😀",
+      "price": 12.5,
+      "tags": [
+        "a \"quote\""
+      ]
+    }
+  ]
+}
+3 books for 29.0
+Some("Emma") None
+true
+1:1: expected a value
+1:6: expected ',' or ']'
+1:6: expected ':'
+1:2: expected a name in quotes
+1:4: expected a value
+1:3: a number cannot start with 0
+1:3: expected a digit
+1:1: expected a value
+1:5: this string has no end
+1:3: there is no \x
+1:5: expected the end
+3:3: expected a value
+1:102: this is nested too deeply
