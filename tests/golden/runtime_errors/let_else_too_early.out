@@ -1,0 +1,10 @@
+found
+runtime error: 'text' is used before its let statement has run
+ --> let_else_too_early.loonie:6:31
+  |
+6 | fn size() -> int { return len(text); }
+  |                               ^~~~
+stack trace, most recent call first:
+  at size (let_else_too_early.loonie:6:31)
+  at script (let_else_too_early.loonie:5:58)
+exit code 70
