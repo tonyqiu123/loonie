@@ -1,16 +1,18 @@
-// The front of the Loonie compiler, in Loonie.
+// The front of the Loonie compiler, in Loonie. Start it in the folder that has std/.
 //
 //   loonie selfhost/main.loonie dump-syntax FILE
+//   loonie selfhost/main.loonie dump-ast FILE
 //
-// prints what `loonie --dump-syntax FILE` prints, errors included. See tests/selfhost.py.
+// They print what `loonie --dump-syntax FILE` and `loonie --dump-ast --no-opt FILE` print,
+// errors included. See tests/selfhost.py.
+import program { Program };
 import std.io;
-import diagnostics { Diagnostics };
-import source { Source };
 import syntax.dump { dump };
 import syntax.lexer { tokenize };
 import syntax.parse { parse };
+import tree_dump { dumpTree };
 
-fn dumpSyntax(path: string) -> int {
+fn run(command: string, path: string) -> int {
   let text = match io.readFile(path) {
     Ok(text) => text,
     Err(problem) => {
@@ -18,16 +20,24 @@ fn dumpSyntax(path: string) -> int {
       return 66;
     }
   };
-  let source = Source(path.split("/").last().or(path), text, 0);
-  let diagnostics = Diagnostics.new();
-  io.write(dump(parse(tokenize(source, diagnostics), diagnostics)));
-  io.write(diagnostics.show([source]));
+  let name = path.split("/").last().or(path);
+  let folder = path[..len(path) - len(name)];
+  let program = Program.new();
+  let diagnostics = program.diagnostics;
+  if command == "dump-syntax" {
+    let source = program.add(name, text, folder);
+    io.write(dump(parse(tokenize(source, diagnostics), diagnostics)));
+  } else {
+    let tree = program.check(name, text, folder);
+    if diagnostics.all.isEmpty() { io.write(dumpTree(tree)); }
+  }
+  io.write(diagnostics.show(program.sources));
   return if diagnostics.all.isEmpty() { 0 } else { 65 };
 }
 
 let arguments = io.arguments();
-if len(arguments) == 2 && arguments[0] == "dump-syntax" {
-  io.exit(dumpSyntax(arguments[1]));
+if len(arguments) == 2 && ["dump-syntax", "dump-ast"].contains(arguments[0]) {
+  io.exit(run(arguments[0], arguments[1]));
 }
-print("usage: loonie selfhost/main.loonie dump-syntax FILE");
+print("usage: loonie selfhost/main.loonie dump-syntax|dump-ast FILE");
 io.exit(64);

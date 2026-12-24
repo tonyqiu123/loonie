@@ -1,0 +1,116 @@
+// Prints the typed tree in the format of `loonie --dump-ast`.
+import tree { Expr, ExprNode, Function, Stmt, StmtNode, Symbol };
+import types { Type };
+
+struct _Dumper { lines: [string], depth: int }
+
+fn dumpTree(program: [Stmt]) -> string {
+  let dumper = _Dumper([], 0);
+  dumper.block(program);
+  return dumper.lines.map(fn(line) => line + "\n").join("");
+}
+
+impl _Dumper {
+  fn line(self, text: string) { push(self.lines, "  ".repeat(self.depth) + text); }
+  // What `inside` prints stands deeper.
+  fn nest(self, text: string, inside: fn()) {
+    self.line(text);
+    self.depth += 1;
+    inside();
+    self.depth -= 1;
+  }
+
+  fn block(self, stmts: [Stmt]) {
+    for stmt in stmts { self.stmt(stmt.node); }
+  }
+  fn group(self, text: string, stmts: [Stmt]) { self.nest(text, fn() { self.block(stmts); }); }
+  fn exprs(self, list: [Expr]) {
+    for e in list { self.expr(e); }
+  }
+
+  fn expr(self, e: Expr) {
+    let type = " : " + e.type.name;
+    let tree = fn(text: string, parts: [Expr]) {
+      self.nest(text + type, fn() { self.exprs(parts); });
+    };
+    match e.node {
+      IntLit(value) => {
+        let kind = if e.type.kind == Char { "Char" } else { "Int" };
+        self.line(f"{kind} {value}{type}");
+      }
+      FloatLit(value) => self.line(f"Float {value}{type}"),
+      BoolLit(value) => self.line(f"Bool {value}{type}"),
+      StringLit(value) => self.line(f"String \"{value}\"{type}"),
+      EnumLit(variant, args) => tree("Variant " + e.type.variants[variant].name, args),
+      Name(symbol) => self.line(f"Name {symbol.name}{type}"),
+      Unary(op, operand) => tree("Unary " + op.spelling(), [operand]),
+      Binary(op, left, right) => tree("Binary " + op.spelling(), [left, right]),
+      Call(target, args) => match target {
+        Value(Expr(_, _, _, Name(symbol))) => tree("Call " + symbol.name, args),
+        Value(callee) => tree("Call", [callee].concat(args)),
+        TopLevel(symbol) => tree("Call " + symbol.name, args),
+        Own(builtin) => tree("Call " + builtin.spelling(), args),
+        New => tree("New " + e.type.name, args),
+        Extern(name) => tree("Call " + name, args),
+      },
+      Index(object, index) => tree("Index", [object, index]),
+      Field(object, name, _) => tree("Field ." + name, [object]),
+      ArrayLit(items) => tree("Array", items),
+      ArrayFill(value, count) => tree("ArrayFill", [value, count]),
+      Lambda(function) => self.function("Lambda", function, type),
+      BlockExpr(stmts, value) => self.nest("BlockExpr" + type, fn() {
+        self.block(stmts);
+        self.maybe(value);
+      }),
+    }
+  }
+  fn maybe(self, e: Expr?) {
+    if let Some(e) = e { self.expr(e); }
+  }
+
+  fn function(self, label: string, function: Function, type: string) {
+    let params = function.params.map(fn(param) => param.name).join(", ");
+    self.group(f"{label} {function.name}({params}){type}", function.body);
+  }
+
+  fn stmt(self, node: StmtNode) {
+    match node {
+      Let(symbol, value) => self.nest("Let " + symbol.name, fn() { self.maybe(value); }),
+      Assign(target, value, compound) => {
+        let op = if let Some((op, _)) = compound { f" {op.spelling()}=" } else { "" };
+        self.nest("Assign" + op, fn() { self.exprs([target, value]); });
+      }
+      Do(e) => self.expr(e),
+      If(condition, yes, no) => self.nest("If", fn() {
+        self.expr(condition);
+        self.group("Then", yes);
+        if !no.isEmpty() { self.group("Else", no); }
+      }),
+      Match(subject, arms, otherwise) => self.nest("Match", fn() {
+        self.expr(subject);
+        let nameOf = fn(variant: int) => subject.type.variants[variant].name;
+        for arm in arms {
+          let label = arm.variants.map(nameOf).join(" | ");
+          let payload = arm.payload.map(fn(symbol) => symbol.map(fn(s) => s.name).or("_"));
+          if !payload.isEmpty() { label += f"({payload.join(", ")})"; }
+          self.group(label, arm.body);
+        }
+        if !otherwise.isEmpty() { self.group("Otherwise", otherwise); }
+      }),
+      While(condition, body) => self.nest("While", fn() {
+        self.expr(condition);
+        self.group("Do", body);
+      }),
+      For(symbol, from, to, body) => self.nest("For " + symbol.name, fn() {
+        self.exprs([from, to]);
+        self.group("Do", body);
+      }),
+      Return(value) => self.nest("Return", fn() { self.maybe(value); }),
+      Block(body, hasExit) => self.group(if hasExit { "Block with exit" } else { "Block" }, body),
+      Leave(levels) => self.line(f"Leave {levels}"),
+      Break => self.line("Break"),
+      Continue => self.line("Continue"),
+      Fn(function, _) => self.function("Fn", function, ""),
+    }
+  }
+}

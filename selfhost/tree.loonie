@@ -1,0 +1,119 @@
+// The typed tree: the program after the checker. Every name is linked to its Symbol, every
+// expression has a type, and shorthand such as `x += 1` is spelled out.
+import source { Loc, Range };
+import syntax.tree { BinaryOp, UnaryOp };
+import types { Type };
+
+// Slice is what `a[from..to]` becomes. `to` is left out for `a[from..]`. Programs cannot call
+// it by name.
+enum Builtin { Print, Len, Push, Pop, Str, Int, Float, Char, Slice, Sqrt, Clock }
+
+enum SymbolKind { Variable, LoopVariable, Constant, Function, Generic, Library }
+
+// A declared variable or function. Every Name is linked to one, so later passes never look
+// names up again.
+struct Symbol {
+  id: int,
+  name: string,
+  type: Type,
+  kind: SymbolKind,
+  loc: Loc,             // of the name where it is declared
+  depth: int,           // functions around the declaration; 0 is the script itself
+  topLevel: bool,       // declared in the outermost scope of the script
+  captured: bool,       // used by a function nested inside the declaring one
+  assigned: bool,       // assigned again after it got its first value
+  constant: ExprNode?,  // the value of a `const`, a literal
+}
+
+struct Expr { loc: Loc, range: Range, type: Type, node: ExprNode }
+enum ExprNode {
+  IntLit(int),  // also a char, see the type of the expression
+  FloatLit(float),
+  BoolLit(bool),
+  StringLit(string),
+  EnumLit(int, [Expr]),  // the number of the variant
+  Name(Symbol),
+  Unary(UnaryOp, Expr),
+  Binary(BinaryOp, Expr, Expr),
+  Call(Target, [Expr]),
+  Index(Expr, Expr),
+  Field(Expr, string, int),  // with its number
+  ArrayLit([Expr]),
+  ArrayFill(Expr, Expr),  // [value; count]
+  Lambda(Function),
+  // Runs the statements and then gives the value. There is none if the type is void. The
+  // statements can also leave with return, break or continue.
+  BlockExpr([Stmt], Expr?),
+}
+
+// What a call runs. New makes an instance of the expression's type; the arguments are the
+// fields.
+enum Target { Value(Expr), TopLevel(Symbol), Own(Builtin), New, Extern(string) }
+
+struct Function { loc: Loc, name: string, params: [Symbol], type: Type, body: [Stmt] }
+
+struct Stmt { loc: Loc, range: Range, node: StmtNode }
+enum StmtNode {
+  Let(Symbol, Expr?),  // without a value, the variable is assigned before anyone reads it
+  // `target = value`, or `target op= value` for an item or a field, because the parts of the
+  // target are evaluated only once. On a variable, `x += e` arrives as `x = x + e`.
+  Assign(Expr, Expr, (BinaryOp, Loc)?),
+  Do(Expr),
+  If(Expr, [Stmt], [Stmt]),
+  // Runs the arm that lists the variant of the subject, or else the last block. All patterns
+  // come down to this and to If: see check/lower_match.loonie.
+  Match(Expr, [Arm], [Stmt]),
+  While(Expr, [Stmt]),
+  For(Symbol, Expr, Expr, [Stmt]),
+  Return(Expr?),
+  // A Leave can only jump behind a block with an exit. The number says how many of those to
+  // pass on the way out: 0 is the nearest one around it.
+  Block([Stmt], bool),
+  Leave(int),
+  Break,
+  Continue,
+  Fn(Function, Symbol),
+}
+
+// The payload is only there for a single variant, with None where nobody uses the value.
+struct Arm { variants: [int], payload: [Symbol?], body: [Stmt] }
+
+impl Symbol {
+  fn equals(self, other: Symbol) -> bool { return self.id == other.id; }
+  fn hash(self) -> int { return self.id.hash(); }
+  fn isTopLevelFunction(self) -> bool {
+    return self.kind == SymbolKind.Function && self.topLevel;
+  }
+}
+
+impl ExprNode {
+  fn isLiteral(self) -> bool {
+    return match self { IntLit(_) | FloatLit(_) | BoolLit(_) | StringLit(_) => true, _ => false };
+  }
+}
+
+impl Builtin {
+  fn spelling(self) -> string {
+    return match self {
+      Print => "print",
+      Len => "len",
+      Push => "push",
+      Pop => "pop",
+      Str => "str",
+      Int => "int",
+      Float => "float",
+      Char => "char",
+      Slice => "slice",
+      Sqrt => "sqrt",
+      Clock => "clock",
+    };
+  }
+  // For print, the smallest number of arguments.
+  fn arity(self) -> int { return match self { Print | Clock => 0, Push => 2, _ => 1 }; }
+}
+
+// The builtin functions that a program can call.
+fn builtins() -> [Builtin] { return [Print, Len, Push, Pop, Str, Int, Float, Char, Sqrt, Clock]; }
+fn builtinNamed(name: string) -> Builtin? {
+  return builtins().find(fn(builtin) => builtin.spelling() == name);
+}

@@ -1,0 +1,179 @@
+// `if` and `match`, which run one of several blocks. Each of them is a statement and a value.
+import checker { Checker, exprFor };
+import calls { endsProgram };
+import diagnostics as errors;
+import matching { MatchArm, MatchForm };
+import source { Loc };
+import syntax.tree { ValueBlock };
+import syntax.tree as syntax;
+import tree { Expr, Stmt, StmtNode, Symbol };
+import types { Type };
+
+struct Branch {
+  loc: Loc,
+  block: ValueBlock?,  // None for an `if` without an else
+  open: fn(),          // opens a scope with the variables of its pattern, if it has one
+}
+
+// What the code around an `if` or a `match` wants from it.
+struct Wish { expected: Type?, isStatement: bool }
+
+impl Checker {
+  // Whether this is a call of panic or exit. As the value of a branch it fits every type.
+  fn neverReturns(self, e: syntax.Expr) -> bool {
+    let Call(callee, _) = e.node else { return false; };
+    let Name(path, _) = callee.node else { return false; };
+    let Some(symbol) = self.lookupPath(path) else { return false; };
+    return symbol.kind == Library && endsProgram(symbol.name);
+  }
+
+  fn asStatement(self, e: syntax.Expr) -> StmtNode {
+    let wish = Wish(None, true);
+    let whole = match e.node {
+      If(pattern, condition, yes, no) => self.ifValue(e, pattern, condition, yes, no, wish),
+      Match(subject, arms) => self.matchValue(e, subject, arms, wish),
+      _ => { return Do(self.inferAllowVoid(e, None)); }
+    };
+    let BlockExpr(stmts, _) = whole.node else { panic("a choice is always a block"); };
+    return if len(stmts) == 1 { stmts[0].node } else { Block(stmts, false) };
+  }
+
+  fn ifValue(
+    self,
+    e: syntax.Expr,
+    pattern: syntax.Pattern?,
+    condition: syntax.Expr,
+    yes: ValueBlock,
+    no: ValueBlock?,
+    wish: Wish,
+  ) -> Expr {
+    let branches = [Branch(e.loc, Some(yes), fn() {}), Branch(e.loc, no, fn() {})];
+    let Some(wanted) = pattern else {
+      let test = self.expect(condition, self.types.bool, "the condition");
+      return self.choose(
+        e,
+        branches,
+        wish,
+        fn(bodies) => [Stmt(e.loc, e.range, If(test, bodies[0], bodies[1]))],
+      );
+    };
+    let value = self.infer(condition, None);
+    let arms = [MatchArm.new(), MatchArm.new()];
+    branches[0].open = fn() { arms[0] = self.startArm(wanted, value.type); };
+    return self.choose(e, branches, wish, fn(bodies) -> [Stmt] {
+      for i, body in bodies { arms[i].body = body; }
+      return self.lower(value, arms, wanted.loc, Condition);
+    });
+  }
+
+  fn matchValue(self, e: syntax.Expr, source: syntax.Expr, all: [syntax.Arm], wish: Wish) -> Expr {
+    let subject = self.infer(source, None);
+    let arms = all.map(fn(arm) => MatchArm.new());
+    let branches: [Branch] = [];
+    for i, arm in all {
+      let open = fn() {
+        arms[i] = self.startArm(arm.pattern, subject.type);
+        arms[i].guardSyntax = arm.guard;
+        arms[i].guard = arm.guard.map(
+          fn(guard) => self.expect(guard, self.types.bool, "the condition of an arm")
+        );
+      };
+      push(branches, Branch(arm.pattern.loc, Some(arm.body), open));
+    }
+    return self.choose(e, branches, wish, fn(bodies) -> [Stmt] {
+      for i, body in bodies { arms[i].body = body; }
+      return self.lower(subject, arms, e.loc, InMatch);
+    });
+  }
+
+  // The result is a block. If the branches have values, it puts the one of the branch that runs
+  // into a variable. The first value whose type is clear decides for the others.
+  fn choose(
+    self,
+    e: syntax.Expr,
+    branches: [Branch],
+    wish: Wish,
+    combine: fn([[Stmt]]) -> [Stmt],  // makes one statement of the bodies
+  ) -> Expr {
+    let result: Type? = None;
+    if let Some(type) = wish.expected {
+      if !type.hasUnknown { result = Some(type); }
+    }
+    if wish.isStatement { result = Some(self.types.void); }
+    let variable: Symbol? = None;
+    let give = fn(source: syntax.Expr) -> StmtNode {
+      if wish.isStatement { return self.asStatement(source); }
+      if self.neverReturns(source) { return Do(self.inferAllowVoid(source, None)); }
+      let clear = result.or(self.types.void);
+      let value = if clear.kind != Void {
+        self.expect(source, clear, "the value of this branch")
+      } else {
+        self.inferAllowVoid(source, wish.expected)
+      };
+      let type = result.or(value.type);
+      result = Some(type);
+      if type.kind == Void { return Do(value); }
+      let symbol = variable.or(self.newSymbol("value", type, Variable, e.loc));
+      variable = Some(symbol);
+      return Assign(exprFor(source, type, Name(symbol)), value, None);
+    };
+
+    let waits = branches.map(fn(branch) => match branch.block {
+      Some(ValueBlock(_, Some(value))) => result.isNone() && self.needsExpectedType(value),
+      _ => false,
+    });
+    let bodies: [[Stmt]] = branches.map(fn(branch) => []);
+    let lacksValue = [false; len(branches)];
+    let before = self.reachable;
+    let after = branches.isEmpty();
+    for isLate in [false, true] {
+      for i, branch in branches {
+        if waits[i] != isLate { continue; }
+        let value = branch.block.andThen(fn(block) => block.value);
+        self.reachable = before;
+        let scopes = len(self.scopes);
+        branch.open();
+        push(self.scopes, Map.new());
+        if let Some(block) = branch.block {
+          let last = fn() => match value {
+            Some(value) => [Stmt(value.loc, value.range, give(value))],
+            None => [],
+          };
+          bodies[i] = self.statements(block.stmts, Some(last));
+        }
+        while len(self.scopes) > scopes { pop(self.scopes); }
+        lacksValue[i] = value.isNone() && self.reachable;
+        after = after || self.reachable;
+      }
+    }
+    self.reachable = after;
+
+    let type = result.or(self.types.void);
+    let stmts: [Stmt] = [];
+    let value: Expr? = None;
+    if type.kind != Void {
+      let symbol = variable.or(self.newSymbol("value", type, Variable, e.loc));
+      variable = Some(symbol);
+      value = Some(exprFor(e, type, Name(symbol)));
+      push(stmts, Stmt(e.loc, e.range, Let(symbol, None)));
+    }
+    for i, branch in branches {
+      if lacksValue[i] && type.kind != Void && !type.hasError { self.lacksValue(branch, type); }
+    }
+    stmts.extend(combine(bodies));
+    return exprFor(e, type, BlockExpr(stmts, value));
+  }
+
+  fn lacksValue(self, branch: Branch, type: Type) {
+    let Some(block) = branch.block else {
+      let message = "this 'if' gives no value without an else";
+      self.error(errors.ARM_WITHOUT_VALUE, branch.loc, message, "");
+      return;
+    };
+    let loc = block.stmts.last().map(fn(stmt) => stmt.loc).or(branch.loc);
+    let value = f"end it with a value of the type {type.name} and no ';'";
+    let help = value + ", or leave with return, break or continue";
+    let message = "this block can end without giving a value";
+    self.error(errors.ARM_WITHOUT_VALUE, loc, message, help);
+  }
+}

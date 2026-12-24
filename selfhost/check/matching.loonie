@@ -1,0 +1,203 @@
+// match, if let, while let, let ... else and `?`. All of them compare a value with patterns,
+// and all but the last go through lower().
+import checker { Checker, exprFor };
+import decision { DecisionBuilder, Pattern };
+import diagnostics as errors;
+import lower_match { LoweredArm, MatchLowering };
+import patterns;
+import source { Loc, noLoc };
+import syntax.tree as syntax;
+import tree { Arm, Expr, ExprNode, Stmt, StmtNode, Symbol, SymbolKind };
+import types { Type };
+
+enum MatchForm { InMatch, Condition, InLet }
+
+struct MatchArm {
+  pattern: Pattern,
+  guardSyntax: syntax.Expr?,
+  variables: Map<string, Symbol>,  // of the pattern
+  guard: Expr?,
+  body: [Stmt],
+  isDeclared: bool,  // the variables exist before the match
+}
+
+impl MatchArm {
+  // The one behind `_`.
+  fn new() -> MatchArm { return MatchArm.of(Pattern.anything(noLoc())); }
+  fn of(pattern: Pattern) -> MatchArm {
+    return MatchArm(pattern, None, Map.new(), None, [], false);
+  }
+}
+
+impl Checker {
+  // Opens a scope with the variables of the pattern. The caller closes it.
+  fn startArm(self, pattern: syntax.Pattern, type: Type) -> MatchArm {
+    let variables: Map<string, Symbol> = Map.new();
+    push(self.scopes, variables);
+    let arm = MatchArm.of(self.pattern(pattern, type, true));
+    arm.variables = variables;
+    return arm;
+  }
+
+  fn lower(self, subject: Expr, arms: [MatchArm], loc: Loc, form: MatchForm) -> [Stmt] {
+    if subject.type.hasError || arms.any(fn(arm) => arm.pattern.hasError) { return []; }
+    let newValue = fn(name: string, type: Type) => self.newSymbol(name, type, Variable, loc);
+    let builder = DecisionBuilder.new(newValue);
+    for arm in arms { builder.addArm(arm.pattern, arm.guardSyntax.isSome()); }
+    let whole = newValue("subject", subject.type);
+    let decision = builder.build(whole);
+    self.reportCoverage(builder, loc, form);
+    if !builder.uncovered.isEmpty() || builder.isTooLarge() { return []; }
+
+    let copyGuard = fn(number: int) -> Expr {
+      push(self.scopes, arms[number].variables);
+      let guard = self.infer(arms[number].guardSyntax.unwrap(), None);
+      pop(self.scopes);
+      return guard;
+    };
+    let parts = arms.map(fn(arm) => LoweredArm(arm.guard, arm.body, arm.isDeclared));
+    let bool = self.types.bool;
+    return MatchLowering.new(bool, builder, copyGuard, parts, subject, whole).run(decision);
+  }
+
+  fn reportCoverage(self, builder: DecisionBuilder, loc: Loc, form: MatchForm) {
+    if builder.isTooLarge() {
+      let help = "take it apart into smaller ones";
+      self.error(errors.PROGRAM_TOO_LARGE, loc, "this match needs too many tests", help);
+      return;
+    }
+    if !builder.uncovered.isEmpty() {
+      let missing = builder.uncovered.join(", ");
+      let what = if missing == "_" { "every value" } else { missing };
+      if form == InLet {
+        let help = "write else { ... } behind the value, with what to do then";
+        self.error(errors.NOT_EXHAUSTIVE, loc, f"this pattern does not fit {what}", help);
+        return;
+      }
+      let help = "add what is missing, or `_ => ...` for everything else";
+      self.error(errors.NOT_EXHAUSTIVE, loc, f"this match does not cover {what}", help);
+    }
+    for pattern in builder.unreachable() {
+      if form == InMatch {
+        let message = "this can never match, because the patterns above cover it";
+        self.error(errors.UNREACHABLE_ARM, pattern.loc, message, "");
+      } else {
+        let help = "use a plain let, which needs no other way";
+        self.error(errors.UNREACHABLE_ARM, loc, "this pattern always matches", help);
+      }
+    }
+  }
+
+  // --- One pattern ---
+
+  // while true { match value { pattern => body, _ => break } }
+  fn whileLet(
+    self,
+    stmt: syntax.Stmt,
+    pattern: syntax.Pattern,
+    source: syntax.Expr,
+    body: [syntax.Stmt],
+  ) -> StmtNode {
+    let value = self.infer(source, None);
+    let arms = [self.startArm(pattern, value.type), MatchArm.new()];
+    arms[0].body = self.loopBody(body);
+    pop(self.scopes);
+    arms[1].body = [Stmt(stmt.loc, stmt.range, Break)];
+    let always = exprFor(source, self.types.bool, BoolLit(true));
+    return While(always, self.lower(value, arms, pattern.loc, Condition));
+  }
+
+  // match value { pattern => { rest }, _ => { otherwise } }. Without `otherwise` the pattern
+  // has to fit every value. Its variables belong to the current scope.
+  fn takeApart(
+    self,
+    pattern: syntax.Pattern,
+    value: Expr,
+    otherwise: [Stmt]?,
+    kind: SymbolKind,
+    rest: fn() -> [Stmt],
+  ) -> [Stmt] {
+    let form = if otherwise.isSome() { MatchForm.Condition } else { InLet };
+    let arms = [MatchArm.of(self.pattern(pattern, value.type, true))];
+    for variable in arms[0].pattern.variables() { variable.kind = kind; }
+    if let Some(body) = otherwise {
+      let other = MatchArm.new();
+      other.body = body;
+      push(arms, other);
+    }
+    if !self.scopes.isEmpty() {
+      arms[0].body = rest();
+      return self.lower(value, arms, pattern.loc, form);
+    }
+    let result = self.takeApartGlobals(arms, value, pattern.loc, form);
+    result.extend(rest());
+    return result;
+  }
+
+  // The rest of the program cannot go into the match, because check() sorts the top level by
+  // place. A global also counts as set from its `let` on, and the block after else can still
+  // use functions that read it. So the match fills variables of its own first.
+  fn takeApartGlobals(self, arms: [MatchArm], value: Expr, loc: Loc, form: MatchForm) -> [Stmt] {
+    let range = value.range;
+    // All of them get the same place, so that they stay together.
+    let statement = fn(node: StmtNode) => Stmt(loc, range, node);
+    let result: [Stmt] = [];
+    let globals: [Stmt] = [];
+    arms[0].isDeclared = true;
+    arms[0].pattern = arms[0].pattern.renamed(fn(symbol) -> Symbol {
+      let own = self.newSymbol(symbol.name, symbol.type, Variable, symbol.loc);
+      push(result, statement(Let(own, None)));
+      let read = Expr(symbol.loc, range, symbol.type, Name(own));
+      push(globals, statement(Let(symbol, Some(read))));
+      return own;
+    });
+    push(result, statement(Block(self.lower(value, arms, loc, form), false)));
+    result.extend(globals);
+    return result;
+  }
+
+  // `operand?` gives the value inside a Some or an Ok. A None or an Err makes the function
+  // return at once, with the same None or Err.
+  fn inferTry(self, source: syntax.Expr, e: syntax.Expr) -> Expr {
+    let operand = self.infer(source, None);
+    let type = operand.type;
+    if type.hasError { return self.wrong(e); }
+    let isOption = type.kind == Enum && type.declaration == self.option;
+    let isResult = type.kind == Enum && type.declaration == self.result;
+    if !isOption && !isResult {
+      let message = f"'?' needs an Option or a Result, but this is {type.name}";
+      return self.fail(e, errors.CANNOT_PROPAGATE, e.loc, message, "");
+    }
+    let returnType = self.returnTypes.last().or(None);
+    if returnType.map(fn(type) => type.hasError).or(false) { return self.wrong(e); }
+    let fitting = fn(other: Type) -> bool {
+      if other.declaration != type.declaration { return false; }
+      return isOption || other.args[1] == type.args[1];
+    };
+    if !returnType.map(fitting).or(false) {
+      let needed = if isOption { "an Option" } else { f"a Result<..., {type.args[1].name}>" };
+      let message = f"'?' can return early, so it needs a function that returns {needed}";
+      return self.fail(e, errors.CANNOT_PROPAGATE, e.loc, message, "");
+    }
+
+    // The prelude declares Option as Some, None and Result as Ok, Err, in this order.
+    let inside = type.args[0];
+    let newVariable = fn(name: string, type: Type) => self.newSymbol(name, type, Variable, e.loc);
+    let statement = fn(node: StmtNode) => Stmt(e.loc, e.range, node);
+    let read = fn(symbol: Symbol) => exprFor(e, symbol.type, Name(symbol));
+    let value = newVariable("value", inside);
+    let good = newVariable("good", inside);
+    let succeeds = [statement(Assign(read(value), read(good), None))];
+    let payload: [Symbol?] = [];
+    let early: [Expr] = [];
+    if isResult {
+      let bad = newVariable("error", type.args[1]);
+      push(payload, Some(bad));
+      push(early, read(bad));
+    }
+    let fails = [statement(Return(Some(exprFor(e, returnType.unwrap(), EnumLit(1, early)))))];
+    let arms = [Arm([0], [Some(good)], succeeds), Arm([1], payload, fails)];
+    let stmts = [statement(Let(value, None)), statement(Match(operand, arms, []))];
+    return exprFor(e, inside, BlockExpr(stmts, Some(read(value))));
+  }
+}

@@ -1,0 +1,200 @@
+// What has items: `len(x)`, `x[i]`, `x[a..b]` and the loops over the items. Arrays and strings
+// do it themselves. For a type of the program, len(x) is x.size() and x[i] is x.at(i), and a
+// loop asks x.iterate() for a function that gives the next item.
+import checker { Checker, exprFor };
+import decision { Pattern, PatternShape };
+import diagnostics as errors;
+import matching { MatchArm };
+import source { Loc };
+import syntax.tree { Ident };
+import syntax.tree as syntax;
+import tree { Expr, ExprNode, Stmt, StmtNode, Symbol };
+import types { Kind, Type };
+
+// Whether the type has items only if it has methods for them.
+fn usesMethods(type: Type) -> bool {
+  return type.kind != Array && type.kind != String && !type.hasError;
+}
+
+impl Checker {
+  // The number of the method with that many parameters.
+  fn itemMethod(self, type: Type, name: string, params: int) -> int? {
+    let method = self.plainMethodOf(type, name)?;
+    return if len(self.signatureFor(method, type).args) == params { Some(method) } else { None };
+  }
+
+  fn lengthOf(self, object: Expr, e: syntax.Expr) -> Expr {
+    let type = object.type;
+    if !usesMethods(type) { return exprFor(e, self.types.int, Call(Own(Len), [object])); }
+    if let Some(method) = self.itemMethod(type, "size", 1) {
+      if self.signatureFor(method, type).gives() == self.types.int {
+        return self.callMethod(method, [object], e);
+      }
+    }
+    let message = f"'len' needs an array or a string, but this is {type.name}";
+    let help = if type.isDeclared() { "it has no method size(self) -> int" } else { "" };
+    return self.fail(e, errors.WRONG_TYPE, object.loc, message, help);
+  }
+
+  // object[place]
+  fn itemOf(self, object: Expr, place: syntax.Expr, e: syntax.Expr) -> Expr {
+    let type = object.type;
+    if usesMethods(type) {
+      let method = self.itemMethod(type, "at", 2);
+      let want = method.map(fn(method) => self.signatureFor(method, type).args[1]);
+      let index = self.expect(place, want.or(self.types.error), "the index");
+      if index.type.hasError { return self.wrong(e); }
+      return self.callItem(object, index, e);
+    }
+    let index = self.expect(place, self.types.int, "the index");
+    let item = match type.kind {
+      Array => type.element(),
+      String => self.types.char,
+      _ => self.types.error,
+    };
+    return exprFor(e, item, Index(object, index));
+  }
+
+  fn callItem(self, object: Expr, index: Expr, e: syntax.Expr) -> Expr {
+    if let Some(method) = self.itemMethod(object.type, "at", 2) {
+      return self.callMethod(method, [object, index], e);
+    }
+    let help = if object.type.isDeclared() { "it has no method at(self, index)" } else { "" };
+    let message = f"cannot index into {object.type.name}";
+    return self.fail(e, errors.NOT_INDEXABLE, object.loc, message, help);
+  }
+
+  fn slice(
+    self,
+    e: syntax.Expr,
+    source: syntax.Expr,
+    from: syntax.Expr?,
+    to: syntax.Expr?,
+  ) -> Expr {
+    let object = self.infer(source, None);
+    let type = object.type;
+    let int = self.types.int;
+    if type.kind != Array && type.kind != String && !type.hasError {
+      self.error(errors.NOT_INDEXABLE, object.loc, f"cannot take a slice of {type.name}", "");
+      type = self.types.error;
+    }
+    let start = match from {
+      Some(from) => self.expect(from, int, "the start of the slice"),
+      None => exprFor(e, int, IntLit(0)),
+    };
+    let args = [object, start];
+    if let Some(to) = to { push(args, self.expect(to, int, "the end of the slice")); }
+    return exprFor(e, type, Call(Own(Slice), args));
+  }
+
+  // `for i, x in items { ... }` becomes a loop over the positions:
+  //
+  //   { let items = items; for i in 0..len(items) { let x = items[i]; { ... } } }
+  //
+  // So the length is read once, before the first round. In a string x is a char.
+  fn forEach(
+    self,
+    index: Ident?,
+    item: syntax.Pattern,
+    source: syntax.Expr,
+    stmts: [syntax.Stmt],
+  ) -> StmtNode {
+    let items = self.infer(source, None);
+    let type = items.type;
+    if usesMethods(type) { return self.loopOverCalls(index, item, source, items, stmts); }
+    let element = match type.kind {
+      Array => type.element(),
+      String => self.types.char,
+      _ => self.types.error,
+    };
+
+    push(self.scopes, Map.new());
+    let int = self.types.int;
+    let all = self.newSymbol("items", type, Variable, source.loc);
+    let position = match index {
+      Some(name) => self.declare(name, int, LoopVariable),
+      None => self.newSymbol("position", int, LoopVariable, source.loc),
+    };
+    let read = fn(symbol: Symbol) => exprFor(source, symbol.type, Name(symbol));
+    let statement = fn(loc: Loc, node: StmtNode) => Stmt(loc, source.range, node);
+    let start = exprFor(source, int, IntLit(0));
+    let end = exprFor(source, int, Call(Own(Len), [read(all)]));
+    let current = exprFor(source, element, Index(read(all), read(position)));
+    let body = if let Variable(name) = item.shape {
+      let symbol = self.declare(Ident(item.loc, name), element, LoopVariable);
+      [
+        statement(item.loc, Let(symbol, Some(current))),
+        statement(item.loc, Block(self.loopBody(stmts), false)),
+      ]
+    } else {
+      self.takeApart(item, current, None, LoopVariable, fn() => self.loopBody(stmts))
+    };
+    pop(self.scopes);
+    let loop = statement(item.loc, For(position, start, end, body));
+    return Block([statement(source.loc, Let(all, Some(items))), loop], false);
+  }
+
+  // `for x in next` calls next() until it gives None:
+  //
+  //   while true { match next() { Some(x) => { ... }, None => break } }
+  //
+  // If the value is not a function, its method iterate() has to give one.
+  fn loopOverCalls(
+    self,
+    index: Ident?,
+    item: syntax.Pattern,
+    e: syntax.Expr,
+    source: Expr,
+    stmts: [syntax.Stmt],
+  ) -> StmtNode {
+    let given = source.type;
+    let items = match self.itemMethod(given, "iterate", 1) {
+      Some(method) => self.callMethod(method, [source], e),
+      None => source,
+    };
+    let type = items.type;
+    let next = self.types.error;
+    if type.kind == Kind.Function && type.args.isEmpty() { next = type.gives(); }
+    let isFine = next.kind == Enum && next.declaration == self.option;
+    if !isFine && !type.hasError {
+      let help = if given.kind == Int {
+        "write a range, as in for i in 0..n"
+      } else {
+        "it needs a function fn() -> T? for the next item, or iterate(self) to give one"
+      };
+      self.error(errors.NOT_INDEXABLE, e.loc, f"cannot loop over {given.name}", help);
+    }
+
+    let statement = fn(node: StmtNode) => Stmt(item.loc, e.range, node);
+    let read = fn(symbol: Symbol) => exprFor(e, symbol.type, Name(symbol));
+    let int = self.types.int;
+    let number = fn(value: int) => exprFor(e, int, IntLit(value));
+    push(self.scopes, Map.new());
+    let function = self.newSymbol("next", type, Variable, e.loc);
+    let result = [statement(Let(function, Some(items)))];
+    let body: [Stmt] = [];
+    if let Some(name) = index {
+      let count = self.newSymbol("count", int, Variable, e.loc);
+      count.assigned = true;
+      push(result, statement(Let(count, Some(number(-1)))));
+      let more = exprFor(e, int, Binary(Add, read(count), number(1)));
+      push(body, statement(Assign(read(count), more, None)));
+      let position = self.declare(name, int, LoopVariable);
+      push(body, statement(Let(position, Some(read(count)))));
+    }
+    let inside = self.pattern(item, if isFine { next.args[0] } else { self.types.error }, true);
+    for variable in inside.variables() { variable.kind = LoopVariable; }
+    let some = MatchArm.of(Pattern(item.loc, Variant(0, [inside]), inside.hasError));
+    some.body = self.loopBody(stmts);
+    let none = MatchArm.new();
+    none.body = [statement(Break)];
+    pop(self.scopes);
+    if !isFine { return Block([], false); }
+
+    let call = exprFor(e, next, Call(Value(read(function)), []));
+    body.extend(self.lower(call, [some, none], item.loc, InLet));
+    let always = exprFor(e, self.types.bool, BoolLit(true));
+    push(result, statement(While(always, body)));
+    return Block(result, false);
+  }
+}

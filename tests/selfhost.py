@@ -3,9 +3,10 @@
 usage: selfhost.py LOONIE [--damaged N] [--seed N] [compiler flags...]
 
 The flags are for the front in Loonie, which runs in every mode like any other program. With
---native it is compiled once and then runs for each file. Both print the syntax tree of every Loonie file in this repository, and of N damaged ones.
-Only tests/your_turn is left out, because that syntax is an exercise for the C++ compiler.
-The places, the errors and the exit codes have to be the same, too.
+--native it is compiled once and then runs for each file. Both print the syntax tree and the
+typed tree of every Loonie file in this repository, and of N damaged ones. Only tests/your_turn
+is left out, because that syntax is an exercise for the C++ compiler. The places, the errors
+and the exit codes have to be the same, too.
 """
 import argparse
 import concurrent.futures
@@ -13,6 +14,7 @@ import difflib
 import os
 import pathlib
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -23,11 +25,33 @@ import fuzz  # noqa: E402
 
 FOLDERS = ["bench", "examples", "selfhost", "std", "tests/golden"]
 MAIN = ROOT / "selfhost" / "main.loonie"
+# The options of the C++ compiler, and the command of the front in Loonie for the same.
+COMMANDS = {"dump-syntax": ["--dump-syntax"], "dump-ast": ["--dump-ast", "--no-opt"]}
+
+
+KEYWORDS = set("""as break const continue else enum extern false fn for if impl import in interface
+let match return self struct true while""".split())
+LITERALS = ["0", "1.5", "true", '"s"', "'c'", "[]", "None", "(1, 2)"]
+
+
+def confuse(rng, text):
+    """Swaps names and values for others from the same file. The syntax mostly stays valid, so
+    that the checker finds the mistakes and not the parser."""
+    tokens = re.findall(r'//[^\n]*|"(?:[^"\\\n]|\\.)*"|\w+|\s+|[^\w\s]', text)
+    def isName(token):
+        return re.fullmatch(r"[A-Za-z_]\w*", token) and token not in KEYWORDS
+    names = [token for token in tokens if isName(token)]
+    values = [i for i, token in enumerate(tokens) if isName(token) or token[0] in '"0123456789']
+    for i in rng.sample(values, min(len(values), rng.randint(1, 4))):
+        same = [name for name in names if name[0].isupper() == tokens[i][0].isupper()]
+        isLiteral = not isName(tokens[i]) or rng.random() < 0.1
+        tokens[i] = rng.choice(LITERALS if isLiteral or not same else same)
+    return "".join(tokens)
 
 
 def run(*command, **options):
     result = subprocess.run([str(part) for part in command], capture_output=True, timeout=120,
-                            **options)
+                            cwd=ROOT, **options)
     # The C++ one prints errors to stderr, and Loonie has only one output.
     return result.stdout + result.stderr, result.returncode
 
@@ -46,28 +70,38 @@ def front(loonie, flags, folder):
     return [program], {"env": {**os.environ, **stress}}
 
 
-def difference(loonie, command, options, path):
+def difference(loonie, command, options, path, names):
     """What is different for this file, or nothing."""
-    wanted, wanted_code = run(loonie, "--dump-syntax", path)
-    got, got_code = run(*command, "dump-syntax", path, **options)
-    if (wanted, wanted_code) == (got, got_code):
-        return None
-    lines = [text.decode(errors="replace").splitlines() for text in (wanted, got)]
-    diff = list(difflib.unified_diff(*lines, "C++", "Loonie", lineterm="", n=2))
-    return "\n".join([f"{path}: exit codes {wanted_code} and {got_code}", *diff[:40]])
+    for name in names:
+        wanted, wanted_code = run(loonie, *COMMANDS[name], path)
+        got, got_code = run(*command, name, path, **options)
+        if (wanted, wanted_code) != (got, got_code):
+            lines = [text.decode(errors="replace").splitlines() for text in (wanted, got)]
+            diff = list(difflib.unified_diff(*lines, "C++", "Loonie", lineterm="", n=2))
+            codes = f"exit codes {wanted_code} and {got_code}"
+            return "\n".join([f"{name} {path}: {codes}", *diff[:40]])
+    return None
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("loonie", type=pathlib.Path)
+    parser.add_argument("loonie", type=lambda path: pathlib.Path(path).resolve())
     parser.add_argument("--damaged", type=int, default=0)
     parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--every", type=int, default=1, help="take only every Nth file")
     args, flags = parser.parse_known_args()
 
     files = sorted(path for folder in FOLDERS for path in (ROOT / folder).rglob("*.loonie"))
-    if "--gc-stress" in flags:
-        # A collection before every allocation takes far too long in the larger files.
+    files = files[::args.every]
+    stress = "--gc-stress" in flags
+    if stress:
+        # With a collection before every allocation, larger files take far too long.
         files = [path for path in files if path.stat().st_size < 2000]
+
+    def stages(path):
+        """The checker reads the prelude each time. Under stress that takes 15 seconds."""
+        return ["dump-syntax"] if stress and path.name != "walkthrough.loonie" else list(COMMANDS)
+
     rng = random.Random(args.seed)
     corpus = [path.read_text(errors="surrogateescape") for path in files]
     with tempfile.TemporaryDirectory() as folder:
@@ -75,11 +109,13 @@ def main():
         damaged = []
         for number in range(args.damaged):
             path = pathlib.Path(folder) / f"damaged{number}.loonie"
-            text = fuzz.mutate(rng, rng.choice(corpus), corpus)
+            text = rng.choice(corpus)
+            text = confuse(rng, text) if number % 2 else fuzz.mutate(rng, text, corpus)
             path.write_text(text, errors="surrogateescape")
             damaged.append(path)
         with concurrent.futures.ThreadPoolExecutor(3) as pool:
-            compare = lambda path: (path, difference(args.loonie, command, options, path))
+            compare = lambda path: (path, difference(args.loonie, command, options, path,
+                                                     stages(path)))
             results = pool.map(compare, files + damaged)
             problems = [(path, problem) for path, problem in results if problem]
         for path, problem in problems[:10]:

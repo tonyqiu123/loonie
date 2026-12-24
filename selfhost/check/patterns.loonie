@@ -1,0 +1,152 @@
+// Patterns: which variant, struct or literal each part names, and what type its variables
+// have.
+import checker { Checker, count };
+import decision { Pattern, PatternShape };
+import diagnostics as errors;
+import source { Loc, Position, Range };
+import suggest { suggest };
+import syntax.tree { Ident };
+import syntax.tree as syntax;
+import types { Kind, Type };
+
+impl Checker {
+  // `canDeclare` is false in the alternatives of a | b, where a variable would have a value
+  // only sometimes.
+  fn pattern(self, p: syntax.Pattern, type: Type, canDeclare: bool) -> Pattern {
+    return match p.shape {
+      Any => Pattern.anything(p.loc),
+      Variable(name) => self.variablePattern(Ident(p.loc, name), type, canDeclare),
+      Literal(e) => self.literalPattern(e, type, p.loc),
+      Variant(path, parts) => self.variantPattern(p, path, parts, type, canDeclare),
+      Items(parts) => self.tuplePattern(p, parts, type, canDeclare),
+      OneOf(parts) => {
+        let all = parts.map(fn(part) => self.pattern(part, type, false));
+        Pattern(p.loc, OneOf(all), all.any(fn(part) => part.hasError))
+      }
+    };
+  }
+
+  fn variablePattern(self, name: Ident, type: Type, canDeclare: bool) -> Pattern {
+    if canDeclare {
+      return Pattern(name.loc, Any(Some(self.declare(name, type, Variable))), false);
+    }
+    // It could be reported for another alternative already.
+    if !self.scopes.last().map(fn(scope) => scope.has(name.text)).or(false) {
+      let message = f"'{name.text}' would have a value in only one of the alternatives";
+      let help = "use _ here, or write an arm for each alternative";
+      self.error(errors.EXPECTED_PATTERN, name.loc, message, help);
+      self.declare(name, self.types.error, Variable);
+    }
+    return Pattern(name.loc, Any(None), true);
+  }
+
+  fn literalPattern(self, e: syntax.Expr, type: Type, loc: Loc) -> Pattern {
+    let literal = self.infer(e, None);
+    let isWrong = type.hasError || literal.type.hasError;
+    if !isWrong && literal.type != type {
+      let message = f"this pattern is {literal.type.name}, but the value is {type.name}";
+      self.error(errors.WRONG_TYPE, loc, message, "");
+      isWrong = true;
+    }
+    return Pattern(loc, Literal(literal.node), isWrong);
+  }
+
+  // Checks the parts even if they do not belong to anything, for their variables.
+  fn wrongPattern(self, p: syntax.Pattern, parts: [syntax.Pattern], canDeclare: bool) -> Pattern {
+    for part in parts { self.pattern(part, self.types.error, canDeclare); }
+    return Pattern(p.loc, Any(None), true);
+  }
+
+  fn tuplePattern(
+    self,
+    p: syntax.Pattern,
+    parts: [syntax.Pattern],
+    type: Type,
+    canDeclare: bool,
+  ) -> Pattern {
+    if type.isTuple() && len(type.fields) == len(parts) {
+      let items = type.fields.map(fn(field) => field.type);
+      return self.withParts(p.loc, 0, parts, items, canDeclare);
+    }
+    if !type.hasError {
+      let size = len(parts);
+      let message = f"this pattern is a tuple of {size} items, but the value is {type.name}";
+      self.error(errors.WRONG_TYPE, p.loc, message, "");
+    }
+    let items = parts.map(fn(part) => self.types.error);
+    let result = self.withParts(p.loc, 0, parts, items, canDeclare);
+    result.hasError = true;
+    return result;
+  }
+
+  fn withParts(
+    self,
+    loc: Loc,
+    variant: int,
+    sources: [syntax.Pattern],
+    types: [Type],
+    canDeclare: bool,
+  ) -> Pattern {
+    let parts: [Pattern] = [];
+    for i, source in sources { push(parts, self.pattern(source, types[i], canDeclare)); }
+    return Pattern(loc, Variant(variant, parts), parts.any(fn(part) => part.hasError));
+  }
+
+  // A variant or a struct with what is inside, or the name of a constant.
+  fn variantPattern(
+    self,
+    p: syntax.Pattern,
+    path: syntax.Path,
+    written: [syntax.Pattern]?,
+    type: Type,
+    canDeclare: bool,
+  ) -> Pattern {
+    let parts = written.or([]);
+    let fail = fn(code: string, message: string, help: string) -> Pattern {
+      self.error(code, p.loc, message, help);
+      return self.wrongPattern(p, parts, canDeclare);
+    };
+    if type.hasError { return self.wrongPattern(p, parts, canDeclare); }
+    let name = path.text;
+    let owner = if type.declaration < 0 { "" } else { self.declarations[type.declaration].name };
+    let number = 0;
+    let inside: [Type] = [];
+    if type.kind == Enum && (path.module == "" || path.module == owner) {
+      let Some(found) = type.variant(name) else {
+        let help = suggest(name, type.variants.map(fn(variant) => variant.name));
+        return fail(errors.UNKNOWN_VARIANT, f"enum '{owner}' has no variant '{name}'", help);
+      };
+      number = found;
+      inside = type.variants[found].payload;
+    } else if type.kind == Kind.Struct && path.module == "" && name == owner {
+      if !self.mayUseFields(self.declarations[type.declaration], p.loc, true) {
+        return Pattern(p.loc, Any(None), true);
+      }
+      inside = type.fields.map(fn(field) => field.type);
+    } else {
+      let isName = path.module == "" && written.isNone();
+      let symbol = if isName { self.lookup(name) } else { None };
+      if symbol.map(fn(symbol) => symbol.kind == Constant).or(false) {
+        let nowhere = Position(0, 0);
+        let e = syntax.Expr(p.loc, Range(nowhere, nowhere), Name(path, []));
+        return self.literalPattern(e, type, p.loc);
+      }
+      let message = f"this pattern is {name}, but the value is {type.name}";
+      return fail(errors.WRONG_TYPE, message, "");
+    }
+
+    if len(parts) != len(inside) {
+      let has = count(len(inside), "value");
+      let blanks = inside.map(fn(type) => "_").join(", ");
+      let skipped = if len(inside) == 1 { "it" } else { "them" };
+      let help = if inside.isEmpty() {
+        f"write {name}"
+      } else {
+        f"write {name}({blanks}) to skip {skipped}"
+      };
+      let message = f"'{name}' has {has}, but this pattern takes {len(parts)}";
+      return fail(errors.WRONG_ARGUMENT_COUNT, message, help);
+    }
+    return self.withParts(p.loc, number, parts, inside, canDeclare);
+  }
+}

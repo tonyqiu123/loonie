@@ -1,0 +1,20 @@
+// The whole checker: Checker and all the files that give it methods.
+import assertions;
+import assignment;
+import branches;
+import calls;
+import checker { Checker };
+import containers;
+import declarations;
+import expressions;
+import generics;
+import imports;
+import inference;
+import interfaces;
+import matching;
+import methods;
+import operators;
+import patterns;
+import privacy;
+import resolve;
+import statements;

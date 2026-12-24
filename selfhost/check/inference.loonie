@@ -1,0 +1,336 @@
+// Calls of generic functions, structs and variants, and how they find out which copy they
+// need.
+import checker { Callee, Checker, Declaration, count, countMessage, exprFor, placeholder };
+import diagnostics as errors;
+import expressions { conversionHelp };
+import source { Loc };
+import suggest { suggest };
+import syntax.tree { Ident };
+import syntax.tree as syntax;
+import tree { Expr, ExprNode };
+import types { Kind, Type };
+
+// The name with the type arguments in f<int> or Option<int>.None.
+fn _nameWithArguments(e: syntax.Expr) -> (syntax.Path, [syntax.Type])? {
+  return match e.node {
+    Name(path, args) => Some((path, args)),
+    Field(object, _) => match object.node { Name(path, args) => Some((path, args)), _ => None },
+    _ => None,
+  };
+}
+
+// `known`, with the values of `others` in the empty places.
+fn _combined(known: [Type?], others: [Type?]) -> [Type?] {
+  return known.zip(others).map(fn(pair) => if pair.0.isSome() { pair.0 } else { pair.1 });
+}
+
+fn _allOf(args: [Type?]) -> [Type] { return args.map(fn(arg) => arg.unwrap()); }
+
+impl Checker {
+  fn nameOf(self, callee: Callee) -> string {
+    let decl = self.declarations[callee.declaration];
+    return if let OfEnum(variants) = decl.shape {
+      variants[callee.variant].name.text
+    } else {
+      decl.name
+    };
+  }
+
+  // The declaration that `e` names, if it does. The expected type helps to pick one of several
+  // variants with the same name.
+  fn calleeOf(self, e: syntax.Expr, expected: Type?) -> Callee? {
+    let (path, _) = _nameWithArguments(e)?;
+    let names = self.namesIn(path.module);
+    let symbol = self.lookupPath(path);
+    let type = names.types.get(path.text);
+    let isEnum = type.map(fn(number) => self.declarations[number].variants().isSome()).or(false);
+    if let Field(_, field) = e.node {
+      if symbol.isSome() { return None; }  // a field or a method of a value
+      if isEnum && field.text[0].isUpper() { return Some(self.variantOf(type.unwrap(), field)); }
+      return self.functionOf(path, field);
+    }
+    if let Some(symbol) = symbol {
+      if symbol.kind != Generic { return None; }
+      return Some(Callee(names.functions[path.text], 0));
+    }
+    let Some(number) = type else { return self.variantNamed(e, path, expected); };
+    return if isEnum { None } else { Some(Callee(number, 0)) };
+  }
+
+  // The variant in Shape.Circle.
+  fn variantOf(self, number: int, name: Ident) -> Callee {
+    let decl = self.declarations[number];
+    let variants = decl.variants().unwrap().map(fn(variant) => variant.name.text);
+    if let Some(variant) = variants.indexOf(name.text) { return Callee(number, variant); }
+    let message = f"enum '{decl.name}' has no variant '{name.text}'";
+    self.error(errors.UNKNOWN_VARIANT, name.loc, message, suggest(name.text, variants));
+    return Callee.wrong();
+  }
+
+  // A variant without its enum, as in Circle(2.0).
+  fn variantNamed(self, e: syntax.Expr, path: syntax.Path, expected: Type?) -> Callee? {
+    let name = path.text;
+    if let Some(type) = expected {
+      if type.kind == Enum && path.module == "" {
+        if let Some(variant) = type.variant(name) {
+          return Some(Callee(type.declaration, variant));
+        }
+      }
+    }
+    let names = self.namesIn(path.module);
+    let declOf = fn(callee: Callee) => self.declarations[callee.declaration];
+    // A newer type can have taken the name of the enum.
+    let isHidden = fn(callee: Callee) -> bool {
+      let newest = names.types.get(declOf(callee).name).or(callee.declaration);
+      return newest != callee.declaration;
+    };
+    let candidates = names.variants.get(name)?.filter(fn(callee) => !isHidden(callee));
+    // The variants of the program go before those of the prelude.
+    if len(candidates) > 1 {
+      candidates = candidates.filter(fn(callee) => !self.isPrelude(declOf(callee).loc));
+    }
+    if len(candidates) < 2 { return candidates.first(); }
+    let first = declOf(candidates[0]).name;
+    let second = declOf(candidates[1]).name;
+    let message = f"both '{first}' and '{second}' have a variant '{name}'";
+    let help = f"write {first}.{name} or {second}.{name}";
+    self.error(errors.AMBIGUOUS_VARIANT, e.loc, message, help);
+    return Some(Callee.wrong());
+  }
+
+  // Whether an expression may only get a type from the place where it is used. Such an argument
+  // waits until the other ones have said what the type parameters are.
+  fn needsExpectedType(self, e: syntax.Expr) -> bool {
+    let anyOf = fn(parts: [syntax.Expr]) => parts.any(fn(part) => self.needsExpectedType(part));
+    let named = e;
+    let call: [syntax.Expr]? = None;
+    match e.node {
+      Lambda(function) => { return function.params.any(fn(param) => param.type.isNone()); }
+      ArrayLit(items) => { return items.isEmpty(); }
+      TupleLit(items) => { return anyOf(items); }
+      Call(callee, args) => {
+        named = callee;
+        call = Some(args);
+      }
+      _ => {}
+    }
+    let Some((_, typeArgs)) = _nameWithArguments(named) else { return false; };
+    if !typeArgs.isEmpty() { return false; }
+    let outerQuiet = self.isQuiet;
+    self.isQuiet = true;
+    let found = self.calleeOf(named, None);
+    self.isQuiet = outerQuiet;
+    let Some(callee) = found else { return false; };
+    if callee.isWrong() { return false; }
+    let decl = self.declarations[callee.declaration];
+    if decl.function().isSome() && call.isNone() { return true; }
+    let takes = decl.takes[callee.variant];
+    let isSaid = fn(param: Type) => takes.any(fn(type) => type.mentions(param));
+    if !decl.params.all(isSaid) { return true; }
+    return !decl.params.isEmpty() && anyOf(call.or([]));
+  }
+
+  // The type arguments written after a name. Empty places are still to be inferred.
+  fn writtenArguments(self, decl: Declaration, e: syntax.Expr) -> [Type?]? {
+    let args: [Type?] = [None; len(decl.params)];
+    let Some((path, written)) = _nameWithArguments(e) else { return Some(args); };
+    if written.isEmpty() { return Some(args); }
+    if let Some(owner) = decl.owner {
+      // Stack<int>.new() says what the type is, and that says what T is.
+      let type = self.resolveNamed(syntax.Path(e.loc, path.module, path.text), written);
+      if type.hasError { return None; }
+      self.matchType(owner, type, decl, args);
+      return Some(args);
+    }
+    let types = self.resolveAll(written);
+    if len(types) == len(args) { return Some(types.map(fn(type) => Some(type))); }
+    let takes = if args.isEmpty() {
+      "no type arguments"
+    } else {
+      f"{count(len(args), "type argument")}, but got {len(types)}"
+    };
+    self.error(errors.TYPE_ARGUMENTS, e.loc, f"'{path.text}' takes {takes}", "");
+    return None;
+  }
+
+  fn unclear(self, callee: Callee, args: [Type?], e: syntax.Expr) -> Expr {
+    let decl = self.declarations[callee.declaration];
+    let missing = args.position(fn(arg) => arg.isNone()).unwrap();
+    let name = self.nameOf(callee);
+    let fail = fn(message: string, help: string) -> Expr {
+      return self.fail(e, errors.UNCLEAR_TYPE, e.loc, message, help);
+    };
+    if decl.isTuple() {
+      return fail(
+        f"cannot tell the type of item {missing} of this tuple",
+        "write it where the tuple goes, as in let pair: (int, string?) = ...;",
+      );
+    }
+    let what = f"cannot tell what '{decl.params[missing].name}' is for this use of '{name}'";
+    if let Some(owner) = decl.owner {
+      if missing < decl.selfParams && owner.declaration >= 0 {
+        let type = self.declarations[owner.declaration].name;
+        return fail(what, f"write it out, as in {type}<...>.{decl.name}(...)");
+      }
+      return fail(what, "give the variable for the result a type");
+    }
+    let known = args.map(fn(arg) => arg.map(fn(type) => type.name).or("...")).join(", ");
+    let variant = if decl.variants().isSome() { "." + name } else { "" };
+    return fail(what, f"write it out, as in {decl.name}<{known}>{variant}");
+  }
+
+  // Whether the arguments of a call fit, and what they say about the type parameters. The object
+  // of a method call is the first of `args`, which gets the others.
+  fn checkArguments(
+    self,
+    callee: Callee,
+    sources: [syntax.Expr],
+    hints: [Type?],
+    known: [Type?],
+    args: [Expr],
+  ) -> bool {
+    let decl = self.declarations[callee.declaration];
+    let takes = decl.takes[callee.variant];
+    let first = len(args);
+    if first > 0 { self.matchType(takes[0], args[0].type, decl, known); }
+    let isFine = true;
+    let waits = sources.map(fn(source) => self.needsExpectedType(source));
+    let checked: [Expr?] = [None; len(sources)];
+    for isLate in [false, true] {
+      for i, source in sources {
+        if waits[i] != isLate { continue; }
+        let Some(take) = takes.get(first + i) else {
+          checked[i] = Some(self.infer(source, Some(self.types.error)));
+          continue;
+        };
+        let wanted = self.substitute(take, decl, _combined(known, hints));
+        let arg = self.infer(source, Some(wanted));
+        checked[i] = Some(arg);
+        if arg.type.hasError { isFine = false; }
+        if self.matchType(take, arg.type, decl, known) { continue; }
+        // With [T] and not [_] for what is unknown.
+        let own = decl.params.map(fn(param) => Some(param));
+        let want = self.substitute(take, decl, _combined(known, own));
+        let which = if decl.isTuple() {
+          f"item {i} of the tuple"
+        } else {
+          f"argument {i + 1} of '{self.nameOf(callee)}'"
+        };
+        let message = f"{which} must be {want.name}, but this is {arg.type.name}";
+        self.error(errors.WRONG_TYPE, source.loc, message, conversionHelp(want, arg.type));
+        isFine = false;
+      }
+    }
+    args.extend(checked.map(fn(arg) => arg.unwrap()));
+    return isFine;
+  }
+
+  // `name` is the expression that names the callee, and `e` is the whole call. `object` is the
+  // one of a method call.
+  fn callOf(
+    self,
+    callee: Callee,
+    name: syntax.Expr,
+    sources: [syntax.Expr],
+    e: syntax.Expr,
+    expected: Type?,
+    object: Expr?,
+  ) -> Expr {
+    if callee.isWrong() {
+      self.checkAnyway(sources);
+      return self.wrong(e);
+    }
+    let decl = self.declarations[callee.declaration];
+    let takes = len(decl.takes[callee.variant]) - object.isSome().toInt();
+    let isFine = self.fitsCount(callee, decl, takes, len(sources), e);
+    let written: [Type?]? = Some([None; len(decl.params)]);
+    if object.isNone() { written = self.writtenArguments(decl, name); }
+    if written.isNone() { isFine = false; }
+    let known = written.or(decl.params.map(fn(param) => Some(self.types.error)));
+    // What the surroundings expect is only a hint. The arguments have the last word.
+    let hints = known[..];
+    if let Some(type) = expected {
+      if !self.matchHint(decl.gives, type, decl, hints) { hints = known[..]; }
+      if type.hasError {
+        hints = _combined(known, known.map(fn(arg) => Some(self.types.error)));
+      }
+    }
+    let args = object.map(fn(object) => [object]).or([]);
+    if !self.checkArguments(callee, sources, hints, known, args) { isFine = false; }
+    if !isFine {
+      return if decl.params.isEmpty() { placeholder(e, decl.gives) } else { self.wrong(e) };
+    }
+    let isWhole = fn(hint: Type?) => !hint.map(fn(type) => type.hasUnknown).or(false);
+    let clear = hints.map(fn(hint) => if isWhole(hint) { hint } else { None });
+    known = _combined(known, clear);
+    if known.any(fn(arg) => arg.isNone()) { return self.unclear(callee, known, e); }
+    let types = _allOf(known);
+    if !self.checkBounds(decl, types, name.loc) { return self.wrong(e); }
+
+    return match decl.shape {
+      OfFunction(_) => match self.functionCopy(callee.declaration, types, e.loc) {
+        Some(copy) => exprFor(e, copy.type.gives(), Call(TopLevel(copy), args)),
+        None => self.wrong(e),
+      },
+      OfStruct(_) => {
+        exprFor(e, self.typeCopy(callee.declaration, types, e.loc), Call(New, args))
+      }
+      OfEnum(_) => {
+        let type = self.typeCopy(callee.declaration, types, e.loc);
+        exprFor(e, type, EnumLit(callee.variant, args))
+      }
+    };
+  }
+
+  // Reports a call that has the wrong number of arguments, or that may not be written.
+  fn fitsCount(
+    self,
+    callee: Callee,
+    decl: Declaration,
+    takes: int,
+    gets: int,
+    e: syntax.Expr,
+  ) -> bool {
+    if !self.mayUseFields(decl, e.loc, false) { return false; }
+    let name = self.nameOf(callee);
+    let isCall = if let Call(_, _) = e.node { true } else { false };
+    if decl.variants().isSome() && takes == 0 && isCall {
+      let help = f"write {name} without parentheses";
+      self.error(errors.WRONG_ARGUMENT_COUNT, e.loc, f"'{name}' has no values inside", help);
+      return false;
+    }
+    if gets == takes { return true; }
+    let message = countMessage(name, takes, false, gets);
+    self.error(errors.WRONG_ARGUMENT_COUNT, e.loc, message, "");
+    return false;
+  }
+
+  // The callee without a call: a variant such as None, or a function such as first<int>.
+  fn valueOf(self, callee: Callee, e: syntax.Expr, expected: Type?) -> Expr {
+    if callee.isWrong() { return self.wrong(e); }
+    let decl = self.declarations[callee.declaration];
+    let takes = decl.takes[callee.variant];
+    if decl.fields().isSome() {
+      let (path, _) = _nameWithArguments(e).unwrap();
+      return self.undefined(e, path);
+    }
+    if decl.variants().isSome() {
+      if takes.isEmpty() { return self.callOf(callee, e, [], e, expected, None); }
+      let name = self.nameOf(callee);
+      let values = if len(takes) == 1 { "value" } else { "values" };
+      let message = f"'{name}' is not complete without its {values}";
+      return self.fail(e, errors.NOT_A_VALUE, e.loc, message, f"write {name}(...)");
+    }
+    let Some(args) = self.writtenArguments(decl, e) else { return self.wrong(e); };
+    if let Some(type) = expected {
+      self.matchType(self.types.function(takes, decl.gives), type, decl, args);
+    }
+    if args.any(fn(arg) => arg.isNone()) { return self.unclear(callee, args, e); }
+    let types = _allOf(args);
+    if !self.checkBounds(decl, types, e.loc) { return self.wrong(e); }
+    let Some(copy) = self.functionCopy(callee.declaration, types, e.loc) else {
+      return self.wrong(e);
+    };
+    return exprFor(e, copy.type, Name(copy));
+  }
+}

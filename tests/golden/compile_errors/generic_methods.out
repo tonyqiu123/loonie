@@ -28,4 +28,25 @@ error[E315]: Bag does not fit Named, which 'show' needs
 18 | show(bag);
    | ^~~~
    = help: it has no fn name(self) -> string
+
+error[E306]: cannot tell what 'U' is for this use of 'name'
+  --> generic_methods.loonie:19:9
+   |
+19 | bag.name();
+   |         ^
+   = help: give the variable for the result a type
+
+error[E306]: cannot tell what 'U' is for this use of 'convert'
+  --> generic_methods.loonie:25:17
+   |
+25 | Box([1]).convert();
+   |                 ^
+   = help: give the variable for the result a type
+
+error[E306]: cannot tell what 'T' is for this use of 'new'
+  --> generic_methods.loonie:26:8
+   |
+26 | Box.new();
+   |        ^
+   = help: write it out, as in Box<...>.new(...)
 exit code 65

@@ -1,0 +1,141 @@
+// Interfaces: lists of methods that a type parameter can ask for, as in <T: Ordered>. A type
+// fits if it has the methods. It does not have to say so.
+import checker { Checker, Declaration, Interface, firstDeclared };
+import diagnostics { Diagnostic, Label };
+import diagnostics as errors;
+import source { Loc, noLoc };
+import suggest { suggest };
+import syntax.tree as syntax;
+import types { Kind, Type };
+
+impl Checker {
+  // The names first, because type parameters use them, and structs have type parameters.
+  fn declareInterfaces(self, program: [syntax.Stmt]) {
+    for stmt in program {
+      let Interface(ident, functions) = stmt.node else { continue; };
+      let name = ident.text;
+      if let Some(number) = self.names.interfaces.get(name) {
+        let other = self.interfaces[number];
+        if !self.isPrelude(other.loc) {
+          let message = f"interface '{name}' is already declared";
+          let labels = firstDeclared(other.loc);
+          self.report(Diagnostic(errors.ALREADY_DECLARED, ident.loc, message, "", labels));
+          continue;
+        }
+      }
+      self.names.interfaces[name] = len(self.interfaces);
+      push(self.interfaces, Interface(name, ident.loc, functions, []));
+    }
+    self.snapshot = None;
+  }
+
+  // Every function gets a declaration with one type parameter, Self. Nobody ever asks for a
+  // copy: inside of a copy, the type is known and has its own method.
+  fn declareInterfaceFunctions(self) {
+    for one in self.interfaces {
+      if !one.functions.isEmpty() { continue; }  // from an earlier file
+      for function in one.syntax {
+        let params = [syntax.TypeParam(noLoc(), "Self", [])];
+        let number = self.newDeclaration(function.name, params, OfFunction(function));
+        let decl = self.declarations[number];
+        decl.owner = Some(decl.params[0]);
+        decl.selfParams = 1;
+        self.declareSignature(decl, function);
+        push(one.functions, number);
+      }
+    }
+  }
+
+  fn declareBounds(self, param: syntax.TypeParam, type: Type) {
+    for bound in param.bounds {
+      let names = self.namesIn(bound.module);
+      if let Some(number) = names.interfaces.get(bound.text) {
+        self.bounds[type] = self.bounds.get(type).or([]).concat([number]);
+      } else if bound.module != "" {
+        self.unknownInModule(bound.loc, bound.module, names, bound.text);
+      } else {
+        let help = suggest(bound.text, names.interfaces.keys());
+        self.error(errors.UNKNOWN_TYPE, bound.loc, f"unknown interface '{bound.text}'", help);
+      }
+    }
+  }
+
+  // The function type that a method without type parameters of its own has for this object.
+  fn signatureFor(self, method: int, type: Type) -> Type {
+    let decl = self.declarations[method];
+    let args: [Type?] = [None; len(decl.params)];
+    self.matchType(decl.owner.unwrap(), type, decl, args);
+    let takes = decl.takes[0].map(fn(param) => self.substitute(param, decl, args));
+    return self.types.function(takes, self.substitute(decl.gives, decl, args));
+  }
+
+  // PlainEnum in the prelude has no functions to look for. An enum fits it, or does not.
+  fn isPlainEnumInterface(self, number: int) -> bool {
+    let one = self.interfaces[number];
+    return self.isPrelude(one.loc) && one.name == "PlainEnum";
+  }
+
+  // An enum whose variants have no values inside, or a type parameter for one.
+  fn isPlainEnum(self, type: Type) -> bool {
+    if type.kind == Enum { return !type.hasPayload(); }
+    return self.bounds.get(type).or([]).any(fn(number) => self.isPlainEnumInterface(number));
+  }
+
+  // The first function of the interface that the type does not have.
+  fn missingFor(self, type: Type, number: int) -> int? {
+    return self.interfaces[number].functions.find(fn(wanted) -> bool {
+      let method = self.plainMethodOf(type, self.declarations[wanted].name);
+      return method.map(fn(m) => self.signatureFor(m, type) != self.signatureFor(wanted, type)).or(
+        true
+      );
+    });
+  }
+
+  fn fitsInterface(self, type: Type, number: int) -> bool {
+    if self.isPlainEnumInterface(number) { return self.isPlainEnum(type); }
+    // With impl<T: Equal> T { fn equals(...) }, a type would fit because it fits.
+    if !self.asking.add((type, number)) { return false; }
+    let answer = self.missingFor(type, number).isNone();
+    self.asking.remove((type, number));
+    return answer;
+  }
+
+  // Whether the type arguments have what the declaration asks for, as far as they are known.
+  fn fitsBounds(self, decl: Declaration, args: [Type?]) -> bool {
+    for i, arg in args {
+      let Some(type) = arg else { continue; };
+      if type.hasError { continue; }
+      for number in self.bounds.get(decl.params[i]).or([]) {
+        if !self.fitsInterface(type, number) { return false; }
+      }
+    }
+    return true;
+  }
+
+  fn whyNot(self, type: Type, number: int) -> string {
+    if self.isPlainEnumInterface(number) { return "only enums without values inside do"; }
+    let missing = self.missingFor(type, number).unwrap();
+    let wanted = self.signatureFor(missing, type);
+    let params = wanted.args[1..].map(fn(param) => ", " + param.name).join("");
+    let text = f"it has no fn {self.declarations[missing].name}(self{params})";
+    let gives = wanted.gives();
+    return if gives.kind == Void { text } else { f"{text} -> {gives.name}" };
+  }
+
+  fn checkBounds(self, decl: Declaration, args: [Type], loc: Loc) -> bool {
+    for i, type in args {
+      if type.hasError { continue; }
+      for number in self.bounds.get(decl.params[i]).or([]) {
+        if self.fitsInterface(type, number) { continue; }
+        let one = self.interfaces[number];
+        let message = f"{type.name} does not fit {one.name}, which '{decl.name}' needs";
+        let isOwn = !self.isPrelude(one.loc);
+        let labels = if isOwn { [Label(one.loc, "declared here")] } else { [] };
+        let help = self.whyNot(type, number);
+        self.report(Diagnostic(errors.DOES_NOT_FIT, loc, message, help, labels));
+        return false;
+      }
+    }
+    return true;
+  }
+}

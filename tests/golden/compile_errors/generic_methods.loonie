@@ -16,3 +16,11 @@ print(bag[2]);
 for x in bag { print(x); }
 print(bag == bag);
 show(bag);
+bag.name();
+struct Box<T> { items: [T] }
+impl<T> Box<T> {
+  fn new() -> Box<T> { return Box([]); }
+  fn convert<U>(self) -> [U] { return []; }
+}
+Box([1]).convert();
+Box.new();

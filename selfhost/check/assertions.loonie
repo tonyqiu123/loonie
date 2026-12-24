@@ -1,0 +1,74 @@
+// assert, which can say more than that a condition was false. `assert(a == b, text)` becomes
+//
+//   let left = a;
+//   let right = b;
+//   if !(left == right) { panic(_compared("assertion failed: " + text, left, right)); }
+//
+// so the text is put together only for an assertion that fails.
+import checker { Checker, count, exprFor, placeholder };
+import diagnostics as errors;
+import operators { isComparison };
+import syntax.tree { BinaryOp };
+import syntax.tree as syntax;
+import tree { Expr, ExprNode, Stmt, StmtNode, Symbol };
+import types { Type };
+
+fn _comparison(e: syntax.Expr) -> (BinaryOp, syntax.Expr, syntax.Expr)? {
+  let Binary(op, left, right) = e.node else { return None; };
+  return if isComparison(op) { Some((op, left, right)) } else { None };
+}
+
+// The others are a plain call of the library.
+fn explainsFailure(args: [syntax.Expr]) -> bool {
+  return len(args) > 1 || args.first().andThen(_comparison).isSome();
+}
+
+impl Checker {
+  fn assertion(self, args: [syntax.Expr], e: syntax.Expr) -> Expr {
+    if len(args) > 2 {
+      let got = count(len(args), "argument");
+      let message = f"'assert' takes a condition and a message, but got {got}";
+      return self.fail(e, errors.WRONG_ARGUMENT_COUNT, e.loc, message, "");
+    }
+    let string = self.types.string;
+    let void = self.types.void;
+    let statement = fn(node: StmtNode) => Stmt(e.loc, e.range, node);
+    let stmts: [Stmt] = [];
+    let compared: [Symbol] = [];
+    let read = fn(symbol: Symbol) => exprFor(e, symbol.type, Name(symbol));
+    let holds = if let Some((op, a, b)) = _comparison(args[0]) {
+      let left = self.infer(a, None);
+      let right = self.infer(b, Some(left.type));
+      let isWrong = left.type != right.type || left.type.hasError;
+      // Puts the value into a variable.
+      let keep = fn(name: string, value: Expr) {
+        let symbol = self.newSymbol(name, value.type, Variable, e.loc);
+        push(stmts, statement(Let(symbol, Some(value))));
+        push(compared, symbol);
+      };
+      keep("left", left);
+      keep("right", right);
+      let holds = self.combine(op, read(compared[0]), read(compared[1]), args[0]);
+      if isWrong { return placeholder(e, void); }
+      holds
+    } else {
+      self.expect(args[0], self.types.bool, "argument 1 of 'assert'")
+    };
+
+    let text = exprFor(e, string, StringLit("assertion failed"));
+    if len(args) > 1 {
+      let start = exprFor(e, string, StringLit("assertion failed: "));
+      let message = self.expect(args[1], string, "argument 2 of 'assert'");
+      text = exprFor(e, string, Binary(Add, start, message));
+    }
+    if !compared.isEmpty() {
+      let report = self.functionCopy(self.compared, [compared[0].type], e.loc).unwrap();
+      let parts = [text, read(compared[0]), read(compared[1])];
+      text = exprFor(e, string, Call(TopLevel(report), parts));
+    }
+    let stop = statement(Do(exprFor(e, void, Call(Extern("panic"), [text]))));
+    let fails = exprFor(e, self.types.bool, Unary(Not, holds));
+    push(stmts, statement(If(fails, [stop], [])));
+    return exprFor(e, void, BlockExpr(stmts, None));
+  }
+}

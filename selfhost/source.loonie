@@ -9,7 +9,8 @@ struct Position { line: int, column: int }
 // All the text of an expression or a statement. `end` is right after its last byte.
 struct Range { begin: Position, end: Position }
 
-struct Source { name: string, text: string, file: int }
+// `folder` is where its imports are, with a slash at the end.
+struct Source { name: string, text: string, file: int, folder: string }
 
 impl Position {
   fn equals(self, other: Position) -> bool {

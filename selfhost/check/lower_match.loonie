@@ -1,0 +1,222 @@
+// Turns a decision tree into statements: Match, If and variables.
+import decision { Case, Choice, Decision, DecisionBuilder };
+import source { Loc, Range };
+import tree { Arm, Expr, ExprNode, Stmt, StmtNode, Symbol };
+import types { Type };
+
+struct LoweredArm {
+  guard: Expr?,  // until the first place in the tree has taken it
+  body: [Stmt],
+  isDeclared: bool,  // its variables exist before the match
+}
+
+struct MatchLowering {
+  bool: Type,
+  builder: DecisionBuilder,
+  // Checks the guard of an arm another time, for a tree that asks for it twice.
+  copyGuard: fn(int) -> Expr,
+  arms: [LoweredArm],
+  whole: Symbol,   // stands for the subject in the tree
+  subject: Expr?,  // until its only reader has taken it
+  loc: Loc,
+  range: Range,
+  // Values that only one variable wants. They go into that variable at once.
+  _aliases: Map<Symbol, Symbol>,
+  _shared: [int],         // the arms that several places choose
+  _declarations: [Stmt],  // of their variables
+}
+
+impl MatchLowering {
+  fn new(
+    bool: Type,
+    builder: DecisionBuilder,
+    copyGuard: fn(int) -> Expr,
+    arms: [LoweredArm],
+    subject: Expr,
+    whole: Symbol,
+  ) -> MatchLowering {
+    let own = Some(subject);
+    let loc = subject.loc;
+    let range = subject.range;
+    let aliases: Map<Symbol, Symbol> = Map.new();
+    return MatchLowering(bool, builder, copyGuard, arms, whole, own, loc, range, aliases, [], []);
+  }
+
+  // Most arms are reached in one way, and then their body stands right there. The tree can also
+  // choose an arm in several places. Copies of the body would make the program grow quickly, so
+  // it stands behind the tree, and those places jump to it. With two such arms:
+  //
+  //   block with exit {        // leaving this one ends the match
+  //     block with exit {      // leaving this one runs the second shared arm
+  //       block with exit {    // leaving this one runs the first
+  //         the tree
+  //       }
+  //       body of the first shared arm, leave
+  //     }
+  //     body of the second
+  //   }
+  fn run(self, decision: Decision) -> [Stmt] {
+    self._findAliases(decision);
+    for i in 0..len(self.arms) {
+      if self._isShared(i) { push(self._shared, i); }
+    }
+
+    let tree: [Stmt] = [];
+    // A switch or a comparison reads the subject right away and once. Everything else needs a
+    // variable for it.
+    let readsAtOnce = match decision {
+      SwitchVariant(_, _, _) | CompareLiteral(_, _, _, _) => true,
+      _ => false,
+    };
+    let uses = self.builder.uses(self.whole);
+    if uses == 0 {
+      self._add(tree, Do(self._read(self.whole)));
+    } else if uses > 1 || !readsAtOnce {
+      let value = self._read(self.whole);
+      self._add(tree, Let(self._placeOf(self.whole).unwrap(), Some(value)));
+    }
+    self._lower(tree, decision);
+    if self._shared.isEmpty() { return tree; }
+
+    let count = len(self._shared);
+    for i, arm in self._shared {
+      let outer: [Stmt] = [];
+      self._add(outer, Block(tree, true));
+      outer.extend(self.arms[arm].body);
+      if i + 1 < count { self._add(outer, Leave(count - 1 - i)); }
+      tree = outer;
+    }
+    let result = self._declarations;
+    self._add(result, Block(tree, true));
+    return result;
+  }
+
+  fn _isShared(self, arm: int) -> bool { return self.builder.timesChosen[arm] > 1; }
+
+  fn _findAliases(self, decision: Decision) {
+    match decision {
+      NoArm => {}
+      ChooseArm(choice) => {
+        if !self._isShared(choice.arm) && !self.arms[choice.arm].isDeclared {
+          for (variable, value) in choice.bindings {
+            if self.builder.uses(value) == 1 { self._aliases[value] = variable; }
+          }
+        }
+        if let Some(next) = choice.next { self._findAliases(next); }
+      }
+      SwitchVariant(_, cases, otherwise) => {
+        for one in cases { self._findAliases(one.next); }
+        if let Some(otherwise) = otherwise { self._findAliases(otherwise); }
+      }
+      CompareLiteral(_, _, yes, no) => {
+        self._findAliases(yes);
+        self._findAliases(no);
+      }
+      OpenStruct(_, _, next) => self._findAliases(next),
+    }
+  }
+
+  // The variable that holds a value of the tree, or None if nobody reads it.
+  fn _placeOf(self, value: Symbol) -> Symbol? {
+    if self.builder.uses(value) == 0 { return None; }
+    return Some(self._aliases.get(value).or(value));
+  }
+
+  fn _lowered(self, decision: Decision) -> [Stmt] {
+    let out: [Stmt] = [];
+    self._lower(out, decision);
+    return out;
+  }
+
+  fn _lower(self, out: [Stmt], decision: Decision) {
+    match decision {
+      NoArm => {}
+      ChooseArm(choice) => self._choose(out, choice),
+      SwitchVariant(subject, cases, otherwise) => {
+        let value = self._read(subject);
+        let arms: [Arm] = [];
+        for one in cases {
+          let payload = one.values.map(fn(value) => self._placeOf(value));
+          push(arms, Arm(one.variants, payload, self._lowered(one.next)));
+        }
+        let rest = otherwise.map(fn(decision) => self._lowered(decision)).or([]);
+        self._add(out, Match(value, arms, rest));
+      }
+      CompareLiteral(subject, literals, yes, no) => {
+        let test = self._comparison(subject, literals[0]);
+        for literal in literals[1..] {
+          test = self._expr(self.bool, Binary(Or, test, self._comparison(subject, literal)));
+        }
+        let then = self._lowered(yes);
+        self._add(out, If(test, then, self._lowered(no)));
+      }
+      OpenStruct(subject, values, next) => {
+        for i, value in values {
+          let Some(place) = self._placeOf(value) else { continue; };
+          let name = subject.type.fields[i].name;
+          let field = self._expr(place.type, Field(self._read(subject), name, i));
+          self._add(out, Let(place, Some(field)));
+        }
+        self._lower(out, next);
+      }
+    }
+  }
+
+  fn _comparison(self, subject: Symbol, literal: ExprNode) -> Expr {
+    let value = self._read(subject);
+    if let BoolLit(wanted) = literal {
+      return if wanted { value } else { self._expr(self.bool, Unary(Not, value)) };
+    }
+    return self._expr(self.bool, Binary(Eq, value, self._expr(subject.type, literal)));
+  }
+
+  fn _choose(self, out: [Stmt], choice: Choice) {
+    let arm = self.arms[choice.arm];
+    let isShared = self._isShared(choice.arm);
+    for (variable, value) in choice.bindings {
+      if self._placeOf(value) == Some(variable) { continue; }
+      if isShared && !arm.isDeclared { self._add(self._declarations, Let(variable, None)); }
+      if isShared || arm.isDeclared {
+        let target = self._expr(variable.type, Name(variable));
+        self._add(out, Assign(target, self._read(value), None));
+      } else {
+        self._add(out, Let(variable, Some(self._read(value))));
+      }
+    }
+    if isShared { arm.isDeclared = true; }
+
+    let body: [Stmt] = [];
+    if isShared {
+      self._add(body, Leave(self._shared.indexOf(choice.arm).unwrap()));
+    } else {
+      body = arm.body;
+      if !self._shared.isEmpty() { self._add(body, Leave(len(self._shared))); }
+    }
+    let Some(next) = choice.next else {
+      out.extend(body);
+      return;
+    };
+    let guard = arm.guard;
+    arm.guard = None;
+    let test = match guard { Some(guard) => guard, None => self.copyGuard(choice.arm) };
+    self._add(out, If(test, body, self._lowered(next)));
+  }
+
+  // --- Nodes ---
+
+  fn _read(self, symbol: Symbol) -> Expr {
+    if let Some(subject) = self.subject {
+      if symbol == self.whole {
+        self.subject = None;
+        return subject;
+      }
+    }
+    let from = self._placeOf(symbol).or(symbol);
+    return self._expr(from.type, Name(from));
+  }
+
+  fn _expr(self, type: Type, node: ExprNode) -> Expr {
+    return Expr(self.loc, self.range, type, node);
+  }
+  fn _add(self, out: [Stmt], node: StmtNode) { push(out, Stmt(self.loc, self.range, node)); }
+}
