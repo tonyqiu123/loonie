@@ -3,10 +3,13 @@
 
   bench/run.py [--runs 11] [--only fib,sieve] [--json FILE] [--column NAME=COMMAND ...]
 
-By default it compares four ways to run the same algorithm on the same input:
+By default it compares seven ways to run the same algorithm on the same input:
 
   native   bench/*.loonie, compiled with `loonie build`
   C        bench/*.c, compiled with `clang -O2`
+  Go       bench/go/*.go, compiled with `go build`
+  LuaJIT   bench/lua/*.lua
+  Node.js  bench/js/*.js
   VM       bench/*.loonie, run by the bytecode VM
   CPython  bench/*.py, run by the python3 on the PATH
 
@@ -61,6 +64,12 @@ COLUMNS = [
     Column("c", "C", "clang -O2", "{}.c", ["{output}"],
            build=["clang", "-O2", "{source}", "-o", "{output}", "-lm"],
            version=["clang", "--version"]),
+    Column("go", "Go", "go build", "go/{}.go", ["{output}"],
+           build=["go", "build", "-o", "{output}", "{source}"], version=["go", "version"]),
+    Column("luajit", "LuaJIT", "luajit", "lua/{}.lua", ["luajit", "{source}"],
+           version=["luajit", "-v"]),
+    Column("node", "Node.js", "node", "js/{}.js", ["node", "{source}"],
+           version=["node", "--version"]),
     Column("vm", "Loonie VM", "loonie", "{}.loonie", ["{loonie}", "{source}"]),
     Column("cpython", "CPython", "python3", "{}.py", ["python3", "{source}"],
            version=["python3", "--version"]),
