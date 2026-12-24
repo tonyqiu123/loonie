@@ -1,0 +1,18 @@
+error[E109]: a generic function can only be declared at the top level
+ --> generic_nested.loonie:2:6
+  |
+2 |   fn inner<T>(x: T) {}
+  |      ^~~~~
+
+error[E105]: expected a name for the type parameter, found '>'
+ --> generic_nested.loonie:4:6
+  |
+4 | fn f<>() {}
+  |      ^
+
+error[E105]: expected '>' after the types, found '='
+ --> generic_nested.loonie:5:16
+  |
+5 | let x: Box<int = 5;
+  |                ^
+exit code 65

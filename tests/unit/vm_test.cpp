@@ -48,6 +48,22 @@ TEST(vm_recovers_from_errors_in_the_repl) {
   CHECK_EQ(repl.enter("let d = 3; d"), "3\n");
 }
 
+TEST(vm_keeps_generics_between_repl_entries) {
+  Repl repl;
+  CHECK_EQ(repl.enter("struct Tag { a: int } struct Box<T> { value: T, tag: Tag }"), "");
+  CHECK_EQ(repl.enter("fn one() -> int { return 1; } fn f<T>(x: T) -> int { return one(); }"), "");
+  CHECK_EQ(repl.enter("f(true)"), "1\n");
+  // Copies made later still mean what the declarations meant.
+  CHECK_EQ(repl.enter("struct Tag { b: string } fn one() -> int { return 2; }"), "");
+  CHECK_EQ(repl.enter("f(true) + f('c')"), "2\n");
+  CHECK_EQ(repl.enter("Box(1, Tag(\"new\"))"),
+           "error: argument 2 of 'Box' must be Tag, but this is Tag");
+  // An entry that fails takes its copies with it, and the next one makes them again.
+  CHECK_EQ(repl.enter("f(1.5); oops"), "error: undefined name 'oops'");
+  CHECK_EQ(repl.enter("f(1.5)"), "1\n");
+  CHECK_EQ(repl.enter("fn f<T>(x: [T]) -> T { return x[0]; } f([7])"), "7\n");
+}
+
 TEST(vm_reports_the_whole_call_chain) {
   std::ostringstream out;
   Session session({}, out);

@@ -44,7 +44,7 @@ class Generator:
         self.loops = 0  # loops and lambdas around the current position
         self.can_break = False  # directly inside a loop, and not in a function inside it
         self.lambdas = 0
-        self.functions = []  # (name, parameter types, return type)
+        self.functions = []  # (name, parameter types, return type), where "T" can be any type
 
     def fresh(self, prefix):
         self.names += 1
@@ -98,10 +98,13 @@ class Generator:
             name = None if type_ == "string" and self.loops else self.pick(type_)
             return name if name and r.random() < 0.8 else self.literal(type_)
         e = lambda t: self.expr(t, depth - 1)
-        calls = [f for f in self.functions if f[2] == type_]
+        calls = [f for f in self.functions if f[2] in (type_, "T")]
         if calls and r.random() < 0.15:
-            name, params, _ = r.choice(calls)
-            return f"{name}({', '.join(e(p) for p in params)})"
+            name, params, result = r.choice(calls)
+            any_type = type_ if result == "T" else r.choice(self.TYPES)
+            return f"{name}({', '.join(e(any_type if p == 'T' else p) for p in params)})"
+        if r.random() < 0.1:
+            return self.generic(type_, depth - 1)
         if type_ == "int":
             divisor = e("int") if r.random() < 0.05 else r.choice(["1", "3", "-1", "10"])
             return r.choice([
@@ -157,6 +160,26 @@ class Generator:
         if type_ == "Pair":
             return f"Pair({e('int')}, {e('string')}, {r.choice(['nil', e('Pair')])})"
         return self.lambda_()
+
+    def generic(self, type_, depth):
+        """A value of the type that goes through a generic function or struct."""
+        r = self.rng
+        e = lambda t: self.expr(t, depth)
+        other = r.choice(self.TYPES)
+        name = self.fresh("p")
+        self.scopes.append([(name, other, False)])
+        loops, self.loops = self.loops, 2
+        body = e(type_)
+        self.loops = loops
+        self.scopes.pop()
+        return r.choice([
+            lambda: f"identity({e(type_)})",
+            lambda: f"identity<{type_}>({e(type_)})",
+            lambda: f"Two({e(type_)}, {e(other)}).first",
+            lambda: f"Two({e(other)}, {e(type_)}).second",
+            lambda: f"apply({e(other)}, fn({name}) => {body})",
+            lambda: f"choose({e('bool')}, {e(type_)}, {e(type_)})",
+        ])()
 
     def slice(self, type_, depth):
         r = self.rng
@@ -262,21 +285,32 @@ class Generator:
         return f"{r.choice(targets)} {operator}= {value};"
 
     def program(self):
-        parts = ["struct Pair { a: int, b: string, next: Pair }"]
+        parts = [
+            "struct Pair { a: int, b: string, next: Pair }",
+            "struct Two<A, B> { first: A, second: B }",
+            "fn identity<T>(x: T) -> T { return x; }",
+            "fn apply<T, U>(x: T, f: fn(T) -> U) -> U { return f(x); }",
+            "fn choose<T>(first: bool, a: T, b: T) -> T { if first { return a; } return [b][0]; }",
+        ]
         for _ in range(self.rng.randint(0, 3)):
             if self.rng.random() < 0.5:
                 parts.append(self.statement())
             params = [(self.fresh("a"), self.rng.choice(self.TYPES)) for _ in range(self.rng.randint(0, 3))]
             result = self.rng.choice(self.TYPES)
+            is_generic = self.rng.random() < 0.3
+            if is_generic:
+                params.append((self.fresh("a"), "T"))
+                result = self.rng.choice([result, "T"])
             self.scopes.append([(n, t, True) for n, t in params])
             self.loops += 1
             body = self.block(1, 4)
-            value = self.expr(result, 2)
+            value = params[-1][0] if result == "T" else self.expr(result, 2)
             self.loops -= 1
             self.scopes.pop()
             name = self.fresh("f")
             signature = ", ".join(f"{n}: {t}" for n, t in params)
-            parts.append(f"fn {name}({signature}) -> {result} {{ {body} return {value}; }}")
+            parts.append(f"fn {name}{'<T>' if is_generic else ''}({signature}) -> {result} "
+                         f"{{ {body} return {value}; }}")
             self.functions.append((name, [t for _, t in params], result))
         parts += [self.statement() for _ in range(self.rng.randint(3, 12))]
         return "\n".join(parts) + "\n"
@@ -293,7 +327,7 @@ def token_class(token):
 def mutate(rng, text, others):
     """Damages a program. Half of the time gently, by replacing a token with
     another of the same class, so that a good share still compiles."""
-    tokens = re.findall(r'"[^"\n]*"|\w+|\s+|&&|\|\||>>>|<<|>>|[<>=!]=|->|\.\.|[^\w\s]', text)
+    tokens = re.findall(r'"[^"\n]*"|\w+|\s+|&&|\|\||>>>|<<|>>|[<>=!]=|->|=>|\.\.|[^\w\s]', text)
     gentle = rng.random() < 0.5
     for _ in range(rng.randint(1, 2 if gentle else 4)):
         i, j = rng.randrange(len(tokens)), rng.randrange(len(tokens))

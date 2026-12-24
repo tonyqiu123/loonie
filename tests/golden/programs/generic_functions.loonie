@@ -1,0 +1,77 @@
+fn map<T, U>(items: [T], f: fn(T) -> U) -> [U] {
+  let out: [U] = [];
+  for x in items { push(out, f(x)); }
+  return out;
+}
+fn filter<T>(items: [T], keep: fn(T) -> bool) -> [T] {
+  let out: [T] = [];
+  for x in items { if keep(x) { push(out, x); } }
+  return out;
+}
+fn fold<T, A>(items: [T], start: A, f: fn(A, T) -> A) -> A {
+  let total = start;
+  for x in items { total = f(total, x); }
+  return total;
+}
+fn each<T>(items: [T], f: fn(T)) { for x in items { f(x); } }
+
+// The type arguments come from the arguments, also for lambdas without types.
+print(map([1, 2, 3], fn(x) => x * 2));
+print(map([1, 2, 3], fn(x) => f"<{x}>"));
+print(map(["a", "bbb"], fn(s) => len(s)));
+print(filter([5, 2, 8, 1], fn(x) => x > 2));
+print(fold(map(["a", "bbb"], fn(s) => len(s)), 0.5, fn(a, n) => a + float(n)));
+print(fold([1, 2, 3], "", fn(text, n) => text + str(n)));
+each(['x', 'y'], fn(c) => print(c));
+
+// From the place where the result goes, or written out.
+fn empty<T>() -> [T] { return []; }
+fn orElse<T>(items: [T], other: T) -> T {
+  if len(items) == 0 { return other; }
+  return items[0];
+}
+let words: [string] = empty();
+push(words, "late");
+print(words, empty<int>(), orElse([], 'c'), orElse(empty(), 1.5));
+
+// A lambda can come before the argument that says what its parameters are.
+fn apply<T, U>(f: fn(T) -> U, x: T) -> U { return f(x); }
+print(apply(fn(x) => x + 1, 41));
+
+// As values.
+fn identity<T>(x: T) -> T { return x; }
+let onInts = identity<int>;
+let onChars: fn(char) -> char = identity;
+print(onInts(7), onChars('q'), identity(identity<bool>)(true), map([1.5], identity));
+
+// Copies call each other, themselves, and share the globals.
+let calls = 0;
+fn reverse<T>(items: [T]) -> [T] {
+  calls += 1;
+  if len(items) < 2 { return items[..]; }
+  let rest = reverse(items[1..]);
+  push(rest, items[0]);
+  return rest;
+}
+print(reverse([1, 2, 3]), reverse(["x", "y"]), reverse(reverse([[1], [2, 3]])), calls);
+
+fn isEven<T>(items: [T]) -> bool { return len(items) == 0 || isOdd(items[1..]); }
+fn isOdd<T>(items: [T]) -> bool { return len(items) > 0 && isEven(items[1..]); }
+print(isEven([1, 2]), isEven(["a"]), isOdd([nothing()]));
+fn nothing() -> float { return 0.0; }
+
+// Closures in a copy have the types of that copy.
+fn counterOf<T>(value: T) -> fn() -> [T] {
+  let seen: [T] = [];
+  return fn() -> [T] { push(seen, value); return seen; };
+}
+let next = counterOf("n");
+next();
+print(next(), counterOf(2)());
+
+// A variable can hide a generic function, and < is still a comparison.
+fn compare(a: int, b: int, c: int) -> bool {
+  let identity = a;
+  return identity < b && b > (c);
+}
+print(compare(1, 2, 0));

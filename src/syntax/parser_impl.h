@@ -13,8 +13,8 @@ namespace loonie::syntax {
 
 class Parser {
  public:
-  Parser(const std::vector<Token>& tokens, Diagnostics& diagnostics, bool lastSemicolonOptional)
-      : tokens_(tokens),
+  Parser(std::vector<Token> tokens, Diagnostics& diagnostics, bool lastSemicolonOptional)
+      : tokens_(std::move(tokens)),
         diagnostics_(diagnostics),
         lastSemicolonOptional_(lastSemicolonOptional) {}
 
@@ -40,14 +40,14 @@ class Parser {
     int saved_;
   };
 
-  // Tokens
-  const Token& peek(size_t ahead = 0) const {
+  // Tokens. They are returned by value, because closeAngle() can move them.
+  Token peek(size_t ahead = 0) const {
     return tokens_[std::min(pos_ + ahead, tokens_.size() - 1)];
   }
   bool at(Tok kind) const { return peek().kind == kind; }
-  const Token& advance() { return at(Tok::End) ? peek() : tokens_[pos_++]; }
+  Token advance() { return at(Tok::End) ? peek() : tokens_[pos_++]; }
   bool accept(Tok kind);
-  const Token& expect(Tok kind, std::string_view where);
+  Token expect(Tok kind, std::string_view where);
   Ident identifier(std::string_view where);
   void semicolon(std::string_view after);
   std::string found() const;
@@ -78,8 +78,12 @@ class Parser {
   StmtPtr expressionStatement();
 
   // Functions and types
-  std::vector<Param> parameters(Tok close);
-  std::unique_ptr<Function> function(Ident name);
+  std::vector<Param> parameters(Tok close, bool typesOptional = false);
+  std::unique_ptr<Function> function(Ident name, bool isLambda);
+  std::vector<Ident> typeParameters();
+  bool atTypeArguments() const;
+  std::vector<Type> typeArguments();
+  void closeAngle();
   Type type();
 
   // Expressions
@@ -95,7 +99,7 @@ class Parser {
   unsigned char charValue(const Token& token);
   std::string unescape(const Token& token, size_t from, size_t to, bool hasHoles);
 
-  const std::vector<Token>& tokens_;
+  std::vector<Token> tokens_;
   Diagnostics& diagnostics_;
   bool lastSemicolonOptional_;
   size_t pos_ = 0;

@@ -1,0 +1,11 @@
+x
+runtime error: index 1 is out of range for an array of length 1
+ --> generic_trace.loonie:2:15
+  |
+2 |   return items[i];
+  |               ^
+stack trace, most recent call first:
+  at at<bool> (generic_trace.loonie:2:15)
+  at outer<bool, int> (generic_trace.loonie:4:42)
+  at script (generic_trace.loonie:6:1)
+exit code 70

@@ -234,6 +234,13 @@ std::string describe(Tok kind) {
   }
 }
 
+Tok symbolNamed(std::string_view text) {
+  for (int i = static_cast<int>(Tok::LeftParen); i < kTokenCount; ++i) {
+    if (kTokenText[i] == text) return static_cast<Tok>(i);
+  }
+  return Tok::End;
+}
+
 std::vector<Token> tokenize(const Source& source, Diagnostics& diagnostics) {
   return Lexer(source, diagnostics).run();
 }

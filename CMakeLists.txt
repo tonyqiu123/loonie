@@ -24,8 +24,9 @@ endif()
 add_library(loonie_core STATIC
   src/source.cpp src/diagnostics.cpp src/operators.cpp src/runtime_error.cpp src/value.cpp
   src/syntax/lexer.cpp src/syntax/parse_statements.cpp src/syntax/parse_expressions.cpp
+  src/syntax/parse_types.cpp
   src/check/declarations.cpp src/check/statements.cpp src/check/expressions.cpp
-  src/check/calls.cpp src/check/suggest.cpp
+  src/check/calls.cpp src/check/generics.cpp src/check/suggest.cpp
   src/types.cpp src/tree.cpp src/optimizer.cpp
   src/bytecode.cpp src/compile/functions.cpp src/compile/statements.cpp
   src/compile/expressions.cpp src/peephole.cpp

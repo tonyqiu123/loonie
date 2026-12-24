@@ -1,6 +1,15 @@
 #include "types.h"
 
 namespace loonie {
+namespace {
+
+void addPart(Type& whole, const Type* part) {
+  whole.hasError |= part->hasError;
+  whole.hasParameter |= part->hasParameter;
+  whole.hasUnknown |= part->hasUnknown;
+}
+
+}  // namespace
 
 Type* TypeTable::add(Type type) {
   types_.push_back(std::make_unique<Type>(std::move(type)));
@@ -8,39 +17,46 @@ Type* TypeTable::add(Type type) {
 }
 
 const Type* TypeTable::array(const Type* element) {
-  for (const auto& type : types_) {
-    if (type->is(Type::Kind::Array) && type->element == element) return type.get();
+  const Type*& found = arrays_[element];
+  if (!found) {
+    Type type{.kind = Type::Kind::Array, .name = "[" + element->name + "]", .element = element};
+    addPart(type, element);
+    found = add(std::move(type));
   }
-  return add({.kind = Type::Kind::Array,
-              .name = "[" + element->name + "]",
-              .element = element,
-              .hasError = element->hasError});
+  return found;
 }
 
 const Type* TypeTable::function(std::vector<const Type*> params, const Type* returnType) {
-  for (const auto& type : types_) {
-    if (type->is(Type::Kind::Function) && type->params == params &&
-        type->returnType == returnType) {
-      return type.get();
-    }
-  }
-  std::string name = "fn(";
-  bool hasError = returnType->hasError;
+  std::vector<const Type*> key = params;
+  key.push_back(returnType);
+  const Type*& found = functions_[std::move(key)];
+  if (found) return found;
+
+  Type type{.kind = Type::Kind::Function, .name = "fn(", .returnType = returnType};
   for (size_t i = 0; i < params.size(); ++i) {
-    name += (i ? ", " : "") + params[i]->name;
-    hasError |= params[i]->hasError;
+    type.name += (i ? ", " : "") + params[i]->name;
+    addPart(type, params[i]);
   }
-  name += ")";
-  if (!returnType->is(Type::Kind::Void)) name += " -> " + returnType->name;
-  return add({.kind = Type::Kind::Function,
-              .name = std::move(name),
-              .params = std::move(params),
-              .returnType = returnType,
-              .hasError = hasError});
+  type.name += ")";
+  if (!returnType->is(Type::Kind::Void)) type.name += " -> " + returnType->name;
+  addPart(type, returnType);
+  type.params = std::move(params);
+  return found = add(std::move(type));
 }
 
 Type* TypeTable::newStruct(std::string name, Loc loc) {
   return add({.kind = Type::Kind::Struct, .name = std::move(name), .loc = loc});
+}
+
+Type* TypeTable::newStruct(std::string name, Loc loc, int generic, std::vector<const Type*> args) {
+  Type type{.kind = Type::Kind::Struct, .name = std::move(name), .loc = loc, .generic = generic};
+  for (const Type* arg : args) addPart(type, arg);
+  type.args = std::move(args);
+  return add(std::move(type));
+}
+
+const Type* TypeTable::newParameter(std::string name) {
+  return add({.kind = Type::Kind::Parameter, .name = std::move(name), .hasParameter = true});
 }
 
 }  // namespace loonie

@@ -36,6 +36,20 @@ print(apply(fn(x: int) -> int { return x * 2; }, 10, 1));
 1024
 ```
 
+A function that only computes one value can be written with `=>`. Its result type is the
+type of that value. The types of the parameters can be left out where the surroundings say
+what they are.
+
+```loonie
+fn apply(f: fn(int) -> int, x: int) -> int { return f(f(x)); }
+let half = fn(x: float) => x / 2.0;
+print(apply(fn(x) => x * 10, 7), half(5.0));
+```
+
+```output
+700 2.5
+```
+
 ## Closures
 
 A function can use the variables around it, and it shares them: a change on one side is

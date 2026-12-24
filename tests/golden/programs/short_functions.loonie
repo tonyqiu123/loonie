@@ -1,0 +1,20 @@
+let double = fn(x: int) => x * 2;
+let apply: fn(int, fn(int) -> int) -> int = fn(x, f) => f(f(x));
+print(double(4), apply(3, double), apply(3, fn(x) => -x));
+
+// Without a value, and one that nobody wants.
+let log: [string] = [];
+let note = fn(text: string) => push(log, text);
+note("a");
+let quiet: fn(int) = fn(x) => double(x);
+quiet(1);
+print(log);
+
+// Nested, and with a result type of its own.
+let adder = fn(a: int) => fn(b: int) => a + b;
+print(adder(1)(2));
+struct Node { next: Node }
+let end = fn() -> Node => nil;
+print(end());
+let pick: fn(bool) -> [int] = fn(some) => [];
+print(pick(true));

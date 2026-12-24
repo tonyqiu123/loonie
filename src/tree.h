@@ -60,7 +60,7 @@ struct NilLit {};
 // A declared variable or function. The checker owns the symbols and links every
 // Name to one; later passes never look names up again.
 struct Symbol {
-  enum class Kind { Variable, LoopVariable, Constant, Function };
+  enum class Kind { Variable, LoopVariable, Constant, Function, Generic };
 
   std::string name;
   const Type* type = nullptr;

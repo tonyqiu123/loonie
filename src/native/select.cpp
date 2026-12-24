@@ -662,9 +662,9 @@ class Selector {
 }  // namespace
 
 std::string symbolOf(const ir::Function& function) {
-  // Function names are plain identifiers, except "<lambda>".
+  // Copies of generic functions have names like "map<int, [string]>", and a lambda is "<lambda>".
   std::string name;
-  for (char c : function.name) name += c == '<' || c == '>' ? '.' : c;
+  for (char c : function.name) name += std::isalnum(static_cast<unsigned char>(c)) || c == '_' ? c : '.';
   return std::format("loonie_fn_{}_{}", function.index, name);
 }
 

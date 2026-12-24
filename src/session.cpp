@@ -22,7 +22,7 @@ Block Session::analyze(const Source& source) {
   diagnostics.throwIfAny();
   syntax::Block program = parse(tokens, diagnostics, options_.repl);
   diagnostics.throwIfAny();
-  Block tree = checker_.check(program, diagnostics);
+  Block tree = checker_.check(std::move(program), diagnostics);
   diagnostics.throwIfAny();
 
   if (options_.foldConstants) foldConstants(tree, options_.repl);

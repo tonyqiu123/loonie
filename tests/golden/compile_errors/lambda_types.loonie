@@ -1,0 +1,11 @@
+let a = fn(x) => x;
+let b: fn(int) -> bool = fn(x) => x + 1;
+fn apply<T, U>(x: T, f: fn(T) -> U) -> U { return f(x); }
+fn nothing() {}
+apply(1, fn(x) => nothing());
+apply(1, fn(x, y) => x);
+apply(1, fn(x: string) => x);
+apply(1, 2);
+let c: string = apply(1, fn(x) => x);
+apply<int>(1, fn(x) => x);
+let d = fn(x: int) { return x; };

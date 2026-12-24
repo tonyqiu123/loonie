@@ -1,0 +1,26 @@
+// The body of a generic function means what it meant where it was declared, no matter
+// where and when a copy of it is needed.
+struct Box<T> { value: T, tag: Tag }
+struct Tag { name: string }
+
+fn count<T>(items: [T]) -> int { return len(items); }
+fn early<T>(x: T) -> T { return x; }
+
+let limit = 10;
+fn belowLimit<T>(items: [T]) -> bool { return len(items) < limit; }
+print(count([1, 2]), belowLimit(["a"]));
+
+// This hides the builtin, but not in the functions above.
+let len = 3;
+print(len, count(['a']), belowLimit(["a", "b"]));
+
+// The value of `early` sits in a constant that later copies use as well.
+let first = early(limit);
+fn useFirst<T>(x: T) -> int { return first + limit; }
+print(useFirst(true), useFirst(1.5), Box(early('c'), Tag("t")));
+
+// A copy that is called before the script has set its variable.
+fn callLate() -> int { return late(true); }
+let wanted = 5;
+fn late<T>(x: T) -> int { return wanted; }
+print(callLate());

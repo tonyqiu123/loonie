@@ -52,6 +52,7 @@ namespace loonie {
   X(DotDot, "..")                \
   X(Dot, ".")                    \
   X(Arrow, "->")                 \
+  X(FatArrow, "=>")              \
   X(PlusEqual, "+=")             \
   X(MinusEqual, "-=")            \
   X(StarEqual, "*=")             \
@@ -100,6 +101,9 @@ struct Token {
 
 // The name of a token kind for error messages, such as "';'" or "a number".
 std::string describe(Tok kind);
+
+// The symbol that is written like this, or Tok::End if there is none.
+Tok symbolNamed(std::string_view text);
 
 // Always ends with a Tok::End token. After an error it goes on with the next
 // character. The tokens point into the source, so passing a temporary one is not

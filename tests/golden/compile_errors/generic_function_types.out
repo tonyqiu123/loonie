@@ -1,0 +1,85 @@
+error[E302]: operator '+' does not work on T
+ --> generic_function_types.loonie:3:34
+  |
+3 |   for x in items { total = total + x; }
+  |                                  ^
+  = help: T can be any type
+
+error[E302]: operator '==' does not work on T
+ --> generic_function_types.loonie:6:43
+  |
+6 | fn same<T>(a: T, b: T) -> bool { return a == b; }
+  |                                           ^~
+  = help: T can be any type
+
+error[E301]: the return value must be T, but this is int
+ --> generic_function_types.loonie:7:33
+  |
+7 | fn wrong<T>(a: T) -> T { return 5; }
+  |                                 ^
+
+error[E202]: type parameter 'T' is already declared
+ --> generic_function_types.loonie:8:13
+  |
+8 | fn twice<T, T>(a: T) {}
+  |             ^
+  |          - first declared here
+
+error[E301]: argument 2 of 'same' must be int, but this is float
+  --> generic_function_types.loonie:11:15
+   |
+11 | print(same(1, 2.0));
+   |               ^~~
+   = help: use int(...) to convert a float, which drops the fraction
+
+error[E301]: argument 1 of 'first' must be [T], but this is int
+  --> generic_function_types.loonie:12:13
+   |
+12 | print(first(5));
+   |             ^
+
+error[E306]: cannot tell the element type of this empty array
+  --> generic_function_types.loonie:13:13
+   |
+13 | print(first([]));
+   |             ^
+   = help: write the type, as in let items: [int] = [];
+
+error[E312]: 'first' takes 1 type argument, but got 2
+  --> generic_function_types.loonie:14:7
+   |
+14 | print(first<int, int>([1]));
+   |       ^~~~~
+
+error[E303]: 'first' takes 1 argument, but got 2
+  --> generic_function_types.loonie:15:7
+   |
+15 | print(first([1], 2));
+   |       ^~~~~
+
+error[E306]: cannot tell what 'T' is for this use of 'first'
+  --> generic_function_types.loonie:16:9
+   |
+16 | let f = first;
+   |         ^~~~~
+   = help: write it out, as in first<...>
+
+error[E301]: every array item must be float, but this is int
+  --> generic_function_types.loonie:17:23
+   |
+17 | let k: float = first([1]);
+   |                       ^
+   = help: use float(...) to convert an int
+
+error[E312]: 'n' takes no type arguments
+  --> generic_function_types.loonie:19:7
+   |
+19 | print(n<int>, len<int>([1]));
+   |       ^
+
+error[E312]: 'len' takes no type arguments
+  --> generic_function_types.loonie:19:15
+   |
+19 | print(n<int>, len<int>([1]));
+   |               ^~~
+exit code 65

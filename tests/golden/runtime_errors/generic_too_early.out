@@ -1,0 +1,10 @@
+runtime error: 'value' is used before its let statement has run
+ --> generic_too_early.loonie:4:34
+  |
+4 | fn peek<T>(x: T) -> int { return value; }
+  |                                  ^~~~~
+stack trace, most recent call first:
+  at peek<int> (generic_too_early.loonie:4:34)
+  at show (generic_too_early.loonie:1:19)
+  at script (generic_too_early.loonie:2:1)
+exit code 70

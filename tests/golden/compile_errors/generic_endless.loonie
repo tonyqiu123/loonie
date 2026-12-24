@@ -1,0 +1,5 @@
+struct Pair<A, B> { first: A, second: B }
+fn grow<T>(x: T, n: int) {
+  if n > 0 { grow(Pair(x, x), n - 1); }
+}
+grow(1, 3);

@@ -429,6 +429,43 @@ error[E310]: the value of 'LIMIT' has to be known at compile time
   = help: it can use literals, other constants and operators; use let for the rest
 ```
 
+## E311: types that never stop growing
+
+Each set of type arguments gets a copy of the function or struct. Here every copy needs
+another one, for a larger type.
+
+```loonie
+fn nest<T>(x: T, depth: int) {
+  if depth > 0 { nest([x], depth - 1); }
+}
+nest(1, 3);
+```
+
+```output
+error[E311]: the type arguments of 'nest' never stop growing
+ --> example.loonie:2:18
+  |
+2 |   if depth > 0 { nest([x], depth - 1); }
+  |                  ^~~~
+  = help: a generic function or struct uses itself with a larger type each time
+```
+
+## E312: the wrong type arguments
+
+```loonie
+struct Pair<A, B> { first: A, second: B }
+let both: Pair<int> = Pair(1, 2);
+```
+
+```output
+error[E312]: 'Pair' takes 2 type arguments, but got 1
+ --> example.loonie:2:11
+  |
+2 | let both: Pair<int> = Pair(1, 2);
+  |           ^~~~
+  = help: it is declared as Pair<A, B>
+```
+
 ## E401: a path without a return
 
 ```loonie

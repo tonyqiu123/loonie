@@ -1,0 +1,54 @@
+struct Pair<A, B> { first: A, second: B }
+fn zip<A, B>(a: [A], b: [B]) -> [Pair<A, B>] {
+  let out: [Pair<A, B>] = [];
+  for i, x in a { if i < len(b) { push(out, Pair(x, b[i])); } }
+  return out;
+}
+fn swap<A, B>(pair: Pair<A, B>) -> Pair<B, A> { return Pair(pair.second, pair.first); }
+let pairs = zip([1, 2], ["one", "two", "three"]);
+print(pairs, swap(pairs[0]), swap(swap(pairs[1])).first + 1);
+
+struct Stack<T> { items: [T], size: int }
+fn newStack<T>() -> Stack<T> { return Stack([], 0); }
+fn add<T>(stack: Stack<T>, item: T) {
+  push(stack.items, item);
+  stack.size += 1;
+}
+fn take<T>(stack: Stack<T>) -> T {
+  stack.size -= 1;
+  return pop(stack.items);
+}
+let texts: Stack<string> = newStack();
+add(texts, "x");
+add(texts, "y");
+print(take(texts), texts);
+let nested = newStack<Stack<Stack<int>>>();
+add(nested, Stack([Stack([1, 2], 2)], 1));
+print(nested);
+print(take(take(take(nested))));
+
+// A struct can contain itself.
+struct Node<T> { value: T, next: Node<T> }
+fn length<T>(list: Node<T>) -> int {
+  let count = 0;
+  while list != nil {
+    count += 1;
+    list = list.next;
+  }
+  return count;
+}
+let list = Node(1, Node(2, nil));
+print(list, length(list), length<bool>(nil));
+
+// Two structs that contain each other, with the parameters in another order.
+struct Left<A, B> { value: A, other: Right<B, A> }
+struct Right<A, B> { value: A, other: Left<B, A> }
+print(Left(1, Right("r", Left(2, nil))));
+
+// The same type arguments always give the same type.
+let same: Pair<int, [string]> = Pair(3, ["s"]);
+same = Pair(len("four"), [""; 2]);
+same.second[0] += "changed";
+print(same, same == same, Pair(1, 2) == Pair(1, 2));
+fn makePair() -> fn(int, bool) -> Pair<bool, int> { return fn(a, b) => Pair(b, a); }
+print(makePair()(1, true));

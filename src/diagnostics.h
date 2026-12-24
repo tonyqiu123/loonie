@@ -41,6 +41,8 @@ namespace loonie {
   X(UnexpectedNil, "E308")        \
   X(CannotChange, "E309")         \
   X(NotConstant, "E310")          \
+  X(EndlessTypes, "E311")         \
+  X(TypeArguments, "E312")        \
   X(MissingReturn, "E401")        \
   X(MisplacedReturn, "E402")      \
   X(NotInALoop, "E403")           \

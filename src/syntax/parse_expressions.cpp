@@ -72,7 +72,7 @@ ExprPtr Parser::expression(int minPrecedence) {
 
 ExprPtr Parser::infix(ExprPtr left) {
   Position start = left->range.begin;
-  const Token& op = advance();
+  Token op = advance();
   switch (op.kind) {
     case Tok::LeftParen: {
       // Point call errors at the callee, not at the parenthesis.
@@ -96,7 +96,7 @@ ExprPtr Parser::infix(ExprPtr left) {
 
 ExprPtr Parser::prefix() {
   Position start = begin();
-  const Token& token = peek();
+  Token token = peek();
   auto leaf = [&](ExprNode node) {
     advance();
     return make(start, token.loc, std::move(node));
@@ -110,11 +110,16 @@ ExprPtr Parser::prefix() {
     case Tok::True: return leaf(BoolLit{true});
     case Tok::False: return leaf(BoolLit{false});
     case Tok::Nil: return leaf(NilLit{});
-    case Tok::Identifier: return leaf(Name{std::string(token.text)});
+    case Tok::Identifier: {
+      Loc loc = token.loc;
+      Name name{std::string(advance().text), {}};
+      if (atTypeArguments()) name.typeArgs = typeArguments();
+      return make(start, loc, std::move(name));
+    }
     case Tok::Fn: {
-      advance();
-      auto fn = function({token.loc, "<lambda>"});
-      return make(start, token.loc, Lambda{std::move(fn)});
+      Loc loc = advance().loc;
+      auto fn = function({loc, "<lambda>"}, true);
+      return make(start, loc, Lambda{std::move(fn)});
     }
     case Tok::Minus:
       // The smallest int can only be written with its sign. In -2.x() and the like the
@@ -188,16 +193,16 @@ ExprPtr Parser::interpolation() {
   Position start = begin();
   Loc loc = peek().loc;
   Interpolation result;
-  const Token* text = &advance();
-  result.texts.push_back(unescape(*text, 2, text->text.size() - 1, true));
-  while (text->kind != Tok::TextEnd) {
+  Token text = advance();
+  result.texts.push_back(unescape(text, 2, text.text.size() - 1, true));
+  while (text.kind != Tok::TextEnd) {
     result.values.push_back(expression());
     if (!at(Tok::TextMiddle) && !at(Tok::TextEnd)) {
       fail({Code::UnexpectedToken, peek().loc,
             std::format("expected '}}' after the value, found {}", found())});
     }
-    text = &advance();
-    result.texts.push_back(unescape(*text, 1, text->text.size() - 1, true));
+    text = advance();
+    result.texts.push_back(unescape(text, 1, text.text.size() - 1, true));
   }
   return make(start, loc, std::move(result));
 }

@@ -18,6 +18,7 @@ namespace loonie::syntax {
 struct Expr;
 struct Stmt;
 struct Function;
+struct Type;
 using ExprPtr = std::unique_ptr<Expr>;
 using StmtPtr = std::unique_ptr<Stmt>;
 using Block = std::vector<StmtPtr>;
@@ -37,7 +38,7 @@ struct StringLit { std::string value; };
 // are values.
 struct Interpolation { std::vector<std::string> texts; std::vector<ExprPtr> values; };
 struct NilLit {};
-struct Name { std::string name; };
+struct Name { std::string name; std::vector<Type> typeArgs; };  // x, or f<int>
 struct Unary { UnaryOp op; ExprPtr operand; };
 struct Binary { BinaryOp op; ExprPtr left, right; };
 struct Call { ExprPtr callee; std::vector<ExprPtr> args; };
@@ -64,20 +65,23 @@ struct Type {
   Loc loc;
   Kind kind = Kind::Named;
   std::string name;           // Named
-  std::vector<Type> args;     // Array: the element. Function: the parameters.
+  // Named: what is between < and >. Array: the element. Function: the parameters.
+  std::vector<Type> args;
   std::vector<Type> returns;  // Function: zero or one return type.
 };
 
 struct Param {
   Ident name;
-  Type type;
+  std::optional<Type> type;  // can be left out only in a lambda
 };
 
 struct Function {
   Ident name;
+  std::vector<Ident> typeParams;  // the T in fn first<T>(...)
   std::vector<Param> params;
-  std::optional<Type> returnType;  // empty means void
+  std::optional<Type> returnType;  // empty means void, or unknown if there is a `result`
   Block body;
+  ExprPtr result;  // of a lambda fn(x) => result, which has no body
 };
 
 struct LetStmt { Ident name; std::optional<Type> type; ExprPtr init; };
@@ -99,7 +103,7 @@ struct BlockStmt { Block body; };
 struct BreakStmt {};
 struct ContinueStmt {};
 struct FnStmt { std::unique_ptr<Function> function; };
-struct StructStmt { Ident name; std::vector<Param> fields; };
+struct StructStmt { Ident name; std::vector<Ident> typeParams; std::vector<Param> fields; };
 
 using StmtNode = std::variant<LetStmt, ConstStmt, AssignStmt, ExprStmt, IfStmt, WhileStmt, ForStmt,
                               ForEachStmt, ReturnStmt, BlockStmt, BreakStmt, ContinueStmt, FnStmt,

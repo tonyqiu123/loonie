@@ -1,0 +1,6 @@
+fn at<T>(items: [T], i: int) -> T {
+  return items[i];
+}
+fn outer<A, B>(a: A, b: B) -> A { return at([a], 1); }
+print(at(["x"], 0));
+outer(true, 2);

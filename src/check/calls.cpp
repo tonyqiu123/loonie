@@ -8,17 +8,24 @@ namespace {
 
 using Kind = Type::Kind;
 
-std::string countMessage(std::string_view name, size_t want, bool orMore, size_t got) {
-  return std::format("'{}' takes {}{} argument{}, but got {}", name, orMore ? "at least " : "",
-                     want, want == 1 ? "" : "s", got);
-}
-
 }  // namespace
 
-ExprPtr Checker::infer(const syntax::Call& n, const syntax::Expr& e, const Type*) {
+std::string countMessage(std::string_view name, size_t want, bool orMore, size_t got) {
+  return std::format("'{}' takes {}{}, but got {}", name, orMore ? "at least " : "",
+                     count(want, "argument"), got);
+}
+
+ExprPtr Checker::infer(const syntax::Call& n, const syntax::Expr& e, const Type* expected) {
   const auto* name = std::get_if<syntax::Name>(&n.callee->node);
-  if (name && !lookup(name->name)) {
-    if (auto found = structs_.find(name->name); found != structs_.end()) {
+  const Symbol* found = name ? lookup(name->name) : nullptr;
+  if (name && (!found || found->kind == Symbol::Kind::Generic)) {
+    const Generics& generics = visible_->generics;
+    if (auto generic = generics.find(name->name); generic != generics.end()) {
+      return genericCall(generic->second, n, e, expected);
+    }
+    if (!name->typeArgs.empty()) infer(*n.callee);  // reports that there cannot be any
+    const Structs& structs = visible_->structs;
+    if (auto found = structs.find(name->name); found != structs.end()) {
       const Type* type = found->second;
       std::vector<const Type*> fields;
       for (const FieldInfo& field : type->fields) fields.push_back(field.type);

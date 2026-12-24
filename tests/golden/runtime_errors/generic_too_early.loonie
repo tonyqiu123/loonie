@@ -1,0 +1,4 @@
+fn show() { print(peek(1)); }
+show();
+let value = 5;
+fn peek<T>(x: T) -> int { return value; }

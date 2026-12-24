@@ -3,8 +3,10 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "source.h"
@@ -20,19 +22,29 @@ struct FieldInfo {
 };
 
 struct Type {
-  // Error is the type of an expression that has already been reported. It fits
-  // everywhere, so one mistake gives one error. It never leaves the checker.
-  enum class Kind { Error, Void, Int, Float, Bool, Char, String, Array, Function, Struct };
+  // The first three never leave the checker. Error is the type of an expression that
+  // has already been reported. It fits everywhere, so one mistake gives one error.
+  // Parameter is the T of a generic declaration. Unknown is a part of an expected type
+  // that is still to be inferred.
+  enum class Kind {
+    Error, Parameter, Unknown, Void, Int, Float, Bool, Char, String, Array, Function, Struct
+  };
 
   Kind kind;
-  std::string name;                   // as written in source: "[int]", "fn(int) -> bool"
+  std::string name;                   // as written in source: "[int]", "Pair<int, bool>"
   const Type* element = nullptr;      // Array
   std::vector<const Type*> params;    // Function
   const Type* returnType = nullptr;   // Function
   std::vector<FieldInfo> fields;      // Struct
   std::vector<uint8_t> refFields;     // Struct: which fields the collector must follow
   Loc loc = {};                       // Struct: where it is declared
-  bool hasError = false;              // Error is this type or a part of it
+  int generic = -1;                   // Struct: the number of the declaration it is a copy of
+  std::vector<const Type*> args = {};  // Struct: the type arguments of that copy
+
+  // Whether this type or a part of it is one of the first three kinds.
+  bool hasError = false;
+  bool hasParameter = false;
+  bool hasUnknown = false;
 
   bool is(Kind k) const { return kind == k; }
   bool isNumber() const { return kind == Kind::Int || kind == Kind::Float; }
@@ -48,6 +60,8 @@ class TypeTable {
 
  public:
   const Type* const errorType = add({.kind = Type::Kind::Error, .name = "?", .hasError = true});
+  const Type* const unknownType =
+      add({.kind = Type::Kind::Unknown, .name = "_", .hasUnknown = true});
   const Type* const voidType = add({.kind = Type::Kind::Void, .name = "void"});
   const Type* const intType = add({.kind = Type::Kind::Int, .name = "int"});
   const Type* const floatType = add({.kind = Type::Kind::Float, .name = "float"});
@@ -61,9 +75,16 @@ class TypeTable {
   // Structs are equal by declaration, not by shape, so this always adds a new
   // type. The caller fills in the fields once all struct names are known.
   Type* newStruct(std::string name, Loc loc = {});
+  // A copy of a generic struct for these type arguments.
+  Type* newStruct(std::string name, Loc loc, int generic, std::vector<const Type*> args);
+  // Each type parameter is a type of its own, even if another one has the same name.
+  const Type* newParameter(std::string name);
 
  private:
   Type* add(Type type);
+
+  std::unordered_map<const Type*, const Type*> arrays_;  // by element
+  std::map<std::vector<const Type*>, const Type*> functions_;  // by parameters and result
 };
 
 }  // namespace loonie

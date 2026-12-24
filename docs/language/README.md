@@ -8,7 +8,8 @@ are copied. Strings never change. Arrays and structs are references.
 2. [Control flow](control-flow.md): `if`, `while`, `for`, `break` and `continue`
 3. [Functions](functions.md): declarations, functions as values, closures
 4. [Arrays and structs](data.md)
-5. [Compile errors](errors.md): what every error means
+5. [Generics](generics.md): functions and structs for more than one type
+6. [Compile errors](errors.md): what every error means
 
 Every example in this guide is a test. `tests/guide.py` runs it, with and without
 optimizations and under GC stress, and compares the output.

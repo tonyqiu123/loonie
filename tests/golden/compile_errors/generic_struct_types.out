@@ -1,0 +1,68 @@
+error[E204]: unknown type 'Missing'
+ --> generic_struct_types.loonie:1:34
+  |
+1 | struct Box<T> { value: T, other: Missing }
+  |                                  ^~~~~~~
+
+error[E311]: the type arguments of 'Endless' never stop growing
+ --> generic_struct_types.loonie:3:27
+  |
+3 | struct Endless<T> { next: Endless<[T]> }
+  |                           ^~~~~~~
+  = help: a generic function or struct uses itself with a larger type each time
+
+error[E202]: struct 'Pair' is already declared
+ --> generic_struct_types.loonie:4:8
+  |
+2 | struct Pair<A, B> { first: A, second: B }
+  |        ---- first declared here
+...
+4 | struct Pair { a: int }
+  |        ^~~~
+
+error[E312]: 'Box' takes 1 type argument, but got 0
+ --> generic_struct_types.loonie:6:8
+  |
+6 | let a: Box = nil;
+  |        ^~~
+  = help: it is declared as Box<T>
+
+error[E312]: 'Box' takes 1 type argument, but got 2
+ --> generic_struct_types.loonie:7:8
+  |
+7 | let b: Box<int, int> = nil;
+  |        ^~~
+  = help: it is declared as Box<T>
+
+error[E312]: 'int' takes no type arguments
+ --> generic_struct_types.loonie:8:8
+  |
+8 | let c: int<int> = 5;
+  |        ^~~
+
+error[E301]: the value of 'd' must be Pair<int, string>, but this is Pair<string, int>
+ --> generic_struct_types.loonie:9:28
+  |
+9 | let d: Pair<int, string> = Pair("x", 1);
+  |                            ^~~~
+
+error[E206]: 'Pair' is a struct, not a value
+  --> generic_struct_types.loonie:10:9
+   |
+10 | let e = Pair;
+   |         ^~~~
+   = help: create one with Pair(...)
+
+error[E306]: cannot tell which struct this nil stands for
+  --> generic_struct_types.loonie:11:14
+   |
+11 | let g = Pair(nil, 1);
+   |              ^~~
+   = help: write the type, as in let node: Node = nil;
+
+error[E302]: operator '==' cannot combine Pair<int, int> and Pair<int, string>
+  --> generic_struct_types.loonie:12:18
+   |
+12 | print(Pair(1, 2) == Pair(1, "2"));
+   |                  ^~
+exit code 65

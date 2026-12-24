@@ -1,0 +1,5 @@
+fn outer() {
+  fn inner<T>(x: T) {}
+}
+fn f<>() {}
+let x: Box<int = 5;

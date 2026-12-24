@@ -99,6 +99,9 @@ error[E301]: argument 1 of 'half' must be float, but this is int
   and `&&` and `||` that stop early. `x += 1` works on variables, array items and fields.
 - Text with values in it, `f"{n} items"`, and slices `s[a..b]` of strings and arrays.
 - Functions are values. They can be nested, and closures share the variables they capture.
+  `fn(x) => x * 2` is short for one that returns a value.
+- Generic functions and structs, `fn map<T, U>(items: [T], f: fn(T) -> U) -> [U]`. Calls infer
+  the types, and every set of types gets compiled code of its own.
 - Builtins: `print`, `len`, `push`, `pop`, `str`, `int`, `float`, `char`, `sqrt`, `clock`.
 - `[0; n]` makes an array of `n` zeros. `Point(1.0, 2.0)` makes a struct.
 
@@ -187,7 +190,7 @@ no failure.
 
 ## Known limits
 
-- No modules, generics, maps or methods yet.
+- No modules, maps or methods yet.
 - A function can use at most 255 registers. An array literal or a long expression is fine;
   about 250 variables alive at once are not.
 - Strings are bytes, not Unicode characters, and they can be compared only for equality.

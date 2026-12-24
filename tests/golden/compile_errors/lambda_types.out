@@ -1,0 +1,57 @@
+error[E306]: cannot tell the type of parameter 'x'
+ --> lambda_types.loonie:1:12
+  |
+1 | let a = fn(x) => x;
+  |            ^
+  = help: write it, as in fn(x: int)
+
+error[E301]: the result must be bool, but this is int
+ --> lambda_types.loonie:2:37
+  |
+2 | let b: fn(int) -> bool = fn(x) => x + 1;
+  |                                     ^
+
+error[E301]: argument 2 of 'apply' must be fn(int) -> U, but this is fn(int)
+ --> lambda_types.loonie:5:10
+  |
+5 | apply(1, fn(x) => nothing());
+  |          ^~
+
+error[E301]: this function takes 2 parameters, but one that takes 1 is needed here
+ --> lambda_types.loonie:6:10
+  |
+6 | apply(1, fn(x, y) => x);
+  |          ^~
+
+error[E301]: argument 2 of 'apply' must be fn(int) -> U, but this is fn(string) -> string
+ --> lambda_types.loonie:7:10
+  |
+7 | apply(1, fn(x: string) => x);
+  |          ^~
+
+error[E301]: argument 2 of 'apply' must be fn(int) -> U, but this is int
+ --> lambda_types.loonie:8:10
+  |
+8 | apply(1, 2);
+  |          ^
+
+error[E301]: the result must be string, but this is int
+ --> lambda_types.loonie:9:35
+  |
+9 | let c: string = apply(1, fn(x) => x);
+  |                                   ^
+  = help: use str(...) to turn a value into a string
+
+error[E312]: 'apply' takes 2 type arguments, but got 1
+  --> lambda_types.loonie:10:1
+   |
+10 | apply<int>(1, fn(x) => x);
+   | ^~~~~
+
+error[E402]: this function does not return a value
+  --> lambda_types.loonie:11:29
+   |
+11 | let d = fn(x: int) { return x; };
+   |                             ^
+   = help: add a return type, as in fn name() -> int
+exit code 65

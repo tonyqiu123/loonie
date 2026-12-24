@@ -1,6 +1,7 @@
 #include <format>
 #include <set>
 
+#include "check/builtins.h"
 #include "check/checker.h"
 #include "check/suggest.h"
 
@@ -8,15 +9,6 @@ namespace loonie {
 namespace {
 
 using Kind = Type::Kind;
-
-std::string conversionHelp(const Type* want, const Type* got) {
-  if (want->is(Kind::Float) && got->is(Kind::Int)) return "use float(...) to convert an int";
-  if (want->is(Kind::Int) && got->is(Kind::Float)) {
-    return "use int(...) to convert a float, which drops the fraction";
-  }
-  if (want->is(Kind::String)) return "use str(...) to turn a value into a string";
-  return "";
-}
 
 std::string mixedHelp(BinaryOp op, const Type* left, const Type* right) {
   if (left->isNumber() && right->isNumber()) {
@@ -36,7 +28,8 @@ bool supports(BinaryOp op, const Type* type) {
     case BinaryOp::Mul:
     case BinaryOp::Div: return type->isNumber();
     case BinaryOp::Eq:
-    case BinaryOp::Ne: return !type->is(Kind::Array) && !type->is(Kind::Function);
+    case BinaryOp::Ne:
+      return !type->is(Kind::Array) && !type->is(Kind::Function) && !type->is(Kind::Parameter);
     case BinaryOp::Lt:
     case BinaryOp::Le:
     case BinaryOp::Gt:
@@ -46,6 +39,15 @@ bool supports(BinaryOp op, const Type* type) {
 }
 
 }  // namespace
+
+std::string conversionHelp(const Type* want, const Type* got) {
+  if (want->is(Kind::Float) && got->is(Kind::Int)) return "use float(...) to convert an int";
+  if (want->is(Kind::Int) && got->is(Kind::Float)) {
+    return "use int(...) to convert a float, which drops the fraction";
+  }
+  if (want->is(Kind::String)) return "use str(...) to turn a value into a string";
+  return "";
+}
 
 ExprPtr Checker::fail(const syntax::Expr& e, Diagnostic diagnostic) {
   error(std::move(diagnostic));
@@ -119,7 +121,7 @@ ExprPtr Checker::infer(const syntax::Interpolation& n, const syntax::Expr& e, co
 }
 
 ExprPtr Checker::infer(const syntax::NilLit&, const syntax::Expr& e, const Type* expected) {
-  if (!expected) {
+  if (!expected || expected->hasUnknown) {
     return fail(e, {Code::UnclearType, e.loc, "cannot tell which struct this nil stands for",
                     "write the type, as in let node: Node = nil;"});
   }
@@ -131,9 +133,20 @@ ExprPtr Checker::infer(const syntax::NilLit&, const syntax::Expr& e, const Type*
   return makeExpr(e, expected, NilLit{});
 }
 
-ExprPtr Checker::infer(const syntax::Name& n, const syntax::Expr& e, const Type*) {
+ExprPtr Checker::infer(const syntax::Name& n, const syntax::Expr& e, const Type* expected) {
   Symbol* symbol = lookup(n.name);
+  if (!symbol && !placeOfType(n.name) && !n.typeArgs.empty() && builtinNamed(n.name)) {
+    return fail(e, {Code::TypeArguments, e.loc,
+                    std::format("'{}' takes no type arguments", n.name)});
+  }
   if (!symbol) return undefined(e, n.name);
+  if (symbol->kind == Symbol::Kind::Generic) {
+    return genericValue(visible_->generics.at(n.name), n, e, expected);
+  }
+  if (!n.typeArgs.empty() && !symbol->type->hasError) {
+    return fail(e, {Code::TypeArguments, e.loc,
+                    std::format("'{}' takes no type arguments", n.name)});
+  }
   if (symbol->kind != Symbol::Kind::Constant) return makeExpr(e, symbol->type, Name{symbol});
   ExprPtr value = makeExpr(e, symbol->type, NilLit{});
   std::visit(
@@ -197,7 +210,8 @@ const Type* Checker::binaryType(BinaryOp op, const Type* left, const Type* right
   }
   if (!supports(op, left)) {
     error({Code::OperatorType, loc,
-           std::format("operator '{}' does not work on {}", spelling(op), left->name)});
+           std::format("operator '{}' does not work on {}", spelling(op), left->name),
+           left->is(Kind::Parameter) ? std::format("{} can be any type", left->name) : ""});
     return failed;
   }
   return isComparison(op) ? types_.boolType : left;
@@ -257,12 +271,15 @@ ExprPtr Checker::infer(const syntax::ArrayLit& n, const syntax::Expr& e, const T
   const Type* element = nullptr;
   if (expected && expected->is(Kind::Array)) element = expected->element;
   if (expected && expected->is(Kind::Error)) element = types_.errorType;
+  const Type* hint = element;
+  if (element && element->hasUnknown) element = nullptr;  // the first item decides
   if (!element && n.items.empty()) {
     return fail(e, {Code::UnclearType, e.loc, "cannot tell the element type of this empty array",
                     "write the type, as in let items: [int] = [];"});
   }
   for (const auto& item : n.items) {
-    array.items.push_back(element ? expect(*item, element, "every array item") : infer(*item));
+    array.items.push_back(element ? expect(*item, element, "every array item")
+                                  : infer(*item, hint));
     if (!element) element = array.items[0]->type;
   }
   return makeExpr(e, types_.array(element), std::move(array));
@@ -276,9 +293,41 @@ ExprPtr Checker::infer(const syntax::ArrayFill& n, const syntax::Expr& e, const 
   return makeExpr(e, type, ArrayFill{std::move(value), std::move(count)});
 }
 
-ExprPtr Checker::infer(const syntax::Lambda& n, const syntax::Expr& e, const Type*) {
-  const Type* type = signature(*n.function);
-  return makeExpr(e, type, Lambda{function(*n.function, type)});
+ExprPtr Checker::infer(const syntax::Lambda& n, const syntax::Expr& e, const Type* expected) {
+  const syntax::Function& fn = *n.function;
+  bool isHint = expected && expected->is(Kind::Function);
+  if (isHint && expected->params.size() != fn.params.size()) {
+    error({Code::WrongType, e.loc,
+           std::format("this function takes {}, but one that takes {} is needed here",
+                       count(fn.params.size(), "parameter"), expected->params.size())});
+    expected = types_.errorType;
+    isHint = false;
+  }
+  Types params;
+  for (size_t i = 0; i < fn.params.size(); ++i) {
+    const auto& [name, type] = fn.params[i];
+    if (type) {
+      params.push_back(resolve(*type));
+    } else if (isHint && !expected->params[i]->hasUnknown) {
+      params.push_back(expected->params[i]);
+    } else {
+      if (!expected || !expected->hasError) {
+        error({Code::UnclearType, name.loc,
+               std::format("cannot tell the type of parameter '{}'", name.text),
+               std::format("write it, as in fn({}: int)", name.text)});
+      }
+      params.push_back(types_.errorType);
+    }
+  }
+  const Type* returnType = fn.result ? nullptr : types_.voidType;
+  if (fn.returnType) {
+    returnType = resolve(*fn.returnType);
+  } else if (fn.result && isHint && !expected->returnType->hasUnknown) {
+    returnType = expected->returnType;
+  }
+  auto function = this->function(fn, params, returnType);
+  const Type* type = function->type;
+  return makeExpr(e, type, Lambda{std::move(function)});
 }
 
 }  // namespace loonie

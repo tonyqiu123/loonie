@@ -55,14 +55,14 @@ bool Parser::accept(Tok kind) {
   return true;
 }
 
-const Token& Parser::expect(Tok kind, std::string_view where) {
+Token Parser::expect(Tok kind, std::string_view where) {
   if (at(kind)) return advance();
   fail({Code::UnexpectedToken, peek().loc,
         std::format("expected {} {}, found {}", describe(kind), where, found())});
 }
 
 Ident Parser::identifier(std::string_view where) {
-  const Token& name = expect(Tok::Identifier, where);
+  Token name = expect(Tok::Identifier, where);
   return {name.loc, std::string(name.text)};
 }
 
@@ -211,8 +211,12 @@ StmtPtr Parser::statement(bool topLevel) {
       }
       return structStatement();
     case Tok::Fn:
-      if (peek(1).kind == Tok::Identifier) return functionStatement();
-      return expressionStatement();
+      if (peek(1).kind != Tok::Identifier) return expressionStatement();
+      if (!topLevel && peek(2).kind == Tok::Less) {
+        fail({Code::NotAtTopLevel, peek(1).loc,
+              "a generic function can only be declared at the top level"});
+      }
+      return functionStatement();
     default: return expressionStatement();
   }
 }
@@ -305,7 +309,7 @@ StmtPtr Parser::functionStatement() {
   advance();
   Ident name = identifier("after 'fn'");
   Loc loc = name.loc;
-  return makeStmt(start, loc, FnStmt{function(std::move(name))});
+  return makeStmt(start, loc, FnStmt{function(std::move(name), false)});
 }
 
 StmtPtr Parser::structStatement() {
@@ -313,9 +317,11 @@ StmtPtr Parser::structStatement() {
   advance();
   Ident name = identifier("after 'struct'");
   Loc loc = name.loc;
+  std::vector<Ident> typeParams = typeParameters();
   expect(Tok::LeftBrace, "to start the fields");
   std::vector<Param> fields = parameters(Tok::RightBrace);
-  return makeStmt(start, loc, StructStmt{std::move(name), std::move(fields)});
+  StructStmt decl{std::move(name), std::move(typeParams), std::move(fields)};
+  return makeStmt(start, loc, std::move(decl));
 }
 
 StmtPtr Parser::expressionStatement() {
@@ -327,7 +333,7 @@ StmtPtr Parser::expressionStatement() {
     semicolon("the expression");
     return makeStmt(start, loc, ExprStmt{std::move(expr)});
   }
-  const Token& equal = advance();
+  Token equal = advance();
   bool canAssign = std::holds_alternative<Name>(expr->node) ||
                    std::holds_alternative<Index>(expr->node) ||
                    std::holds_alternative<Field>(expr->node);
@@ -341,64 +347,13 @@ StmtPtr Parser::expressionStatement() {
   return makeStmt(start, loc, std::move(assign));
 }
 
-// --- Functions and types ---
-
-// Parses `name: type, ...` up to and including `close`.
-std::vector<Param> Parser::parameters(Tok close) {
-  std::vector<Param> params;
-  while (!at(close)) {
-    Ident name = identifier("here");
-    expect(Tok::Colon, std::format("and a type after '{}'", name.text));
-    params.push_back({std::move(name), type()});
-    if (!accept(Tok::Comma)) break;
-  }
-  expect(close, "after the list");
-  return params;
-}
-
-std::unique_ptr<Function> Parser::function(Ident name) {
-  auto fn = std::make_unique<Function>();
-  fn->name = std::move(name);
-  expect(Tok::LeftParen, "to start the parameters");
-  fn->params = parameters(Tok::RightParen);
-  if (accept(Tok::Arrow)) fn->returnType = type();
-  fn->body = block();
-  return fn;
-}
-
-Type Parser::type() {
-  Nesting nesting(*this);
-  Loc loc = peek().loc;
-  if (accept(Tok::LeftBracket)) {
-    Type array{.loc = loc, .kind = Type::Kind::Array};
-    array.args.push_back(type());
-    expect(Tok::RightBracket, "after the element type");
-    return array;
-  }
-  if (accept(Tok::Fn)) {
-    Type fn{.loc = loc, .kind = Type::Kind::Function};
-    expect(Tok::LeftParen, "in the function type");
-    while (!at(Tok::RightParen)) {
-      fn.args.push_back(type());
-      if (!accept(Tok::Comma)) break;
-    }
-    expect(Tok::RightParen, "after the parameter types");
-    if (accept(Tok::Arrow)) fn.returns.push_back(type());
-    return fn;
-  }
-  if (!at(Tok::Identifier)) {
-    fail({Code::ExpectedType, loc, std::format("expected a type, found {}", found())});
-  }
-  return {.loc = loc, .name = std::string(advance().text)};
-}
-
 }  // namespace loonie::syntax
 
 namespace loonie {
 
-syntax::Block parse(const std::vector<Token>& tokens, Diagnostics& diagnostics,
+syntax::Block parse(std::vector<Token> tokens, Diagnostics& diagnostics,
                     bool lastSemicolonOptional) {
-  return syntax::Parser(tokens, diagnostics, lastSemicolonOptional).program();
+  return syntax::Parser(std::move(tokens), diagnostics, lastSemicolonOptional).program();
 }
 
 }  // namespace loonie

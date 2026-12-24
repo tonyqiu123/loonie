@@ -1,0 +1,19 @@
+fn sum<T>(items: [T]) -> T {
+  let total = items[0];
+  for x in items { total = total + x; }
+  return total;
+}
+fn same<T>(a: T, b: T) -> bool { return a == b; }
+fn wrong<T>(a: T) -> T { return 5; }
+fn twice<T, T>(a: T) {}
+fn first<T>(items: [T]) -> T { return items[0]; }
+
+print(same(1, 2.0));
+print(first(5));
+print(first([]));
+print(first<int, int>([1]));
+print(first([1], 2));
+let f = first;
+let k: float = first([1]);
+let n = 5;
+print(n<int>, len<int>([1]));

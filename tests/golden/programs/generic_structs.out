@@ -1,0 +1,8 @@
+[Pair(first: 1, second: "one"), Pair(first: 2, second: "two")] Pair(first: "one", second: 1) 3
+y Stack(items: ["x"], size: 1)
+Stack(items: [Stack(items: [Stack(...)], size: 1)], size: 1)
+2
+Node(value: 1, next: Node(value: 2, next: nil)) 2 0
+Left(value: 1, other: Right(value: "r", other: Left(value: 2, other: nil)))
+Pair(first: 4, second: ["changed", ""]) true false
+Pair(first: true, second: 1)

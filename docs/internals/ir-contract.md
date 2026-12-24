@@ -10,8 +10,8 @@ changes this file in the same commit.
 
 The `Block` that `Session::analyze` returns, after the checker and the tree optimizer:
 
-1. Every `Expr::type` is set and concrete, and never `Type::Kind::Error`: a program with a
-   compile error never gets here. No type parameters are left: a generic function
+1. Every `Expr::type` is set and concrete, and never one of the kinds `Error`, `Parameter` and
+   `Unknown`: a program with a compile error never gets here. No type parameters are left: a generic function
    or struct arrives as one separate copy per set of type arguments, each with its own
    `Function`, `Symbol`s and `Type`s, as top-level statements.
 2. Every `Name::symbol` is set. `Symbol::captured`, `Symbol::assigned`, `Symbol::depth` and
@@ -19,7 +19,7 @@ The `Block` that `Session::analyze` returns, after the checker and the tree opti
 3. `Call::target` says what is called, and `Field::slot` is the index of the field.
    `Call::callee` is null for a builtin and for a new struct, whose type is `Expr::type`.
 4. Types are unique, so comparing pointers compares types.
-5. A `Loc` is enough to find the source line. Once there are modules, it also says which file.
+5. A `Loc` is enough to find the source line. `Loc::file` is a number in `Program::sources`.
 6. `Symbol::global` and `Symbol::slot` belong to the bytecode compiler. The native back end
    keeps its own tables and never writes to the tree.
 

@@ -11,22 +11,28 @@ using Kind = Type::Kind;
 
 }  // namespace
 
-std::unique_ptr<Function> Checker::function(const syntax::Function& fn, const Type* type) {
-  auto result = std::make_unique<Function>(
-      Function{.loc = fn.name.loc, .name = fn.name.text, .params = {}, .type = type, .body = {}});
-  returnTypes_.push_back(type->returnType);
+std::unique_ptr<Function> Checker::function(const syntax::Function& fn, const Types& params,
+                                            const Type* returnType) {
+  auto result = std::make_unique<Function>(Function{
+      .loc = fn.name.loc, .name = fn.name.text, .params = {}, .type = nullptr, .body = {}});
+  returnTypes_.push_back(returnType);
   scopes_.emplace_back();
   bool outerReachable = std::exchange(reachable_, true);
   auto outerLoops = std::exchange(loops_, {});  // break cannot leave a function
   for (size_t i = 0; i < fn.params.size(); ++i) {
-    result->params.push_back(declare(fn.params[i].name, type->params[i], Symbol::Kind::Variable));
+    result->params.push_back(declare(fn.params[i].name, params[i], Symbol::Kind::Variable));
   }
-  result->body = statements(fn.body);
-  if (reachable_ && !type->returnType->is(Kind::Void)) {
-    error({Code::MissingReturn, fn.name.loc,
-           std::format("'{}' can reach its end without returning {}", fn.name.text,
-                       type->returnType->name)});
+  if (fn.result) {
+    result->body = this->result(*fn.result, returnType);
+  } else {
+    result->body = statements(fn.body);
+    if (reachable_ && !returnType->is(Kind::Void)) {
+      error({Code::MissingReturn, fn.name.loc,
+             std::format("'{}' can reach its end without returning {}", fn.name.text,
+                         returnType->name)});
+    }
   }
+  result->type = types_.function(params, returnType);
   loops_ = std::move(outerLoops);
   reachable_ = outerReachable;
   scopes_.pop_back();
@@ -34,13 +40,31 @@ std::unique_ptr<Function> Checker::function(const syntax::Function& fn, const Ty
   return result;
 }
 
+// The body of `fn(x) => e`. If nobody expects a certain type, `e` decides.
+Block Checker::result(const syntax::Expr& e, const Type*& returnType) {
+  bool isValue = returnType && !returnType->is(Kind::Void);
+  ExprPtr value = isValue ? expect(e, returnType, "the result") : inferAllowVoid(e, nullptr);
+  if (!returnType) returnType = value->type;
+  StmtNode node;
+  if (returnType->is(Kind::Void)) {
+    node = ExprStmt{std::move(value)};
+  } else {
+    node = ReturnStmt{std::move(value)};
+  }
+  Block body;
+  body.push_back(std::make_unique<Stmt>(Stmt{e.loc, e.range, std::move(node)}));
+  return body;
+}
+
 Block Checker::statements(const syntax::Block& stmts) {
   Block result;
   for (const auto& stmt : stmts) {
     StmtNode node = std::visit([&](const auto& n) { return check(n, *stmt); }, stmt->node);
-    // Structs and constants leave nothing to run.
+    // Structs, constants and generic functions leave nothing to run.
     if (std::holds_alternative<syntax::StructStmt>(stmt->node)) continue;
     if (std::holds_alternative<syntax::ConstStmt>(stmt->node)) continue;
+    const auto* fn = std::get_if<syntax::FnStmt>(&stmt->node);
+    if (fn && !fn->function->typeParams.empty()) continue;
     result.push_back(std::make_unique<Stmt>(Stmt{stmt->loc, stmt->range, std::move(node)}));
   }
   return result;
@@ -68,7 +92,7 @@ StmtNode Checker::check(const syntax::LetStmt& n, const syntax::Stmt&) {
 }
 
 StmtNode Checker::check(const syntax::ConstStmt& n, const syntax::Stmt&) {
-  if (scopes_.size() > 1) declareConstant(n);  // the others exist already
+  if (!scopes_.empty()) declareConstant(n);  // the others exist already
   return BlockStmt{};
 }
 
@@ -265,13 +289,22 @@ StmtNode Checker::check(const syntax::ContinueStmt&, const syntax::Stmt& s) {
 
 StmtNode Checker::check(const syntax::FnStmt& n, const syntax::Stmt&) {
   const syntax::Function& fn = *n.function;
+  if (!fn.typeParams.empty()) {
+    Generic& generic = generics_[names_.generics.at(fn.name.text)];
+    if (generic.function != &fn) return BlockStmt{};  // its name was already declared
+    generic.names = namesSoFar();
+    typeNames_ = {&fn.typeParams, generic.params};
+    function(fn, generic.takes, generic.gives);  // only to find errors
+    typeNames_ = {};
+    return BlockStmt{};
+  }
   // Top-level functions already have a symbol. A nested one is declared before
   // its body so it can call itself.
   auto found = functions_.find(&fn);
   Symbol* symbol = found != functions_.end()
                        ? found->second
                        : declare(fn.name, signature(fn), Symbol::Kind::Function);
-  return FnStmt{function(fn, symbol->type), symbol};
+  return FnStmt{function(fn, symbol->type->params, symbol->type->returnType), symbol};
 }
 
 // See declareStructs.

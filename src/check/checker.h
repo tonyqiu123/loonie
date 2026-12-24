@@ -6,11 +6,20 @@
 // out, so checking one body never depends on another. An expected type is passed
 // down only to give `nil` and `[]` a type.
 //
+// The body of a generic function is checked twice. The first time its type
+// parameters stand for themselves (Type::Kind::Parameter), which finds every error
+// that does not depend on a call. Then each set of type arguments in use gets a copy
+// of its own with real types, and only the copies are part of the typed tree.
+//
 // After an error the checker goes on. The wrong expression gets Type::Kind::Error,
 // which fits everywhere, so nobody hears about the same mistake twice.
 #pragma once
 
 #include <deque>
+#include <format>
+#include <map>
+#include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -26,30 +35,60 @@ class Checker {
   // In a REPL, names from earlier lines stay visible and may be declared again.
   Checker(TypeTable& types, bool repl) : types_(types), repl_(repl) {}
 
-  // The result can be compiled only if nothing was reported.
-  Block check(const syntax::Block& program, Diagnostics& diagnostics);
+  // The result can be compiled only if nothing was reported. The checker keeps the
+  // program, because later ones can use its generic functions.
+  Block check(syntax::Block program, Diagnostics& diagnostics);
 
   using Scope = std::unordered_map<std::string, Symbol*>;
   using Structs = std::unordered_map<std::string, const Type*>;
+  using Generics = std::unordered_map<std::string, int>;  // numbers in generics_
 
   // The names known at the top level. Saving and restoring them undoes a
   // program that failed to compile.
   struct Names {
     Scope variables;
     Structs structs;
+    Generics generics;
   };
-  Names names() const { return {scopes_.front(), structs_}; }
-  void restore(Names names);
+  const Names& names() const { return names_; }
+  void restore(Names names) { names_ = std::move(names); }
 
  private:
+  using Types = std::vector<const Type*>;
+
+  // A generic function or struct. A call takes values of the types `takes` and gives
+  // a value of the type `gives`, both written with the type parameters.
+  struct Generic {
+    std::string name;
+    Loc loc;
+    Types params;                                  // Kind::Parameter
+    const syntax::Function* function = nullptr;    // either this
+    const syntax::StructStmt* structure = nullptr;  // or this
+    Types takes = {};
+    const Type* gives = nullptr;
+    // What was declared at that point. A later copy must not see anything newer.
+    std::shared_ptr<const Names> names = {};
+    std::map<Types, Symbol*> functions = {};       // the copies, by type arguments
+    std::map<Types, const Type*> structs = {};
+    bool isEndless = false;  // needs copies without end, which has been reported
+  };
+
+  // Type parameters have names while the declaration they belong to is checked.
+  struct TypeNames {
+    const std::vector<syntax::Ident>* names = nullptr;
+    Types types;
+  };
+
   // Errors
-  void error(Diagnostic diagnostic) { diagnostics_->add(std::move(diagnostic)); }
+  void error(Diagnostic diagnostic) {
+    if (!isQuiet_) diagnostics_->add(std::move(diagnostic));
+  }
   // Reports the error and returns an expression with the error type.
   ExprPtr fail(const syntax::Expr& e, Diagnostic diagnostic);
 
   // Declarations (declarations.cpp)
   void declareStructs(const syntax::Block& program);
-  void declareFields(const syntax::StructStmt& decl, Type& type);
+  void declareFields(const std::vector<syntax::Param>& fields, Type& type);
   void declareConstants(const syntax::Block& program);
   void declareConstant(const syntax::ConstStmt& decl);
   void declareFunctions(const syntax::Block& program);
@@ -57,12 +96,36 @@ class Checker {
   // A variable that the program does not name.
   Symbol* newSymbol(std::string name, const Type* type, Symbol::Kind kind, Loc loc);
   Symbol* lookup(const std::string& name);
+  std::shared_ptr<const Names> namesSoFar();
   ExprPtr undefined(const syntax::Expr& e, const std::string& name);
+  const Loc* placeOfType(const std::string& name) const;
   const Type* resolve(const syntax::Type& syntax);
+  const Type* resolveNamed(const syntax::Type& syntax);
+  Types resolve(const std::vector<syntax::Type>& types);
   const Type* signature(const syntax::Function& fn);
 
+  // Generic declarations and their copies (generics.cpp)
+  int declareGeneric(const syntax::Ident& name, const std::vector<syntax::Ident>& typeParams);
+  void declareGenericFunction(const syntax::Function& fn);
+  Block copies();
+  bool acceptsTypeArguments(Generic& generic, const Types& args, Loc loc);
+  const Type* structCopy(int number, const Types& args, Loc loc);
+  Symbol* functionCopy(int number, const Types& args, Loc loc);
+  const Type* substitute(const Type* type, const Generic& generic, const Types& args);
+  bool match(const Type* pattern, const Type* type, const Generic& generic, Types& args);
+  std::optional<Types> writtenArguments(const Generic& generic, const syntax::Name& n, Loc loc);
+  bool needsExpectedType(const syntax::Expr& e) const;
+  ExprPtr unclear(const Generic& generic, const Types& args, const syntax::Expr& e);
+  ExprPtr genericCall(int number, const syntax::Call& call, const syntax::Expr& e,
+                      const Type* expected);
+  ExprPtr genericValue(int number, const syntax::Name& n, const syntax::Expr& e,
+                       const Type* expected);
+
   // Statements (statements.cpp)
-  std::unique_ptr<Function> function(const syntax::Function& fn, const Type* type);
+  // `returnType` is null in a lambda whose result says what it is.
+  std::unique_ptr<Function> function(const syntax::Function& fn, const Types& params,
+                                     const Type* returnType);
+  Block result(const syntax::Expr& e, const Type*& returnType);
   Block statements(const syntax::Block& stmts);
   Block block(const syntax::Block& stmts);
   // The body of a `for`, which may run zero times.
@@ -118,11 +181,21 @@ class Checker {
   bool repl_;
   Diagnostics* diagnostics_ = nullptr;  // of the current check()
   std::deque<Symbol> symbols_;          // a deque, so pointers to symbols stay valid
-  std::vector<Scope> scopes_{1};
-  Structs structs_;
+  Names names_;                // the top level
+  std::vector<Scope> scopes_;  // the blocks around this point, innermost last
+  const Names* visible_ = &names_;           // or older ones, while a copy is made
+  std::shared_ptr<const Names> namesSoFar_;  // equal to names_, or null if that changed
   std::vector<const Type*> returnTypes_;  // one per function being checked
   // The top-level functions of the current program.
   std::unordered_map<const syntax::Function*, Symbol*> functions_;
+
+  std::deque<syntax::Block> programs_;
+  std::deque<Generic> generics_;
+  TypeNames typeNames_;
+  // The copies of functions whose bodies are still to be checked.
+  struct Copy { int number; Types args; Symbol* symbol; };
+  std::vector<Copy> newCopies_;
+  bool isQuiet_ = false;  // the same errors have been reported before
 
   bool inConstant_ = false;  // in the value of a `const`
 
@@ -143,6 +216,15 @@ inline bool fits(const Type* got, const Type* want) {
 inline ExprPtr makeExpr(const syntax::Expr& e, const Type* type, ExprNode node) {
   return std::make_unique<Expr>(Expr{e.loc, e.range, type, std::move(node)});
 }
+
+// The help line for a value of type `got` where `want` is needed, or "".
+std::string conversionHelp(const Type* want, const Type* got);
+// "1 argument", "2 arguments"
+inline std::string count(size_t number, std::string_view what) {
+  return std::format("{} {}{}", number, what, number == 1 ? "" : "s");
+}
+// "'f' takes 2 arguments, but got 1"
+std::string countMessage(std::string_view name, size_t want, bool orMore, size_t got);
 
 inline Call builtinCallOf(Builtin builtin, ExprPtr first) {
   Call call{Call::Target::Builtin, nullptr, {}, builtin};

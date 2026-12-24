@@ -63,6 +63,31 @@ TEST(parser_follows_precedence) {
   CHECK_EQ(shape("(1 + 2) * 3"), "((1 + 2) * 3)");
 }
 
+TEST(parser_binds_bit_operators_tighter_than_comparisons) {
+  CHECK_EQ(shape("a | b ^ c & d == e"), "((a | (b ^ (c & d))) == e)");
+  CHECK_EQ(shape("a << b + c & d"), "((a << (b + c)) & d)");
+  CHECK_EQ(shape("~a * -b"), "((~a) * (-b))");
+}
+
+TEST(parser_tells_type_arguments_from_comparisons) {
+  auto isCall = [](const std::string& code) {
+    Block program = parsed(code);
+    return std::holds_alternative<Call>(std::get<ExprStmt>(program.at(0)->node).expr->node);
+  };
+  CHECK(isCall("f<int>(1);"));
+  CHECK(isCall("f<[int], fn(A<B>) -> C<D<E>>>(1);"));
+  CHECK(!isCall("a < b > 1;"));
+  CHECK_EQ(shape("a < b && c > d"), "((a < b) && (c > d))");
+  CHECK_EQ(shape("(a < b) == c > (d)"), "((a < b) == (c > d))");
+  CHECK_EQ(shape("f(a < b, c > d)"), "f((a < b), (c > d))");
+  CHECK_EQ(shape("a < (b) >> c"), "(a < (b >> c))");
+}
+
+TEST(parser_splits_the_symbols_that_close_types) {
+  CHECK_EQ(errorOf("let a: A<B<C<int>>>= 1; let b: A<int>= 2; a >>= b; a >= b;"), "no error");
+  CHECK_EQ(errorOf("let a: A<int>>= 1;"), "expected '=' in the let statement, found '>='");
+}
+
 TEST(parser_is_left_associative) {
   CHECK_EQ(shape("1 - 2 - 3"), "((1 - 2) - 3)");
   CHECK_EQ(shape("8 / 4 / 2"), "((8 / 4) / 2)");
@@ -85,12 +110,12 @@ TEST(parser_reads_else_if_chains) {
 TEST(parser_reads_function_types) {
   Block program = parsed("fn f(g: fn(int, [bool]) -> fn() -> int, h: fn()) { }");
   const Function& f = *std::get<FnStmt>(program.at(0)->node).function;
-  const syntax::Type& g = f.params.at(0).type;
+  const syntax::Type& g = *f.params.at(0).type;
   CHECK(g.kind == syntax::Type::Kind::Function);
   CHECK_EQ(g.args.size(), 2u);
   CHECK(g.args[1].kind == syntax::Type::Kind::Array);
   CHECK(g.returns.at(0).kind == syntax::Type::Kind::Function);
-  CHECK(f.params.at(1).type.returns.empty());
+  CHECK(f.params.at(1).type->returns.empty());
   CHECK(!f.returnType);
 }
 

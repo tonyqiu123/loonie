@@ -1,0 +1,13 @@
+struct Box<T> { value: T, other: Missing }
+struct Pair<A, B> { first: A, second: B }
+struct Endless<T> { next: Endless<[T]> }
+struct Pair { a: int }
+
+let a: Box = nil;
+let b: Box<int, int> = nil;
+let c: int<int> = 5;
+let d: Pair<int, string> = Pair("x", 1);
+let e = Pair;
+let g = Pair(nil, 1);
+print(Pair(1, 2) == Pair(1, "2"));
+let h: Endless<int> = nil;

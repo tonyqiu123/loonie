@@ -9,7 +9,7 @@ namespace {
 struct Checked {
   explicit Checked(const std::string& code) : source{"test", code}, checker(types, false) {
     syntax::Block parsed = parse(tokenize(source, diagnostics), diagnostics);
-    program = checker.check(parsed, diagnostics);
+    program = checker.check(std::move(parsed), diagnostics);
   }
 
   const LetStmt& let(size_t i) const { return std::get<LetStmt>(program.at(i)->node); }
@@ -48,6 +48,26 @@ TEST(checker_makes_equal_types_one_pointer) {
   Checked c("let a = [1]; let b = [2, 3]; let f = fn(x: int) { }; let g = fn(y: int) { };");
   CHECK(c.let(0).symbol->type == c.let(1).symbol->type);
   CHECK(c.let(2).symbol->type == c.let(3).symbol->type);
+}
+
+TEST(checker_makes_one_copy_for_each_set_of_type_arguments) {
+  Checked c("fn id<T>(x: T) -> T { return x; } fn unused<T>(x: T) { id([x]); }"
+            "id(1); id(2); id(id(true)); id<string>; fn f() { id([1]); }");
+  std::vector<std::string> names;
+  for (const auto& stmt : c.program) {
+    if (const auto* fn = std::get_if<FnStmt>(&stmt->node)) names.push_back(fn->function->name);
+  }
+  CHECK(names == std::vector<std::string>({"id<int>", "id<bool>", "id<string>", "id<[int]>", "f"}));
+}
+
+TEST(checker_gives_equal_copies_one_type) {
+  Checked c("struct Box<T> { value: T } let a = Box(1); let b: Box<int> = Box(2); let c = Box(a);"
+            "let d = a.value; let e = c.value;");
+  CHECK_EQ(c.typeOf(0), "Box<int>");
+  CHECK(c.let(0).symbol->type == c.let(1).symbol->type);
+  CHECK_EQ(c.typeOf(2), "Box<Box<int>>");
+  CHECK_EQ(c.typeOf(3), "int");
+  CHECK_EQ(c.typeOf(4), "Box<int>");
 }
 
 TEST(checker_rewrites_shorthand) {

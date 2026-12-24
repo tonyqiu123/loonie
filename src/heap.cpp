@@ -68,6 +68,8 @@ void appendText(std::string& out, std::string_view text, char quote) {
 void append(std::string& out, Value value, const Type* type, bool quoted, int depth) {
   switch (type->kind) {
     case Type::Kind::Error:
+    case Type::Kind::Parameter:
+    case Type::Kind::Unknown:
     case Type::Kind::Void: break;
     case Type::Kind::Int: out += std::to_string(value.asInt()); break;
     case Type::Kind::Float: out += floatToString(value.asFloat()); break;
@@ -100,12 +102,13 @@ void append(std::string& out, Value value, const Type* type, bool quoted, int de
         out += "nil";
         break;
       }
+      std::string name = type->name.substr(0, type->name.find('<'));  // Pair, not Pair<int, int>
       if (depth == kMaxPrintDepth) {
-        out += type->name + "(...)";
+        out += name + "(...)";
         break;
       }
       Value* fields = value.as<StructObject>()->fields();
-      out += type->name + "(";
+      out += name + "(";
       for (size_t i = 0; i < type->fields.size(); ++i) {
         out += (i ? ", " : "") + type->fields[i].name + ": ";
         append(out, fields[i], type->fields[i].type, true, depth + 1);
