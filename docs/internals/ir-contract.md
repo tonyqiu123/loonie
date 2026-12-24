@@ -150,6 +150,7 @@ listed program that starts to work fails the test too, so the list can only shri
 | `inline` | Copies small functions into their callers, and a small recursive one once into itself. |
 | `scalar-replacement` | Replaces an object by its fields if it never leaves the function. |
 | `jump-threading` | Skips a test for control that comes from where its outcome is known. |
+| `string-building` | Lets a loop that appends to a string write into one buffer, and makes the string at the end. |
 | `licm` | Moves work out of loops. |
 | `check-elimination` | Removes bounds checks and other checks that cannot fail. |
 | `strength-reduction` | Replaces division by a constant with a multiplication or shifts. |

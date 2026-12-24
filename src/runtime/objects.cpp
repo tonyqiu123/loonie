@@ -131,6 +131,19 @@ Object* loonie_string_concat(StringObject* a, StringObject* b) {
   LOONIE_ALLOCATE(return heap->newConcat(a, b));
 }
 
+Object* loonie_string_grow(Object* owner, const char* data, int64_t length, int64_t more) {
+  LOONIE_ALLOCATE(return heap->growString(owner, {data, static_cast<size_t>(length)}, more));
+}
+
+Object* loonie_string_fill(Object* owner, char* data, int64_t length, const StringObject* text) {
+  text->view().copy(data + length, static_cast<size_t>(text->length));
+  return owner;
+}
+
+Object* loonie_string_finish(Object* owner, const char* data, int64_t length) {
+  LOONIE_ALLOCATE(return heap->finishString(owner, {data, static_cast<size_t>(length)}));
+}
+
 Object* loonie_slice_string(StringObject* whole, int64_t from, int64_t to) {
   checkSlice(from, to, whole->length, "a string", __builtin_frame_address(0));
   LOONIE_ALLOCATE(return heap->newSlice(whole, from, to));

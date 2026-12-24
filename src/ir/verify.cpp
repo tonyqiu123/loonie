@@ -69,6 +69,8 @@ Signature signature(Op op) {
     case Op::EnumNumber:
     case Op::StringLen:
     case Op::StringData:
+    case Op::BufferData:
+    case Op::BufferCapacity:
     case Op::ArrayLen:
     case Op::ArrayCapacity:
     case Op::ArrayData: return {"r", 'i'};
@@ -76,6 +78,7 @@ Signature signature(Op op) {
     case Op::CheckIndex: return {"ii", 'i'};
     case Op::CheckNotEmpty: return {"i", 'i'};
     case Op::StringByte: return {"rii", 'i'};
+    case Op::StringPut: return {"riii", 'r'};
     case Op::ItemGet: return {"rii", '?'};
     case Op::ItemSet: return {"rii?", 'v'};
     case Op::CheckGlobal:

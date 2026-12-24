@@ -26,6 +26,11 @@ enum Property : unsigned {
   X(ToString, "to_string", "r", "vi", kCollects) /* value, type */                          \
   X(StringEqual, "string_equal", "i", "rr", 0)                                              \
   X(StringConcat, "string_concat", "r", "rr", kCollects)                                    \
+  /* A string that a loop builds: its owner, data and length. Grow makes room for so many */ \
+  /* bytes more and returns the buffer, Fill appends a string and returns the owner */      \
+  X(StringGrow, "string_grow", "r", "riii", kCollects)                                      \
+  X(StringFill, "string_fill", "r", "riir", kEffect)                                        \
+  X(StringFinish, "string_finish", "r", "rii", kCollects)                                   \
   X(SliceString, "slice_string", "r", "rii", kCollects | kEffect) /* whole, from, to */     \
   X(SliceArray, "slice_array", "r", "rii", kCollects | kEffect)                             \
   /* New objects. The caller fills them in before anything else can happen */               \

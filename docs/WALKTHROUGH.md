@@ -538,7 +538,7 @@ Reference counting makes every copy of a reference more expensive, and it needs 
 work for cycles, such as a list whose tail points at its head. A copying collector makes
 allocation very cheap, but it moves objects, so every pointer in the C++ code would have
 to be updated. Mark-sweep handles cycles and never moves anything; the price is a pause
-that grows with the heap ([`Heap::collect` src/heap.cpp:450](../src/heap.cpp#L450)).
+that grows with the heap ([`Heap::collect` src/heap.cpp:481](../src/heap.cpp#L481)).
 
 Allocation is still cheap. Small objects are cells in blocks of 64 KB, each block with cells
 of one size, and the heap keeps one run of free cells per size
@@ -555,7 +555,7 @@ needed. `--gc-stress` collects at every chance and would expose a mistake here.
 
 **24. Why does marking use a work list?**
 Recursion would use one C++ stack frame per object in a chain, so a linked list with a
-million nodes could crash the VM. The work list ([`pending_` src/heap.h:247](../src/heap.h#L247))
+million nodes could crash the VM. The work list ([`pending_` src/heap.h:253](../src/heap.h#L253))
 is on the heap and can grow. A unit test marks a chain of 300,000 cells.
 
 ## Closures and calls
@@ -648,7 +648,7 @@ read ([`void placePhis` src/opt/mem2reg.cpp:73](../src/opt/mem2reg.cpp#L73)).
 
 **36. How can a bounds check be removed safely?**
 By a proof that the index is at least 0 and below the length ([`bool cannotFail`
-src/opt/checks.cpp:12](../src/opt/checks.cpp#L12)). The facts come from the tests and checks
+src/opt/checks.cpp:13](../src/opt/checks.cpp#L13)). The facts come from the tests and checks
 that must have passed on the way there. A loop needs induction: the claim holds for the
 first index, and if it holds for one round, it holds for the next ([`class Facts`
 src/opt/facts.h:22](../src/opt/facts.h#L22)). Additions are only trusted if they cannot wrap
@@ -657,7 +657,7 @@ around. If there is no proof, the check stays.
 **37. What stops an optimization from moving a read in front of its check?**
 The read does not use the index. It uses the result of the check, and a value cannot be used
 before it exists. Only at the very end, when nothing moves any more, `bypass-checks` lets
-the read use the index directly, so that the two do not need two registers ([`bypassChecks` src/opt/checks.cpp:39](../src/opt/checks.cpp#L39)).
+the read use the index directly, so that the two do not need two registers ([`bypassChecks` src/opt/checks.cpp:47](../src/opt/checks.cpp#L47)).
 
 **38. When may code leave a loop?**
 If its operands do not change in the loop and nothing in the loop writes the kind of memory
@@ -690,7 +690,7 @@ opened, and the error waits until compiled code goes on.
 
 **42. How can a stack trace name a function that was inlined?**
 Every instruction remembers the call that it was copied in for, and calls inside of calls
-form a chain ([`struct InlineSite` src/ir/ir.h:173](../src/ir/ir.h#L173)). The table in the
+form a chain ([`struct InlineSite` src/ir/ir.h:177](../src/ir/ir.h#L177)). The table in the
 program has these chains, and the trace prints one line for each link. So the trace is the
 same with and without optimizations, and the tests compare that.
 

@@ -17,6 +17,8 @@ static_assert(offsetof(StringObject, data) == kStringData);
 static_assert(offsetof(StringObject, length) == kStringLength);
 static_assert(offsetof(StringObject, owner) == kStringLength + kWord);
 static_assert(sizeof(StringObject) == kStringSize);
+static_assert(offsetof(BufferObject, capacity) == kBufferCapacity);
+static_assert(sizeof(BufferObject) == kBufferBytes);
 static_assert(offsetof(ArrayObject, items) == kArrayItems);
 static_assert(offsetof(ArrayObject, size) == kArraySize);
 static_assert(offsetof(ArrayObject, capacity) == kArrayCapacity);

@@ -13,6 +13,7 @@
 #include "opt/scalars.h"
 #include "opt/sccp.h"
 #include "opt/strength.h"
+#include "opt/strings.h"
 #include "opt/threading.h"
 
 namespace loonie::opt {
@@ -45,6 +46,7 @@ const std::vector<Pass> kPipeline = {
     {"simplify-cfg", simplifyCfg},
     {"jump-threading", threadJumps},
     {"simplify-cfg", simplifyCfg},
+    {"string-building", buildStrings},
     {"licm", hoistInvariants},
     {"gvn", numberValues},
     // Loops have a block in front of them now, where the prover finds their entry test.

@@ -453,12 +453,74 @@ class Generator:
         self.scopes.pop()
         return body
 
+    def build_text(self):
+        """A loop that builds strings. Compiled code writes them into one buffer if nobody can
+        tell, so here others look on: older versions, copies, lines that were handed over."""
+        r = self.rng
+        a, b, lines, i = (self.fresh(kind) for kind in ("t", "t", "l", "i"))
+        numbers = [i]
+        is_calm = r.random() < 0.6  # nothing that keeps an old version, so more gets built
+
+        def piece():
+            return r.choice(['"x"', '"some longer text, "', f"str({r.choice(numbers)})",
+                             f'f"{{{r.choice(numbers)}}},"', f"str(char(97 + {r.choice(numbers)} % 26))",
+                             self.expr("string", 1), *([] if is_calm else [a, b])])
+
+        def test():
+            return r.choice([f"{r.choice(numbers)} % {r.randint(2, 4)} == {r.randint(0, 2)}",
+                             f"len({r.choice([a, b])}) > {r.randint(0, 90)}", f"{a} == {b}"])
+
+        def steps(depth):
+            return " ".join(step(depth) for _ in range(r.randint(1, 3)))
+
+        def step(depth):
+            x, y = r.sample([a, b], 2)
+            kind = r.randrange(16)
+            if kind < 4:
+                return f"{x} = {x} + {piece()};"
+            if kind < 7:
+                return f"{x} += {piece()};"
+            if kind == 13 and depth:
+                j = self.fresh("i")
+                numbers.append(j)
+                body = steps(depth - 1)
+                numbers.remove(j)
+                return f"for {j} in 0..{r.randint(1, 5)} {{ {body} }}"
+            if kind > 13 and depth:
+                other = f" else {{ {steps(depth - 1)} }}" if r.random() < 0.5 else ""
+                return f"if {test()} {{ {steps(depth - 1)} }}{other}"
+            p = self.fresh("p")
+            if kind == 7:  # somebody else appends to a string that was handed over
+                other = f"let {p} = {lines}[len({lines}) - 1] + \"w\";"
+                more = f'{x} += {r.choice([chr(34) + "q" + chr(34), piece()])};'
+                between = " ".join(r.sample([other, more], 2))
+                return f"push({lines}, {x}); {between} print({p}[len({p}) - 1], {x}[len({x}) / 2..]);"
+            if kind == 8:  # two ways to go on from the same text
+                return (f'let {p} = {x} + "p"; {x} = {x} + "q"; '
+                        f"print({p}[len({p}) - 1], {x}[len({x}) - 1]);")
+            if kind == 9:  # a longer string is handed over, and this one goes on
+                return f"push({lines}, {x} + {piece()});"
+            onlookers = [f"{x} = {y};", f"{x} = {y} + {piece()};", f"push({lines}, {x});",
+                         f"{x} = {x}[..len({x}) / 2];", f"print({x});"]
+            return r.choice([*([] if is_calm else onlookers), f'{x} = "";',
+                             f"push({lines}, {x}); {x} = {piece()};",
+                             f"if len({x}) > 0 {{ print({x}[len({x}) - 1], {x}[0]); }}",
+                             f"if {test()} {{ {r.choice(['break', 'continue'])}; }}"])
+
+        start = r.choice(['""', self.expr("string", 1), '"0123456789" + "0123456789".repeat(7)'])
+        text = (f'let {b} = ""; let {a} = {start}; {r.choice([f"{b} = {a};", ""])} let {lines} = [{a}]; '
+                f"for {i} in 0..{r.choice([3, 12, 60])} {{ if len({a}) + len({b}) > 3000 {{ break; }} {steps(2)} }} ")
+        # What others append now must not show up in anything from the loop.
+        c, d = self.fresh("t"), self.fresh("t")
+        return (text + f'let {c} = {a} + "1"; let {d} = {a} + "22"; {b} += "3"; '
+                f"print({a}, {b}, {c}, {d}, {lines});")
+
     def statement(self):
         r = self.rng
         kind = r.choice(["let", "let", "assign", "assign", "compound", "if", "for", "while", "each", "print",
                          "const", "push", "item", "field", "block", "local", "leave", "match", "match",
                          "if let", "while let", "let else", "early", "assert",
-                         "take apart", "at once", "change", "change"])
+                         "take apart", "at once", "change", "change", "build"])
         depth = r.randint(1, 3)
         if kind in ("for", "while", "each", "while let") and self.loops >= 2:
             kind = "print"
@@ -577,6 +639,8 @@ class Generator:
             self.loops, self.can_break = loops, can_break
             self.scopes.pop()
             return f"{text} print({name}({self.expr(type_, depth)}));"
+        if kind == "build" and self.loops == 0:
+            return self.build_text()
         if kind == "local":
             name = self.fresh("g")
             function = self.lambda_(has_type=True).replace("fn(", f"fn {name}(", 1)
