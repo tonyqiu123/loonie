@@ -50,6 +50,23 @@ error[E306]: cannot tell what 'T' is for this use of 'newArray'
   = help: write it out, as in newArray<...>
 ```
 
+Only a function or a type can have `<...>` behind its name. A type parameter of a method that
+the arguments do not decide comes from the place where the result is used:
+
+```loonie
+struct Settings { source: string }
+impl Settings {
+  fn missing<T>(self) -> T? { return None; }
+}
+
+let port: int? = Settings("defaults").missing();
+print(port.or(8080));
+```
+
+```output
+8080
+```
+
 ## What a type parameter can do
 
 The body is checked for every type that could ever stand for `T`, before anyone calls it. So
