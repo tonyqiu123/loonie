@@ -22,7 +22,7 @@ tokens, its bytecode, its SSA form after each optimization and its machine code.
 </picture>
 
 <!-- numbers, written by bench/report.mjs -->
-On x86-64, native code takes 0.61 to 1.3 times as long as C compiled with clang -O2. It stays below 1.5 times on all 6 programs, and loses most on strings and nbody.
+On x86-64, native code takes 0.65 to 1.3 times as long as C compiled with clang -O2. It stays below 1.5 times on all 6 programs, and loses most on strings and nbody.
 <!-- end -->
 
 On `binary_trees` it is faster than C, but uses about five times the memory. The
@@ -146,6 +146,8 @@ build/loonie build examples/tour.loonie -o tour   # compile to a program
 | `loonie explain FILE` | prints what every stage makes of a program, as JSON |
 
 `loonie --help` lists the options, such as `--dump-ir`, `--dump-asm`, `--no-opt` and `--gc-stress`.
+The heap may grow to 1024 MB. `--max-heap MB` changes that, and for a compiled program the
+environment variable `LOONIE_MAX_HEAP` does. With a small limit the collector runs more often.
 
 The [extension for VS Code](editors/vscode/README.md) shows errors while you type, says what a
 name is, completes it, and renames it in every file of the program. It asks the compiler for all
