@@ -14,7 +14,7 @@ struct BuiltinInfo {
 };
 
 inline constexpr BuiltinInfo kBuiltins[] = {
-    {Builtin::Print, 1}, {Builtin::Len, 1},   {Builtin::Push, 2},
+    {Builtin::Print, 0}, {Builtin::Len, 1},   {Builtin::Push, 2},
     {Builtin::Pop, 1},   {Builtin::Str, 1},   {Builtin::Int, 1},
     {Builtin::Float, 1}, {Builtin::Char, 1},  {Builtin::Sqrt, 1},
     {Builtin::Clock, 0},

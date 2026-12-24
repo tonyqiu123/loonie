@@ -1,0 +1,11 @@
+runtime error: unwrap() of None
+ --> unwrap_none.loonie:1:59
+  |
+1 | fn parse(text: string) -> int { return text.toInt().unwrap(); }
+  |                                                           ^
+stack trace, most recent call first:
+  at Option<int>.expect (std/prelude/options.loonie:10:35)
+  at Option<int>.unwrap (std/prelude/options.loonie:7:44)
+  at parse (unwrap_none.loonie:1:59)
+  at script (unwrap_none.loonie:2:19)
+exit code 70

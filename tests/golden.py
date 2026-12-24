@@ -5,7 +5,8 @@
   golden.py LOONIE --update           rewrite every expected file (read the diff!)
 
 The expected file sits next to the program and ends in .out. It holds stdout, then
-stderr, then the exit code if that is not 0.
+stderr, then the exit code if that is not 0. A file ending in .in is the input of the
+program, and one ending in .args has its arguments. Each program runs in an empty folder.
 
 With --native the program is compiled to machine code first. Programs in
 tests/native/unsupported.txt need something that the native back end cannot do yet.
@@ -17,10 +18,17 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 
 
 def run(loonie, program, flags):
-    result = subprocess.run([loonie, *flags, str(program)], capture_output=True, timeout=300)
+    program = program.resolve()
+    given, words = program.with_suffix(".in"), program.with_suffix(".args")
+    text = given.read_bytes() if given.exists() else b""
+    arguments = words.read_text().split() if words.exists() else []
+    command = [pathlib.Path(loonie).resolve(), *flags, program, *arguments]
+    with tempfile.TemporaryDirectory() as folder:
+        result = subprocess.run(command, input=text, capture_output=True, timeout=300, cwd=folder)
     output = (result.stdout + result.stderr).decode("utf-8", "replace")
     if result.returncode != 0:
         output += f"exit code {result.returncode}\n"

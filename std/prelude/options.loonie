@@ -1,0 +1,70 @@
+// Methods of Option and Result. `match` and `?` do the same, but sometimes not as briefly.
+
+impl<T> Option<T> {
+  fn isSome(self) -> bool { return match self { Some(_) => true, None => false }; }
+  fn isNone(self) -> bool { return !self.isSome(); }
+  // The value inside. If there is none, that is a mistake in the program, and it stops.
+  fn unwrap(self) -> T { return self.expect("unwrap() of None"); }
+  // The same with an explanation of your own.
+  fn expect(self, message: string) -> T {
+    let Some(value) = self else { panic(message); };
+    return value;
+  }
+  // The value inside, or this one.
+  fn or(self, other: T) -> T { return match self { Some(value) => value, None => other }; }
+  // Changes the value, if there is one.
+  fn map<U>(self, change: fn(T) -> U) -> U? {
+    return match self { Some(value) => Some(change(value)), None => None };
+  }
+  // Goes on with something that may have no result either.
+  fn andThen<U>(self, next: fn(T) -> U?) -> U? {
+    return match self { Some(value) => next(value), None => None };
+  }
+  fn okOr<E>(self, error: E) -> Result<T, E> {
+    return match self { Some(value) => Ok(value), None => Err(error) };
+  }
+}
+
+impl<T, E> Result<T, E> {
+  fn isOk(self) -> bool { return match self { Ok(_) => true, Err(_) => false }; }
+  fn isErr(self) -> bool { return !self.isOk(); }
+  fn unwrap(self) -> T {
+    return match self {
+      Ok(value) => value,
+      Err(error) => { panic(f"unwrap() of {self}"); }
+    };
+  }
+  fn or(self, other: T) -> T { return match self { Ok(value) => value, Err(_) => other }; }
+  fn map<U>(self, change: fn(T) -> U) -> Result<U, E> {
+    return match self { Ok(value) => Ok(change(value)), Err(error) => Err(error) };
+  }
+  fn mapErr<F>(self, change: fn(E) -> F) -> Result<T, F> {
+    return match self { Ok(value) => Ok(value), Err(error) => Err(change(error)) };
+  }
+  fn andThen<U>(self, next: fn(T) -> Result<U, E>) -> Result<U, E> {
+    return match self { Ok(value) => next(value), Err(error) => Err(error) };
+  }
+  // Only the value, or only the error.
+  fn ok(self) -> T? { return match self { Ok(value) => Some(value), Err(_) => None }; }
+  fn err(self) -> E? { return match self { Ok(_) => None, Err(error) => Some(error) }; }
+}
+
+impl<T: Equal> Option<T> {
+  fn equals(self, other: T?) -> bool {
+    return match self {
+      Some(a) => match other { Some(b) => a == b, None => false },
+      None => other.isNone(),
+    };
+  }
+}
+impl<T: Key> Option<T> {
+  fn hash(self) -> int { return match self { Some(value) => value.hash() + 1, None => 0 }; }
+}
+impl<T: Equal, E: Equal> Result<T, E> {
+  fn equals(self, other: Result<T, E>) -> bool {
+    return match self {
+      Ok(a) => match other { Ok(b) => a == b, Err(_) => false },
+      Err(a) => match other { Ok(_) => false, Err(b) => a == b },
+    };
+  }
+}

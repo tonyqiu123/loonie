@@ -1,5 +1,6 @@
 #include "runtime_error.h"
 
+#include <algorithm>
 #include <format>
 
 #include "diagnostics.h"
@@ -8,8 +9,13 @@
 namespace loonie {
 
 std::string RuntimeError::format() const {
-  std::string out = formatSnippet(std::format("runtime error: {}", what()), *trace[0].source,
-                                  trace[0].loc);
+  // The standard library stops a program because of how it was called, so the place to show
+  // is the call.
+  auto isOwn = [](const Entry& entry) { return !entry.source->name.starts_with("std/"); };
+  auto found = std::ranges::find_if(trace, isOwn);
+  const Entry& place = found == trace.end() ? trace[0] : *found;
+  std::string out =
+      formatSnippet(std::format("runtime error: {}", what()), *place.source, place.loc);
   out += "stack trace, most recent call first:\n";
   for (size_t i = 0; i < trace.size(); ++i) {
     size_t skipped = trace.size() > 2 * kEnds ? trace.size() - 2 * kEnds : 0;

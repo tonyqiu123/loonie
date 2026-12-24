@@ -116,6 +116,30 @@ void appendVariant(std::string& out, Value value, const Type* type, int depth) {
   out += ")";
 }
 
+// {"a": 1, "b": 2}, or {"a", "b"} for a set. A hash below zero marks a removed entry.
+void appendMap(std::string& out, const Value* fields, const Type* type, int depth) {
+  bool isSet = type->isSet();
+  if (isSet) {
+    fields = fields[0].as<StructObject>()->fields();
+    type = type->fields[0].type;
+  }
+  auto* keys = fields[0].as<ArrayObject>();
+  auto* values = fields[1].as<ArrayObject>();
+  auto* hashes = fields[2].as<ArrayObject>();
+  bool isFirst = true;
+  out += "{";
+  for (int64_t i = 0; i < hashes->size; ++i) {
+    if (hashes->items[i].asInt() < 0) continue;
+    if (!isFirst) out += ", ";
+    isFirst = false;
+    append(out, keys->items[i], type->fields[0].type->element, true, depth + 1);
+    if (isSet) continue;
+    out += ": ";
+    append(out, values->items[i], type->fields[1].type->element, true, depth + 1);
+  }
+  out += "}";
+}
+
 void append(std::string& out, Value value, const Type* type, bool quoted, int depth) {
   switch (type->kind) {
     case Type::Kind::Error:
@@ -156,6 +180,10 @@ void append(std::string& out, Value value, const Type* type, bool quoted, int de
         break;
       }
       Value* fields = value.as<StructObject>()->fields();
+      if (type->isMap() || type->isSet()) {
+        appendMap(out, fields, type, depth);
+        break;
+      }
       out += name + "(";
       for (size_t i = 0; i < type->fields.size(); ++i) {
         if (i) out += ", ";

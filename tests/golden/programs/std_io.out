@@ -1,0 +1,15 @@
+["first", "--second", "3"]
+name? Some("Ann")
+[second line]
+[]
+[last]
+None
+Err("No such file or directory")
+Ok(4) Ok(4)
+Ok("one\ntwo\n") ["one", "two"]
+0 Ok("")
+Err("No such file or directory") true
+Ok(12) Ok(3)
+Err("no such file or directory")
+the end
+exit code 3

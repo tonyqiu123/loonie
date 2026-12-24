@@ -1,0 +1,25 @@
+// Random numbers are the same for the same seed.
+import std.random { Random };
+import std.time;
+
+let random = Random.new(42);
+print(random.next(), random.next(), random.below(100), random.float());
+let again = Random.new(42);
+print(again.next(), random.pick([1, 2, 3]), random.pick([""][1..]));
+
+let cards = ["a", "b", "c", "d", "e"];
+random.shuffle(cards);
+print(cards, cards.sorted());
+
+// Every face of a die comes about as often as the others.
+let counts = [0; 6];
+for i in 0..6000 { counts[random.below(6)] += 1; }
+print(counts.all(fn(n) => n > 850 && n < 1150), counts.sum());
+let sum = 0.0;
+for i in 0..1000 {
+  let x = random.float();
+  assert(x >= 0.0 && x < 1.0);
+  sum += x;
+}
+print(sum > 450.0 && sum < 550.0, time.now() > 1700000000.0);
+random.below(0);

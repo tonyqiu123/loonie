@@ -1,0 +1,4 @@
+// clock() needs no import. It is for measuring how long something takes.
+
+// Seconds since the start of 1970.
+extern fn now() -> float;

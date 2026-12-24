@@ -1,0 +1,123 @@
+// Methods of strings. A string is a row of bytes, and never changes.
+
+// The first place of `part` at or behind `from`, or -1.
+extern fn _find(text: string, part: string, from: int) -> int;
+extern fn _lower(text: string) -> string;
+extern fn _upper(text: string) -> string;
+// Not a number if the text is none.
+extern fn _toFloat(text: string) -> float;
+
+impl string {
+  fn equals(self, other: string) -> bool { return self == other; }
+  // By the bytes. The start of a longer string comes before it.
+  fn compare(self, other: string) -> int {
+    for i, c in self {
+      if i == len(other) { return 1; }
+      if c != other[i] { return int(c) - int(other[i]); }
+    }
+    return len(self) - len(other);
+  }
+  // FNV-1a
+  fn hash(self) -> int {
+    let hash = -3750763034362895579;
+    for c in self { hash = (hash ^ int(c)) * 1099511628211; }
+    return hash ^ (hash >>> 32);
+  }
+
+  fn isEmpty(self) -> bool { return len(self) == 0; }
+  fn startsWith(self, part: string) -> bool {
+    return len(self) >= len(part) && self[..len(part)] == part;
+  }
+  fn endsWith(self, part: string) -> bool {
+    return len(self) >= len(part) && self[len(self) - len(part)..] == part;
+  }
+  fn contains(self, part: string) -> bool { return _find(self, part, 0) >= 0; }
+  // Where `part` starts for the first time.
+  fn indexOf(self, part: string) -> int? {
+    let place = _find(self, part, 0);
+    if place < 0 { return None; }
+    return Some(place);
+  }
+
+  // The pieces between the separators: "a,,b".split(",") is ["a", "", "b"].
+  fn split(self, separator: string) -> [string] {
+    if separator.isEmpty() { panic("split needs a separator, for the bytes there is chars()"); }
+    let out: [string] = [];
+    let start = 0;
+    while true {
+      let end = _find(self, separator, start);
+      if end < 0 { break; }
+      push(out, self[start..end]);
+      start = end + len(separator);
+    }
+    push(out, self[start..]);
+    return out;
+  }
+  // Without the ends of the lines. Nothing comes after the last one, so "a\n" is one line.
+  fn lines(self) -> [string] {
+    if self.isEmpty() { return []; }
+    let out = self.split("\n");
+    if self.endsWith("\n") { pop(out); }
+    return out;
+  }
+  // The pieces between spaces, tabs and ends of lines. None of them is empty.
+  fn words(self) -> [string] {
+    let out: [string] = [];
+    let start = 0;
+    for i, c in self {
+      if !c.isSpace() { continue; }
+      if i > start { push(out, self[start..i]); }
+      start = i + 1;
+    }
+    if start < len(self) { push(out, self[start..]); }
+    return out;
+  }
+  fn chars(self) -> [char] {
+    let out: [char] = [];
+    for c in self { push(out, c); }
+    return out;
+  }
+
+  // Without the space at both ends.
+  fn trim(self) -> string {
+    let start = 0;
+    let end = len(self);
+    while start < end && self[start].isSpace() { start += 1; }
+    while end > start && self[end - 1].isSpace() { end -= 1; }
+    return self[start..end];
+  }
+  fn replace(self, old: string, new: string) -> string { return self.split(old).join(new); }
+  // These know only the letters a to z.
+  fn lower(self) -> string { return _lower(self); }
+  fn upper(self) -> string { return _upper(self); }
+  fn repeat(self, times: int) -> string {
+    let out = "";
+    for i in 0..times { out += self; }
+    return out;
+  }
+  // Adds spaces in front or behind until the text is this long.
+  fn padLeft(self, length: int) -> string { return " ".repeat(length - len(self)) + self; }
+  fn padRight(self, length: int) -> string { return self + " ".repeat(length - len(self)); }
+
+  // None if the whole text is not a number, or one that is too large.
+  fn toInt(self) -> int? {
+    let isNegative = self.startsWith("-");
+    let start = isNegative.toInt();
+    if len(self) == start { return None; }
+    // Counted below zero, because the smallest int has no counterpart above.
+    let value = 0;
+    for i in start..len(self) {
+      let digit = self[i].toDigit()?;
+      if value < (-9223372036854775808 + digit) / 10 { return None; }
+      value = value * 10 - digit;
+    }
+    if isNegative { return Some(value); }
+    if value == -9223372036854775808 { return None; }
+    return Some(-value);
+  }
+  fn toFloat(self) -> float? {
+    let value = _toFloat(self);
+    if value.isNaN() { return None; }
+    return Some(value);
+  }
+}

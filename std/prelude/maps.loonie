@@ -1,0 +1,196 @@
+// Map and Set. Both remember the order in which things were added, and loops, keys() and
+// print() use it.
+
+// The entries lie in three arrays, one after the other. The hash of a key says where in
+// _slots to start looking for the number of its entry.
+struct Map<K, V> {
+  _keys: [K],
+  _values: [V],
+  _hashes: [int],  // of the keys, or -1 for an entry that was removed
+  _slots: [int],   // 0 for nothing, or the number of an entry + 1
+  _size: int,      // without the removed entries
+}
+
+impl<K: Key, V> Map<K, V> {
+  fn new() -> Map<K, V> { return Map([], [], [], [0; 8], 0); }
+  fn of(entries: [(K, V)]) -> Map<K, V> {
+    let map: Map<K, V> = Map.new();
+    for (key, value) in entries { map[key] = value; }
+    return map;
+  }
+
+  fn size(self) -> int { return self._size; }
+  fn isEmpty(self) -> bool { return self._size == 0; }
+  fn has(self, key: K) -> bool { return self._find(key, _spread(key.hash())) >= 0; }
+  fn get(self, key: K) -> V? {
+    let entry = self._find(key, _spread(key.hash()));
+    if entry < 0 { return None; }
+    return Some(self._values[entry]);
+  }
+  // map[key] is for a key that has to be there.
+  fn at(self, key: K) -> V {
+    let entry = self._find(key, _spread(key.hash()));
+    if entry < 0 { panic("the map has no key " + _shown(key)); }
+    return self._values[entry];
+  }
+  // map[key] = value
+  fn set(self, key: K, value: V) {
+    let hash = _spread(key.hash());
+    let entry = self._find(key, hash);
+    if entry >= 0 {
+      self._values[entry] = value;
+      return;
+    }
+    // At most two of three slots are taken, so a search is short, and it always ends.
+    if (len(self._hashes) + 1) * 3 > len(self._slots) * 2 { self._rebuild(); }
+    self._add(key, value, hash);
+  }
+  // Gives the value that the key had.
+  fn remove(self, key: K) -> V? {
+    let entry = self._find(key, _spread(key.hash()));
+    if entry < 0 { return None; }
+    self._hashes[entry] = -1;
+    self._size -= 1;
+    return Some(self._values[entry]);
+  }
+  fn clear(self) {
+    self._size = 0;
+    self._hashes = [];
+    self._rebuild();
+  }
+
+  fn keys(self) -> [K] {
+    let out: [K] = [];
+    for i, hash in self._hashes {
+      if hash >= 0 { push(out, self._keys[i]); }
+    }
+    return out;
+  }
+  fn values(self) -> [V] {
+    let out: [V] = [];
+    for i, hash in self._hashes {
+      if hash >= 0 { push(out, self._values[i]); }
+    }
+    return out;
+  }
+  // For `for (key, value) in map`. A loop may change the map: _rebuild makes new arrays, and
+  // the loop goes on with those it started with.
+  fn iterate(self) -> fn() -> (K, V)? {
+    let keys = self._keys;
+    let values = self._values;
+    let hashes = self._hashes;
+    let next = 0;
+    return fn() -> (K, V)? {
+      while next < len(hashes) {
+        next += 1;
+        if hashes[next - 1] >= 0 { return Some((keys[next - 1], values[next - 1])); }
+      }
+      return None;
+    };
+  }
+
+  // The number of the entry with this key, or -1.
+  fn _find(self, key: K, hash: int) -> int {
+    let mask = len(self._slots) - 1;
+    let slot = hash & mask;
+    while true {
+      let entry = self._slots[slot] - 1;
+      if entry < 0 { return -1; }
+      if self._hashes[entry] == hash && self._keys[entry] == key { return entry; }
+      slot = (slot + 1) & mask;
+    }
+  }
+  // For a key that is not there yet, while there is room.
+  fn _add(self, key: K, value: V, hash: int) {
+    let mask = len(self._slots) - 1;
+    let slot = hash & mask;
+    while self._slots[slot] != 0 { slot = (slot + 1) & mask; }
+    push(self._keys, key);
+    push(self._values, value);
+    push(self._hashes, hash);
+    self._slots[slot] = len(self._hashes);
+    self._size += 1;
+  }
+  // Leaves out the removed entries, and makes room for at least as many as there are.
+  fn _rebuild(self) {
+    let keys = self._keys;
+    let values = self._values;
+    let hashes = self._hashes;
+    let slots = 8;
+    while slots < self._size * 3 { slots *= 2; }
+    self._keys = [];
+    self._values = [];
+    self._hashes = [];
+    self._slots = [0; slots];
+    self._size = 0;
+    for i, hash in hashes {
+      if hash >= 0 { self._add(keys[i], values[i], hash); }
+    }
+  }
+}
+
+// The slots use only the lowest bits, so each bit of a hash should have a say in them. The
+// result is never negative.
+fn _spread(hash: int) -> int { return hash.hash() & 9223372036854775807; }
+
+// As it would stand in a program, with quotes around a string.
+fn _shown<T>(value: T) -> string {
+  let list = str([value]);
+  return list[1..len(list) - 1];
+}
+
+// Two maps are equal if they have the same keys with equal values, in any order.
+impl<K: Key, V: Equal> Map<K, V> {
+  fn equals(self, other: Map<K, V>) -> bool {
+    if self.size() != other.size() { return false; }
+    for (key, value) in self {
+      if other.get(key) != Some(value) { return false; }
+    }
+    return true;
+  }
+}
+
+// Every item is there at most once.
+struct Set<T> { _items: Map<T, bool> }
+
+impl<T: Key> Set<T> {
+  fn new() -> Set<T> { return Set(Map.new()); }
+  fn of(items: [T]) -> Set<T> {
+    let set: Set<T> = Set.new();
+    for item in items { set.add(item); }
+    return set;
+  }
+
+  fn size(self) -> int { return self._items.size(); }
+  fn isEmpty(self) -> bool { return self._items.isEmpty(); }
+  fn has(self, item: T) -> bool { return self._items.has(item); }
+  // Whether the item was not there before.
+  fn add(self, item: T) -> bool {
+    if self.has(item) { return false; }
+    self._items[item] = true;
+    return true;
+  }
+  // Whether it was there.
+  fn remove(self, item: T) -> bool { return self._items.remove(item).isSome(); }
+  fn clear(self) { self._items.clear(); }
+  fn items(self) -> [T] { return self._items.keys(); }
+  fn iterate(self) -> fn() -> T? {
+    let next = self._items.iterate();
+    return fn() -> T? => next().map(fn(entry) => entry.0);
+  }
+
+  // New sets: what is in one of them, in both, or only in self.
+  fn union(self, other: Set<T>) -> Set<T> {
+    let out = Set.of(self.items());
+    for item in other { out.add(item); }
+    return out;
+  }
+  fn intersection(self, other: Set<T>) -> Set<T> {
+    return Set.of(self.items().filter(fn(item) => other.has(item)));
+  }
+  fn difference(self, other: Set<T>) -> Set<T> {
+    return Set.of(self.items().filter(fn(item) => !other.has(item)));
+  }
+
+  fn equals(self, other: Set<T>) -> bool { return self._items == other._items; }
+}

@@ -1,0 +1,25 @@
+true false true false
+true false Some(0) None
+true false true true Some(0)
+["the cat and", "hat"] ["a", "", "b", ""] [""] ["", ""]
+["one", "two", "", "four"] ["x"] [] [""]
+["two", "words"] [] ["x"]
+[in  between] [] x
+a cat and a hat ba abc
+HELLO, WORLD 9! hello, world 9! ababab |
+[  7] [7  ] [long]
+['a', 'b', 'c'] []
+Some(42) Some(-42) None None None None
+Some(9223372036854775807) None
+Some(-9223372036854775808) None
+None Some(7)
+Some(2.5) Some(-1000.0) Some(0.5) Some(7.0) None
+None None None None None None
+true false false false true
+true false false true false
+false true false false false
+false false true false false
+false false true false false
+false false false false false
+A A a 1 Some(7) None
+[["k1", "v1"], ["k2", "v2"]] k2v1 true

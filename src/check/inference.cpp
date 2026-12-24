@@ -115,7 +115,7 @@ std::optional<Checker::Callee> Checker::variantNamed(const syntax::Expr& e,
   // The variants of the program go before those of the prelude.
   if (candidates.size() > 1) {
     std::erase_if(candidates, [&](Callee callee) {
-      return canReplace(declarations_[callee.declaration].loc);
+      return isPrelude(declarations_[callee.declaration].loc);
     });
   }
   if (candidates.empty()) return std::nullopt;

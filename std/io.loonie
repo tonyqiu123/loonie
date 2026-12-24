@@ -1,0 +1,62 @@
+// Files, the terminal, and what the program was started with. print needs no import.
+//
+// What can go wrong gives a Result, and the error is a text such as "No such file or
+// directory".
+
+// The functions with _ at the start give something empty if they fail, and then _error says
+// why.
+extern fn _error() -> string;
+extern fn _readFile(path: string) -> string;
+extern fn _writeFile(path: string, text: string, append: bool);
+extern fn _readLine() -> string;
+extern fn _argument(number: int) -> string;
+extern fn _write(text: string);
+
+// Prints without a new line at the end.
+fn write(text: string) { _write(text); }
+
+// The next line from the terminal or from what `<` and `|` feed the program, or None at the
+// end.
+fn readLine() -> string? {
+  let line = _readLine();
+  if !_error().isEmpty() { return None; }
+  return Some(line);
+}
+
+fn readFile(path: string) -> Result<string, string> {
+  let text = _readFile(path);
+  let error = _error();
+  if !error.isEmpty() { return Err(error); }
+  return Ok(text);
+}
+
+// Replaces what was in the file. Gives the number of bytes.
+fn writeFile(path: string, text: string) -> Result<int, string> {
+  _writeFile(path, text, false);
+  return _written(text);
+}
+
+// Writes behind what is in the file already.
+fn appendFile(path: string, text: string) -> Result<int, string> {
+  _writeFile(path, text, true);
+  return _written(text);
+}
+
+fn _written(text: string) -> Result<int, string> {
+  let error = _error();
+  if !error.isEmpty() { return Err(error); }
+  return Ok(len(text));
+}
+
+// The words behind the name of the program: `loonie count.loonie a b` gives ["a", "b"].
+fn arguments() -> [string] {
+  let out: [string] = [];
+  while true {
+    let next = _argument(len(out));
+    if !_error().isEmpty() { return out; }
+    push(out, next);
+  }
+}
+
+// Ends the program at once. 0 tells the one who started it that all went well.
+extern fn exit(code: int);

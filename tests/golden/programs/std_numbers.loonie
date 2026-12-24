@@ -1,0 +1,10 @@
+// min, max and the methods of numbers.
+print(min(2, 1), max(2, 1), min("b", "a"), max(1.5, 2.5), min((1, 'b'), (1, 'a')));
+print((-5).abs(), 5.abs(), (-2.5).abs(), true.toInt() + false.toInt());
+print(255.toBase(16), 10.toBase(2), (-35).toBase(36), 0.toBase(2));
+print((-9223372036854775807 - 1).toBase(16), 9223372036854775807.toBase(36));
+print(3.14159.fixed(2), 2.0.fixed(0), (-0.005).fixed(1), 1e21.fixed(1), 1.5.fixed(-3));
+print((0.0 / 0.0).isNaN(), 1.0.isNaN());
+
+enum Level { Low, Middle, High }
+print(max(Low, High), [High, Low, Middle].sorted(), min(Some(1).or(3), 2));

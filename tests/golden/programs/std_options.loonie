@@ -1,0 +1,25 @@
+// The methods of Option and Result.
+let some = Some(4);
+let none: int? = None;
+print(some.isSome(), some.isNone(), none.isSome(), none.isNone());
+print(some.unwrap(), some.expect("there is one"), some.or(0), none.or(0));
+print(some.map(fn(n) => f"{n}!"), none.map(fn(n) => f"{n}!"));
+let half = fn(n: int) -> int? {
+  if n % 2 == 1 { return None; }
+  return Some(n / 2);
+};
+print(some.andThen(half), some.andThen(half).andThen(half).andThen(half), none.andThen(half));
+print(some.okOr("nothing"), none.okOr("nothing"));
+print(Some("text").or(""), Some([1]).map(fn(list) => len(list)));
+
+fn parse(text: string) -> Result<int, string> {
+  return text.toInt().okOr(f"'{text}' is no number");
+}
+let good = parse("12");
+let bad = parse("x");
+print(good, bad, good.isOk(), good.isErr(), bad.isOk(), bad.isErr());
+print(good.unwrap(), good.or(0), bad.or(0), good.ok(), bad.ok(), good.err(), bad.err());
+print(good.map(fn(n) => n * 2), bad.map(fn(n) => n * 2), bad.mapErr(fn(text) => len(text)));
+print(good.andThen(fn(n) => parse(str(n) + "0")), good.andThen(fn(n) => parse("y")));
+print(good == parse("12"), good == bad, some == Some(4), some != none, none == None);
+print(Some(3).hash() == Some(3).hash(), Some(0).hash() == none.hash());

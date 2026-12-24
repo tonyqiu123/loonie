@@ -1,0 +1,2 @@
+fn parse(text: string) -> int { return text.toInt().unwrap(); }
+print(parse("5"), parse("five"));

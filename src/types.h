@@ -71,6 +71,11 @@ struct Type {
   bool isNumber() const { return kind == Kind::Int || kind == Kind::Float; }
   // (int, string) is a struct with the fields 0 and 1, which nobody has to declare.
   bool isTuple() const { return kind == Kind::Struct && name.starts_with('('); }
+  // Map and Set of std/prelude/maps.loonie, which print their entries and not their fields.
+  bool isMap() const {
+    return fields.size() == 5 && fields[0].name == "_keys" && fields[2].name == "_hashes";
+  }
+  bool isSet() const { return fields.size() == 1 && fields[0].type->isMap(); }
   // Pair for Pair<int, bool>, and nothing for a tuple
   std::string shortName() const { return isTuple() ? "" : name.substr(0, name.find('<')); }
 

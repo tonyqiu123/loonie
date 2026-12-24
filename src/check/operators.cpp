@@ -120,13 +120,15 @@ const Type* Checker::binaryType(BinaryOp op, const Type* left, const Type* right
 }
 
 // a == b calls a.equals(b), and a < b is a.compare(b) < 0, for types that have these methods.
-// -1 if there is no such method, or if the operator does the same without a call.
+// -1 if there is no such method, or if the operator does the same without a call, as for
+// enums without values inside.
 int Checker::comparisonMethod(BinaryOp op, const Type* type) {
   bool isDeclared = type->is(Kind::Struct) || type->is(Kind::Enum);
   if (!isComparison(op) || (supports(op, type) && !isDeclared)) return -1;
   int method = methodOf(type, isEquality(op) ? "equals" : "compare");
   if (method < 0) return -1;
-  if (supports(op, type) && declarations_[method].loc.file == preludeFile_) return -1;
+  bool isPlain = type->is(Kind::Enum) && supports(op, type);
+  if (isPlain && isPrelude(declarations_[method].loc)) return -1;
   const Type* result = isEquality(op) ? types_.boolType : types_.intType;
   return signatureFor(method, type) == types_.function({type, type}, result) ? method : -1;
 }

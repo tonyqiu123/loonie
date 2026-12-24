@@ -73,7 +73,7 @@ bool Checker::canDeclareMethod(const syntax::Function& fn, const Type* self) {
   for (int number : names_.methods[fn.name.text]) {
     const Declaration& other = declarations_[number];
     // A program can have its own version of what the prelude has, and a REPL a newer one.
-    if (repl_ || canReplace(other.loc) || !overlap(other.self, self)) continue;
+    if (repl_ || isPrelude(other.loc) || !overlap(other.self, self)) continue;
     error({Code::AlreadyDeclared, fn.name.loc,
            std::format("{} already has a function '{}'", self->name, fn.name.text), "",
            {{other.loc, "first declared here"}}});

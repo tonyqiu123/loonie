@@ -35,9 +35,10 @@ if(LOONIE_COVERAGE)
 endif()
 
 # The standard library is Loonie code that is part of the program.
-file(GLOB standard_files CONFIGURE_DEPENDS std/*.loonie)
+file(GLOB_RECURSE standard_files CONFIGURE_DEPENDS std/*.loonie)
 foreach(file ${standard_files})
-  cmake_path(GET file STEM name)
+  cmake_path(RELATIVE_PATH file BASE_DIRECTORY ${PROJECT_SOURCE_DIR}/std OUTPUT_VARIABLE name)
+  cmake_path(REMOVE_EXTENSION name)
   file(READ ${file} text)
   string(APPEND LOONIE_STANDARD_FILES "    {\"${name}\", R\"loonie(${text})loonie\"},\n")
 endforeach()
@@ -59,7 +60,7 @@ add_library(loonie_core STATIC
   src/types.cpp src/tree.cpp src/optimizer.cpp
   src/bytecode.cpp src/compile/functions.cpp src/compile/statements.cpp
   src/compile/expressions.cpp src/peephole.cpp
-  src/blocks.cpp src/heap.cpp src/library.cpp src/vm.cpp src/session.cpp
+  src/blocks.cpp src/heap.cpp src/library.cpp src/library_io.cpp src/vm.cpp src/session.cpp
   src/ir/dominators.cpp src/ir/ir.cpp src/ir/loops.cpp src/ir/lower.cpp src/ir/print.cpp
   src/ir/verify.cpp
   src/native/arm64.cpp src/native/build.cpp src/native/emit.cpp src/native/emitter.cpp

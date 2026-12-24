@@ -1,0 +1,31 @@
+// Tuples: the first items that differ decide.
+impl<A: Equal, B: Equal> (A, B) {
+  fn equals(self, other: (A, B)) -> bool { return self.0 == other.0 && self.1 == other.1; }
+}
+impl<A: Ordered, B: Ordered> (A, B) {
+  fn compare(self, other: (A, B)) -> int {
+    let order = self.0.compare(other.0);
+    if order != 0 { return order; }
+    return self.1.compare(other.1);
+  }
+}
+impl<A: Key, B: Key> (A, B) {
+  fn hash(self) -> int { return self.0.hash() * 31 + self.1.hash(); }
+}
+impl<A: Equal, B: Equal, C: Equal> (A, B, C) {
+  fn equals(self, other: (A, B, C)) -> bool {
+    return self.0 == other.0 && self.1 == other.1 && self.2 == other.2;
+  }
+}
+impl<A: Ordered, B: Ordered, C: Ordered> (A, B, C) {
+  fn compare(self, other: (A, B, C)) -> int {
+    let order = self.0.compare(other.0);
+    if order != 0 { return order; }
+    order = self.1.compare(other.1);
+    if order != 0 { return order; }
+    return self.2.compare(other.2);
+  }
+}
+impl<A: Key, B: Key, C: Key> (A, B, C) {
+  fn hash(self) -> int { return (self.0.hash() * 31 + self.1.hash()) * 31 + self.2.hash(); }
+}

@@ -1,0 +1,25 @@
+// Files, input, arguments and output without a new line.
+import std.io;
+
+print(io.arguments());
+io.write("name? ");
+print(io.readLine());
+while let Some(line) = io.readLine() { print(f"[{line}]"); }
+print(io.readLine());
+
+print(io.readFile("notes.txt"));
+print(io.writeFile("notes.txt", "one\n"), io.appendFile("notes.txt", "two\n"));
+print(io.readFile("notes.txt"), io.readFile("notes.txt").unwrap().lines());
+print(io.writeFile("notes.txt", "").unwrap(), io.readFile("notes.txt"));
+print(io.writeFile("no/such/folder.txt", "x"), io.readFile(".").isErr());
+
+fn countWords(path: string) -> Result<int, string> {
+  let text = io.readFile(path)?;
+  return Ok(len(text.words()));
+}
+print(io.writeFile("words.txt", "a b\n c").map(fn(size) => size * 2), countWords("words.txt"));
+print(countWords("missing.txt").mapErr(fn(error) => error.lower()));
+io.write("the end");
+print();
+io.exit(3);
+print("never");

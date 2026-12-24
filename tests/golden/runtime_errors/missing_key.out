@@ -1,0 +1,11 @@
+3
+runtime error: the map has no key "pear"
+ --> missing_key.loonie:2:46
+  |
+2 | fn price(name: string) -> int { return prices[name]; }
+  |                                              ^
+stack trace, most recent call first:
+  at Map<string, int>.at (std/prelude/maps.loonie:33:20)
+  at price (missing_key.loonie:2:46)
+  at script (missing_key.loonie:4:7)
+exit code 70

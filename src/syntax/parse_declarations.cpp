@@ -15,6 +15,7 @@ StmtPtr Parser::importStatement() {
   if (at(Tok::Identifier) && peek().text == "as") {
     advance();
     import.name = identifier("after 'as'");
+    import.hasAlias = true;
   }
   if (accept(Tok::LeftBrace)) {
     do {
@@ -22,7 +23,7 @@ StmtPtr Parser::importStatement() {
     } while (accept(Tok::Comma) && !at(Tok::RightBrace));
     expect(Tok::RightBrace, "after the names");
   }
-  imported_.insert(import.name.text);
+  if (import.bringsModule()) imported_.insert(import.name.text);
   semicolon("the import");
   Loc loc = import.name.loc;
   return makeStmt(start, loc, std::move(import));

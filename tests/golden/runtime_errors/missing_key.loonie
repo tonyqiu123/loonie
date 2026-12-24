@@ -1,0 +1,4 @@
+let prices = Map.of([("apple", 3)]);
+fn price(name: string) -> int { return prices[name]; }
+print(price("apple"));
+print(price("pear"));

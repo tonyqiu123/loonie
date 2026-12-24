@@ -14,7 +14,8 @@ namespace loonie {
 
 class VM {
  public:
-  VM(const Program& program, std::ostream& out, Heap::Options heapOptions);
+  VM(const Program& program, std::ostream& out, Heap::Options heapOptions,
+     std::vector<std::string> arguments = {});
 
   // Runs a compiled script. Globals survive, so a REPL can call this again.
   void run(const Proto& script);

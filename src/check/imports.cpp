@@ -78,21 +78,23 @@ void Checker::declareImports(const syntax::Block& program, const std::vector<int
     const auto* import = std::get_if<syntax::ImportStmt>(&stmt->node);
     if (!import) continue;
     const auto& [loc, name] = import->name;
+    const std::shared_ptr<const Names>& module = modules_[numbers[next++]];
+    for (const syntax::Ident& ident : import->names) useWithoutModule(ident, name, *module);
+    if (!import->bringsModule()) continue;
     if (names_.imports.contains(name) && !repl_) {
       error({Code::AlreadyDeclared, loc,
              std::format("there is an import called '{}' already", name),
              std::format("give one of them another name, as in import {} as other;", name)});
     }
-    names_.imports[name] = modules_[numbers[next++]];
-    for (const syntax::Ident& ident : import->names) useWithoutModule(ident, name);
+    names_.imports[name] = module;
   }
   namesSoFar_.reset();
 }
 
 // For the Point in `import geometry { Point };`.
-void Checker::useWithoutModule(const syntax::Ident& ident, const std::string& module) {
+void Checker::useWithoutModule(const syntax::Ident& ident, const std::string& module,
+                               const Names& from) {
   const auto& [loc, name] = ident;
-  const Names& from = *names_.imports.at(module);
   bool isKnown = false;
   std::optional<Loc> other;
   auto take = [&](const auto& source, auto& target, auto locOf) {
@@ -100,7 +102,7 @@ void Checker::useWithoutModule(const syntax::Ident& ident, const std::string& mo
     if (found == source.end()) return;
     isKnown = true;
     recordUse(loc, locOf(found->second));
-    if (auto old = target.find(name); old != target.end() && !canReplace(locOf(old->second))) {
+    if (auto old = target.find(name); old != target.end() && !isPrelude(locOf(old->second))) {
       other = locOf(old->second);
     }
     target[name] = found->second;
@@ -123,15 +125,16 @@ void Checker::useWithoutModule(const syntax::Ident& ident, const std::string& mo
     }
   }
   if (!isKnown) {
-    unknownInModule(loc, module, name);
+    unknownInModule(loc, module, from, name);
   } else if (other && !repl_) {
     error({Code::AlreadyDeclared, loc, std::format("'{}' is already declared", name),
-           std::format("write {}.{} for this one", module, name), {{*other, "declared here"}}});
+           std::format("leave it out of the list, and write {}.{} for this one", module, name),
+           {{*other, "declared here"}}});
   }
 }
 
-void Checker::unknownInModule(Loc loc, const std::string& module, const std::string& name) {
-  const Names& names = namesIn(module);
+void Checker::unknownInModule(Loc loc, const std::string& module, const Names& names,
+                              const std::string& name) {
   Candidates known;
   for (const auto& [other, symbol] : names.variables) known.emplace(other, symbol->loc);
   for (const auto& [other, number] : names.types) known.emplace(other, declarations_[number].loc);

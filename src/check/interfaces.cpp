@@ -16,7 +16,7 @@ void Checker::declareInterfaces(const syntax::Block& program) {
     const auto& [loc, name] = decl->name;
     auto other = names_.interfaces.find(name);
     if (other != names_.interfaces.end() && !repl_ &&
-        !canReplace(interfaces_[other->second].loc)) {
+        !isPrelude(interfaces_[other->second].loc)) {
       error({Code::AlreadyDeclared, loc,
              std::format("interface '{}' is already declared", name), "",
              {{interfaces_[other->second].loc, "first declared here"}}});
@@ -61,7 +61,7 @@ void Checker::declareBounds(const syntax::TypeParam& param, const Type* type) {
       continue;
     }
     if (!module.empty()) {
-      unknownInModule(loc, module, name);
+      unknownInModule(loc, module, namesIn(module), name);
       continue;
     }
     Candidates known;
@@ -84,7 +84,7 @@ const Type* Checker::signatureFor(int method, const Type* self) {
 
 // PlainEnum in the prelude has no functions to look for. An enum fits it, or does not.
 bool Checker::isPlainEnumInterface(const Interface& interface) const {
-  return interface.loc.file == preludeFile_ && interface.name == "PlainEnum";
+  return isPrelude(interface.loc) && interface.name == "PlainEnum";
 }
 
 // An enum whose variants have no values inside, or a type parameter for one.
@@ -150,7 +150,7 @@ bool Checker::checkBounds(const Declaration& decl, const Types& args, Loc loc) {
                                         interfaces_[number].name, decl.name),
                             whyNot(args[i], interfaces_[number])};
       const Loc& declared = interfaces_[number].loc;
-      if (declared.file != preludeFile_) diagnostic.labels = {{declared, "declared here"}};
+      if (!isPrelude(declared)) diagnostic.labels = {{declared, "declared here"}};
       error(std::move(diagnostic));
       return false;
     }

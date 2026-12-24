@@ -1,0 +1,30 @@
+// Every program starts with the files in this folder. This one has what the compiler itself
+// knows about: the types behind `T?` and `?`, and the interfaces behind the operators.
+
+// A value that may be missing. `T?` is short for Option<T>.
+enum Option<T> { Some(T), None }
+
+// What an operation gives that can fail: a value, or an error that says why not.
+enum Result<T, E> { Ok(T), Err(E) }
+
+// Stops the program with a run-time error, for what can only be a mistake in the program.
+extern fn panic(message: string);
+// Stops the program if the condition is false.
+extern fn assert(condition: bool);
+
+// What `==` and `!=` need for a type parameter, and for the items of an array.
+interface Equal { fn equals(self, other: Self) -> bool; }
+
+// What `<`, `<=`, `>` and `>=` need: less than 0 if self comes before other, 0 if neither
+// comes first, more than 0 if other does.
+interface Ordered { fn compare(self, other: Self) -> int; }
+
+// What the key of a map needs. Equal keys have the same hash.
+interface Key {
+  fn equals(self, other: Self) -> bool;
+  fn hash(self) -> int;
+}
+
+// Enums without values inside. The compiler decides which types these are, and int(...) gives
+// the number of the variant.
+interface PlainEnum {}

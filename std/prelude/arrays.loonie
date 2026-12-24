@@ -1,0 +1,206 @@
+// Methods of arrays. len, push and pop are functions of the language.
+
+impl<T> [T] {
+  fn isEmpty(self) -> bool { return len(self) == 0; }
+  fn first(self) -> T? { return self.get(0); }
+  fn last(self) -> T? { return self.get(len(self) - 1); }
+  // The item at this place, or None if there is no such place. a[i] stops the program then.
+  fn get(self, place: int) -> T? {
+    if place < 0 || place >= len(self) { return None; }
+    return Some(self[place]);
+  }
+
+  // New arrays.
+  fn map<U>(self, change: fn(T) -> U) -> [U] {
+    let out: [U] = [];
+    for item in self { push(out, change(item)); }
+    return out;
+  }
+  fn filter(self, keep: fn(T) -> bool) -> [T] {
+    let out: [T] = [];
+    for item in self {
+      if keep(item) { push(out, item); }
+    }
+    return out;
+  }
+  fn reversed(self) -> [T] {
+    let out = self[..];
+    out.reverse();
+    return out;
+  }
+  // Pairs of the items with the same place, as many as the shorter array has.
+  fn zip<U>(self, other: [U]) -> [(T, U)] {
+    let out: [(T, U)] = [];
+    for i in 0..min(len(self), len(other)) { push(out, (self[i], other[i])); }
+    return out;
+  }
+
+  // Questions about the items.
+  fn reduce<U>(self, start: U, combine: fn(U, T) -> U) -> U {
+    let result = start;
+    for item in self { result = combine(result, item); }
+    return result;
+  }
+  fn any(self, fits: fn(T) -> bool) -> bool { return self.position(fits).isSome(); }
+  fn all(self, fits: fn(T) -> bool) -> bool {
+    for item in self {
+      if !fits(item) { return false; }
+    }
+    return true;
+  }
+  // The first item that fits, and where it is.
+  fn find(self, fits: fn(T) -> bool) -> T? {
+    for item in self {
+      if fits(item) { return Some(item); }
+    }
+    return None;
+  }
+  fn position(self, fits: fn(T) -> bool) -> int? {
+    for i, item in self {
+      if fits(item) { return Some(i); }
+    }
+    return None;
+  }
+
+  // Changes to the array itself.
+  fn extend(self, items: [T]) {
+    for i in 0..len(items) { push(self, items[i]); }
+  }
+  // Moves the items from `place` on one place further.
+  fn insert(self, place: int, item: T) {
+    push(self, item);
+    for i in 0..len(self) - 1 - place { self[len(self) - 1 - i] = self[len(self) - 2 - i]; }
+    self[place] = item;
+  }
+  // Takes the item out, and closes the gap.
+  fn remove(self, place: int) -> T {
+    let item = self[place];
+    for i in place..len(self) - 1 { self[i] = self[i + 1]; }
+    pop(self);
+    return item;
+  }
+  fn swap(self, i: int, j: int) {
+    let item = self[i];
+    self[i] = self[j];
+    self[j] = item;
+  }
+  fn reverse(self) {
+    for i in 0..len(self) / 2 { self.swap(i, len(self) - 1 - i); }
+  }
+
+  // `compare(a, b)` is below zero if a comes first, and above zero if b does. Items that
+  // compare equal stay in their order.
+  fn sortBy(self, compare: fn(T, T) -> int) {
+    // Short runs by insertion, then longer and longer ones by merging two into one.
+    let width = 8;
+    let start = 0;
+    while start < len(self) {
+      self._insertionSort(start, min(start + width, len(self)), compare);
+      start += width;
+    }
+    let from = self;
+    let to = self[..];
+    while width < len(self) {
+      start = 0;
+      while start < len(self) {
+        let middle = min(start + width, len(self));
+        from._merge(start, middle, min(middle + width, len(self)), to, compare);
+        start += 2 * width;
+      }
+      (from, to) = (to, from);
+      width *= 2;
+    }
+    // The result is in the other array after an odd number of rounds.
+    for i, item in from { self[i] = item; }
+  }
+  fn _insertionSort(self, start: int, end: int, compare: fn(T, T) -> int) {
+    for i in start + 1..end {
+      let item = self[i];
+      let place = i;
+      while place > start && compare(self[place - 1], item) > 0 {
+        self[place] = self[place - 1];
+        place -= 1;
+      }
+      self[place] = item;
+    }
+  }
+  // Merges the runs start..middle and middle..end into the same places of `to`.
+  fn _merge(self, start: int, middle: int, end: int, to: [T], compare: fn(T, T) -> int) {
+    let left = start;
+    let right = middle;
+    for i in start..end {
+      if right == end || left < middle && compare(self[left], self[right]) <= 0 {
+        to[i] = self[left];
+        left += 1;
+      } else {
+        to[i] = self[right];
+        right += 1;
+      }
+    }
+  }
+}
+
+impl<T: Equal> [T] {
+  fn equals(self, other: [T]) -> bool {
+    if len(self) != len(other) { return false; }
+    for i, item in self {
+      if item != other[i] { return false; }
+    }
+    return true;
+  }
+  fn contains(self, wanted: T) -> bool { return self.indexOf(wanted).isSome(); }
+  fn indexOf(self, wanted: T) -> int? { return self.position(fn(item) => item == wanted); }
+}
+
+impl<T: Ordered> [T] {
+  // Like words in a dictionary.
+  fn compare(self, other: [T]) -> int {
+    for i, item in self {
+      if i == len(other) { return 1; }
+      let order = item.compare(other[i]);
+      if order != 0 { return order; }
+    }
+    return len(self) - len(other);
+  }
+  // The smallest item first. sorted() leaves the array as it is and gives a new one.
+  fn sort(self) { self.sortBy(fn(a, b) => a.compare(b)); }
+  fn sorted(self) -> [T] {
+    let out = self[..];
+    out.sort();
+    return out;
+  }
+  fn smallest(self) -> T? {
+    if len(self) == 0 { return None; }
+    return Some(self.reduce(self[0], fn(a, b) => min(a, b)));
+  }
+  fn largest(self) -> T? {
+    if len(self) == 0 { return None; }
+    return Some(self.reduce(self[0], fn(a, b) => max(a, b)));
+  }
+}
+
+impl<T: Key> [T] {
+  fn hash(self) -> int {
+    let hash = len(self);
+    for item in self { hash = hash * 31 + item.hash(); }
+    return hash;
+  }
+}
+
+impl [int] {
+  fn sum(self) -> int { return self.reduce(0, fn(a, b) => a + b); }
+}
+impl [float] {
+  fn sum(self) -> float { return self.reduce(0.0, fn(a, b) => a + b); }
+}
+impl [string] {
+  // One string, with the separator between the items.
+  fn join(self, separator: string) -> string {
+    let out = "";
+    for i, item in self {
+      if i > 0 { out += separator; }
+      out += item;
+    }
+    return out;
+  }
+}
