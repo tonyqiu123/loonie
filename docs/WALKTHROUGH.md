@@ -688,7 +688,7 @@ its breaks become new lines ([`bool fits` tools/doc.cpp:108](../tools/doc.cpp#L1
 **46. How do you know that the formatter never changes a program?**
 It checks itself on every run. It reads its own output again, and if the tokens or the
 comments are not the same as before, it stops and writes nothing ([`std::string essence`
-tools/format.cpp:614](../tools/format.cpp#L614)). The tests also format programs whose line
+tools/format.cpp:664](../tools/format.cpp#L664)). The tests also format programs whose line
 breaks and comments were scattered at random, and format the result again, which must not
 change it.
 

@@ -103,3 +103,35 @@ match 5 { 5 => {}, _ => print("no") }
 let act = fn(n: int) => match n { 1 => print("one"), _ => print("other") };
 act(1);
 act(2);
+
+// A pattern can be longer than a line.
+enum Month {
+  January,
+  February,
+  March,
+  April,
+  May,
+  June,
+  July,
+  August,
+  September,
+  October,
+  November,
+  December,
+}
+fn days(month: Month) -> int {
+  return match month {
+    January | March | May | July | August | October | December => 31,
+    February => 28,
+    April | June | September | November => 30,
+  };
+}
+fn isQuiet(month: Month, day: int) -> bool {
+  return match (month, day) {
+    (December, 24 | 25 | 26 | 31) | (January, 1) | (June, 30) | (July | August | September, _)
+      | (_, 15) => true,
+    _ => false,
+  };
+}
+print(days(December), days(February), days(November));
+print(isQuiet(December, 24), isQuiet(August, 3), isQuiet(May, 15), isQuiet(December, 2));

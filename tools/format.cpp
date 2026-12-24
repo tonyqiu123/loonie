@@ -88,6 +88,8 @@ bool endsExpression(const Piece& piece) {
   return piece.kind == Tok::Comma || piece.kind == Tok::Semicolon ||
          piece.kind == Tok::TextMiddle || piece.kind == Tok::End || isClose(piece);
 }
+// The | in a pattern such as Red | Green.
+bool isAlternative(const Piece& piece) { return piece.kind == Tok::Or && piece.looseness == 0; }
 // After these, a bracket belongs to what is before it: a call, an index, parameters.
 bool endsValue(const Piece& piece) {
   return piece.kind == Tok::Identifier || piece.kind == Tok::String || piece.kind == Tok::Fn ||
@@ -491,11 +493,13 @@ class Formatter {
   // --- Everything between them ---
 
   enum class Ending { Token, Arm };
+  static constexpr size_t kNoEnd = std::numeric_limits<size_t>::max();
 
   // Prints tokens up to a comma, a semicolon, a closing bracket or the block of the
   // statement. The arm of a match also ends after its block, where no comma is needed.
-  // A line that is too long breaks before the operators that bind loosest.
-  Ending expression(Docs& out, bool lambdas = true) {
+  // A line that is too long breaks before the operators that bind loosest. Tokens from
+  // `end` on are left for the caller.
+  Ending expression(Docs& out, bool lambdas = true, size_t end = kNoEnd) {
     int loosest = loosestOperator();
     Docs rest;
     Docs* target = &out;
@@ -505,13 +509,19 @@ class Formatter {
     bool lambda = false;
     int matches = 0;
     Ending ending = Ending::Token;
-    while (!endsExpression(peek()) && ending == Ending::Token) {
+    while (pos_ < end && !endsExpression(peek()) && ending == Ending::Token) {
       Tok kind = peek().kind;
       if (kind == Tok::LeftBrace && !lambda && matches == 0) break;
       int looseness = peek().looseness;
       bool breaks = looseness > 0 && looseness == loosest;
       if (before) {
         gap(*target, breaks ? Gap::Line : spacing(*before, beforeIsPrefix, peek()));
+      }
+      bool startsPattern = end == kNoEnd && (!before || before->kind == Tok::Let);
+      if (size_t stop = startsPattern ? alternativesEnd() : pos_; stop > pos_) {
+        alternatives(*target, stop);
+        before = &pieces_[pos_ - 1];
+        continue;
       }
       if (breaks && target == &out) {
         // Everything after the first break is indented.
@@ -549,6 +559,46 @@ class Formatter {
     }
     if (!rest.empty()) out.push_back(indent(std::move(rest)));
     return ending;
+  }
+
+  // The end of a pattern with alternatives that starts here, or this place if none does.
+  size_t alternativesEnd() const {
+    bool found = false;
+    int depth = 0;
+    for (size_t i = pos_; i < pieces_.size(); ++i) {
+      const Piece& piece = pieces_[i];
+      bool isGuard = piece.kind == Tok::If && !piece.isChoice;
+      bool isEnd = endsExpression(piece) || isGuard || piece.kind == Tok::FatArrow ||
+                   piece.kind == Tok::Equal || piece.kind == Tok::LeftBrace;
+      if (depth == 0 && isEnd) return found ? i : pos_;
+      if (isOpen(piece)) ++depth;
+      if (isClose(piece)) --depth;
+      found |= depth == 0 && isAlternative(piece);
+    }
+    return pos_;
+  }
+
+  // Prints a | b | c, as many of them on a line as fit.
+  void alternatives(Docs& out, size_t end) {
+    Docs rest;
+    while (pos_ < end) {
+      size_t next = isAlternative(peek()) ? pos_ + 1 : pos_;
+      for (int depth = 0; next < end && (depth > 0 || !isAlternative(pieces_[next])); ++next) {
+        if (isOpen(pieces_[next])) ++depth;
+        if (isClose(pieces_[next])) --depth;
+      }
+      if (!isAlternative(peek())) {
+        expression(out, false, next);
+        continue;
+      }
+      Docs one;
+      gap(one, Gap::Line);
+      token(one);
+      gap(one, Gap::Space);
+      expression(one, false, next);
+      rest.push_back(group(std::move(one)));
+    }
+    out.push_back(indent(std::move(rest)));
   }
 
   // Prints f"{a} and {b}". Its values stay on one line, because a break inside the
