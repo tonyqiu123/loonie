@@ -588,6 +588,29 @@ TEST(rotation_joins_the_ways_back) {
   CHECK_EQ(branches({"simplify-cfg", "loop-rotation"}), 3u);
 }
 
+// Otherwise a change in one function would move all those behind it.
+TEST(emit_aligns_functions) {
+  std::string text = "fn f(n: int) -> int { if n < 2 { return n; } return f(n - 1) + f(n - 2); }"
+                     " print(f(9));";
+  for (const native::Target* target : {&native::arm64(native::Target::System::MacOS),
+                                       &native::x64(native::Target::System::Linux)}) {
+    for (bool debugInfo : {false, true}) {
+      Session session({}, std::cout);
+      native::Listing listing = native::compileToAssembly(
+          session, session.add("test", text), {.debugInfo = debugInfo}, *target);
+      CHECK_EQ(listing.functions.size(), 2u);
+      for (const auto& part : listing.functions) {
+        size_t aligned = 0;
+        for (const ir::Line& line : part.lines) {
+          if (line.text == "  .p2align 6") ++aligned;
+          if (line.text.ends_with(":") && line.text.find("loonie_fn_") != std::string::npos) break;
+        }
+        CHECK(aligned > 0);
+      }
+    }
+  }
+}
+
 // Besides the lines that only describe it, the program is the same.
 TEST(debug_information_changes_no_code) {
   std::string text = "fn half(x: int) -> int { return x / 2; } fn sum(xs: [int]) -> int {"

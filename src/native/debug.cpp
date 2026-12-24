@@ -145,7 +145,8 @@ class DebugWriter {
     out_.entry(dwarf::Function);
     out_.text(function.name);
     declaration(function);
-    out_.line(std::format(".quad {}, {} - {}", start, end, start));
+    std::string length = out_.distance(start, end);
+    out_.line(std::format(".quad {}, {}", start, length));
     out_.expression(dwarf::framePointer(target_));
     for (size_t i = 0; i < function.locals.size(); ++i) {
       if (isEverywhere(function.locals[i])) variable(function, i, part.variables);
@@ -188,7 +189,8 @@ class DebugWriter {
     out_.offset(table, out_.local("ranges", 0));
     ranges_ += table + ":\n";
     for (const Range& range : ranges) {
-      ranges_ += std::format("  .quad {0} - {2}, {1} - {2}\n", range.from, range.to, begin());
+      ranges_ += std::format("  .quad {}, {}\n", out_.distance(begin(), range.from),
+                             out_.distance(begin(), range.to));
     }
     ranges_ += "  .quad 0, 0\n";
   }
@@ -286,7 +288,8 @@ class DebugWriter {
     out_.text(module_.functions[module_.entry]->source->name);
     out_.text(directory);
     out_.offset(out_.local("line", 0), out_.local("line", 0));
-    out_.line(std::format(".quad {0}, {0}_end - {0}", begin()));
+    std::string length = out_.distance(begin(), begin() + "_end");
+    out_.line(std::format(".quad {}, {}", begin(), length));
     for (int callee : inlined_) {
       out_.label(out_.local("inlined", callee));
       out_.entry(dwarf::InlinedFunction);

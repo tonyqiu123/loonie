@@ -290,6 +290,11 @@ std::string siteLabel(const MFunction& function, int position, const Target& tar
                      function.source->index, position);
 }
 
+// Each function starts at a multiple of 64 bytes, the size of a cache line. Processors load and
+// predict code in such blocks: on a Neoverse N2, the same function took 95 ms or 143 ms, and
+// only its place was different. A change in one function must not decide that for all others.
+constexpr const char* kAlignment = "  .p2align 6";
+
 Listing generate(const ir::Module& module, const Target& target) {
   Listing listing;
   std::vector<MFunction> functions;
@@ -299,9 +304,10 @@ Listing generate(const ir::Module& module, const Target& target) {
     MFunction& out = functions.emplace_back(select(*function, target));
     allocateRegisters(out, target);
     bool isX64 = target.arch == Target::Arch::X64;
+    std::vector<ir::Line> lines = isX64 ? emitX64(out, target) : emitArm64(out, target);
+    lines.insert(lines.begin(), ir::Line{kAlignment});
     listing.functions.push_back(
-        {function->name, isX64 ? emitX64(out, target) : emitArm64(out, target),
-         frameOffset(out, out.firstVariable)});
+        {function->name, std::move(lines), frameOffset(out, out.firstVariable)});
   }
   std::string prefix = target.symbolPrefix();
   listing.data = std::format("  .globl {0}loonie_text_end\n{0}loonie_text_end:\n"
@@ -314,7 +320,7 @@ Listing generate(const ir::Module& module, const Target& target) {
   }
   // The code starts with the label that all offsets in the tables count from.
   std::vector<ir::Line> start = {{"  .text"},
-                                 {"  .p2align 4"},
+                                 {kAlignment},
                                  {std::format("  .globl {}loonie_text", prefix)},
                                  {prefix + "loonie_text:"}};
   if (target.arch == Target::Arch::X64) {

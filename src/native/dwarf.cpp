@@ -113,6 +113,16 @@ void Writer::offset(const std::string& label, const std::string& section) {
   line(isMacOS() ? std::format(".long {} - {}", label, section) : ".long " + label);
 }
 
+std::string Writer::distance(const std::string& from, const std::string& to) {
+  std::string bytes = std::format("{} - {}", to, from);
+  if (!isMacOS()) return bytes;
+  // With aligned code in between, the assembler there leaves the subtraction to others, and
+  // dsymutil does not know how to do it. If the result has a name, the assembler does it.
+  std::string name = local("distance", distances_++);
+  line(std::format(".set {}, {}", name, bytes));
+  return name;
+}
+
 std::string Writer::local(std::string_view name, int number) const {
   return std::format("{}debug_{}_{}", isMacOS() ? "L" : ".L", name, number);
 }

@@ -44,6 +44,8 @@ class Writer {
   void reference(const std::string& label);                 // to another entry
   // Where something is in another section of debug information, which starts at `section`.
   void offset(const std::string& label, const std::string& section);
+  // How many bytes of code are between two labels, to be written as a number.
+  std::string distance(const std::string& from, const std::string& to);
 
   bool isMacOS() const { return target_.system == Target::System::MacOS; }
   // A label that only this file knows.
@@ -56,6 +58,7 @@ class Writer {
  private:
   const Target& target_;
   std::string out_;
+  int distances_ = 0;
 };
 
 // The table that says which values an entry of each kind has.

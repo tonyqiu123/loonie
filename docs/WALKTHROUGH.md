@@ -770,7 +770,7 @@ The contents of all variants are at the same place, and `variant` says which one
 Two things needed care. The collector has to know these places, because a variable can still be
 on the screen when the program does not need its object anymore. And two loops can both have an
 `i`, so each variable is only visible in the code behind its declaration
-([`void blocks` src/native/debug.cpp:223](../src/native/debug.cpp#L223)).
+([`void blocks` src/native/debug.cpp:225](../src/native/debug.cpp#L225)).
 
 **45. How do you divide by 7 without dividing?**
 By multiplying with 2^65 / 7, rounded up, and taking the 128-bit product without its lower
