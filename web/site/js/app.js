@@ -55,14 +55,18 @@ function explain(source) {
 
 function show(result, milliseconds) {
   editor.showDiagnostics(result.diagnostics);
+  const errors = result.diagnostics.length;
   // After an error, the stages it stopped keep their last content and are dimmed.
   const old = new Map(state.stages.map((stage) => [stage.id, stage]));
   state.stages = result.stages.map((stage) =>
-    stage.versions.length || !old.has(stage.id) ? stage : { ...old.get(stage.id), stale: true });
-  const errors = result.diagnostics.length;
-  page.time.textContent = errors
-    ? errorSummary(result.diagnostics)
-    : `All stages took ${milliseconds.toFixed(1)} ms`;
+    stage.versions.length || !errors || !old.has(stage.id) ? stage : { ...old.get(stage.id), stale: true });
+  if (errors) {
+    page.time.textContent = errorSummary(result.diagnostics);
+  } else if (result.refused) {
+    page.time.textContent = `No SSA form and no assembly: ${result.refused}. The program runs in the virtual machine.`;
+  } else {
+    page.time.textContent = `All stages took ${milliseconds.toFixed(1)} ms`;
+  }
   page.time.classList.toggle("bad", errors > 0);
   drawStage();
 }

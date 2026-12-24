@@ -66,6 +66,11 @@ await until("pointing at a value marks its uses", () => {
 find("[data-stage=assembly]").click();
 await until("the assembly opens", () => text("#stage").includes("addsd") && find("#show-changes").closest("label").hidden);
 
+type("assert(1 + 1 == 2, \"sums\");\n");
+await until("a program without native code is no mistake", () =>
+  text("#compile-time").startsWith("No SSA form and no assembly: 'panic' is not supported") && !find(".inline-error") &&
+  find("[data-stage=assembly]").disabled && text("#stage").includes("CALL_LIBRARY"));
+
 type("while true { print(\"again\"); }\n");
 find("#run").click();
 await until("an endless loop shows output and is stopped", () => /^Stopped after/.test(text("#run-state")));

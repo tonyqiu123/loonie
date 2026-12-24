@@ -154,6 +154,7 @@ Json explain(const Source& source) {
   Stage ir("ir", "SSA form", "instructions");
   Stage assembly("assembly", "Assembly", "instructions", Stage::Versions::Alternatives);
   Json::Array errors;
+  std::string refused;
   try {
     Diagnostics diagnostics;
     std::vector<Token> tokens = tokenize(source, diagnostics);
@@ -163,11 +164,15 @@ Json explain(const Source& source) {
     addBytecode(bytecode, source);
     addNativeStages(ir, assembly, source);
   } catch (const CompileError& error) {
-    for (const Diagnostic& diagnostic : error.diagnostics) errors.push_back(diagnosticRow(diagnostic));
+    if (error.diagnostics[0].code == Code::NotInNativeBackend) {
+      refused = error.diagnostics[0].message;
+    } else {
+      for (const auto& diagnostic : error.diagnostics) errors.push_back(diagnosticRow(diagnostic));
+    }
   }
   Json::Array stages;
   for (Stage* stage : {&lexed, &tree, &bytecode, &ir, &assembly}) stages.push_back(std::move(*stage).take());
-  return Json::Object{{"diagnostics", std::move(errors)}, {"stages", std::move(stages)}};
+  return Json::Object{{"diagnostics", std::move(errors)}, {"stages", std::move(stages)}, {"refused", refused}};
 }
 
 }  // namespace loonie
