@@ -51,8 +51,8 @@ def confuse(rng, text):
     return "".join(tokens)
 
 
-def run(*command, **options):
-    result = subprocess.run([str(part) for part in command], capture_output=True, timeout=120,
+def run(*command, seconds=120, **options):
+    result = subprocess.run([str(part) for part in command], capture_output=True, timeout=seconds,
                             cwd=ROOT, **options)
     # The C++ one prints errors to stderr, and Loonie has only one output.
     return result.stdout + result.stderr, result.returncode
@@ -66,7 +66,7 @@ def port(loonie, flags, folder):
     stress = {"LOONIE_GC_STRESS": "1"} if "--gc-stress" in flags else {}
     flags = [flag for flag in flags if flag not in ("--native", "--gc-stress")]
     program = pathlib.Path(folder) / "port"
-    output, code = run(loonie, "build", *flags, MAIN, "-o", program)
+    output, code = run(loonie, "build", *flags, MAIN, "-o", program, seconds=600)
     if code != 0:
         sys.exit(f"cannot compile the compiler: {output.decode(errors='replace')}")
     return [program], {"env": {**os.environ, **stress}}

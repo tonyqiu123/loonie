@@ -57,9 +57,9 @@ text { font: 13px system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--
 <rect class="head" x="700" y="152" width="170" height="26"/>
 <text class="name" x="710" y="169">Tree</text>
 <rect class="box" x="700" y="178" width="170" height="26"/>
-<text class="" x="710" y="195">left: nil</text>
+<text class="" x="710" y="195">left: None</text>
 <rect class="box" x="700" y="204" width="170" height="26"/>
-<text class="" x="710" y="221">right: nil</text>
+<text class="" x="710" y="221">right: None</text>
 <rect class="head" x="700" y="256" width="170" height="26"/>
 <text class="name" x="710" y="273">Tree</text>
 <rect class="box" x="700" y="282" width="170" height="26"/>
