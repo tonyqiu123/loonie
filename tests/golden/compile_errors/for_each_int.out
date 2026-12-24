@@ -10,4 +10,5 @@ error[E305]: cannot loop over bool
   |
 2 | for i, x in true { print(i, x); }
   |             ^~~~
+  = help: it needs a function fn() -> T? for the next item, or iterate(self) to give one
 exit code 65

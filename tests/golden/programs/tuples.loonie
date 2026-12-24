@@ -1,0 +1,83 @@
+// A tuple is a few values that travel together.
+fn divide(a: int, b: int) -> (int, int) { return (a / b, a % b); }
+let (quotient, rest) = divide(17, 5);
+print(quotient, rest, divide(17, 5));
+
+let pair = ("a", 1);
+print(pair.0, pair.1, pair);
+let nested: ((int, float), [char], (bool, string, int?)) = ((1, 2.5), ['x'], (true, "y", None));
+let copy = nested;
+print(nested.0.1, nested.2.1, copy);
+
+// Patterns
+let ((one, _), letters, _) = copy;
+print(one, letters);
+fn describe(point: (int, int)) -> string {
+  return match point {
+    (0, 0) => "the origin",
+    (0, _) | (_, 0) => "on an axis",
+    (x, y) if x == y => f"on the diagonal at {x}",
+    (x, _) => f"somewhere above {x}",
+  };
+}
+for point in [(0, 0), (0, 3), (4, 0), (2, 2), (5, 1)] { print(describe(point)); }
+fn first<A, B>(pair: (A, B)) -> A {
+  let (a, _) = pair;
+  return a;
+}
+print(first(("text", 1)), first(([1, 2], 'c')));
+
+// Loops
+let ages = [("Ada", 36), ("Alan", 41)];
+for (name, age) in ages { print(f"{name} is {age}"); }
+for i, (name, _) in ages { print(i, name); }
+let greeters: [fn() -> string] = [];
+for (name, _) in ages { push(greeters, fn() => "hello " + name); }
+print(greeters[0](), greeters[1]());
+
+// Assigning to several places at once: the whole right side comes first.
+let a = 1;
+let b = 2;
+(a, b) = (b, a + b);
+print(a, b);
+let items = [10, 20, 30];
+(items[0], items[2]) = (items[2], items[0]);
+print(items);
+struct Range { from: int, to: int }
+let range = Range(9, 4);
+(range.from, range.to) = (range.to, range.from);
+print(range);
+
+// Structs that a pattern always fits need no else either.
+let Range(from, to) = range;
+print(to - from);
+
+// Comparing goes from the first item to the last one.
+print((1, "b") == (1, "b"), (1, "b") != (1, "c"), (1, "b") < (1, "c"), (2, 'a') < (1, 'z'));
+print((1, 2, 3) < (1, 2, 4), (1, 2, 3) == (1, 2, 4), [(1, 'a')] == [(1, 'a')]);
+fn largest<T: Ordered>(items: [T]) -> T {
+  let best = items[0];
+  for item in items {
+    if item > best { best = item; }
+  }
+  return best;
+}
+print(largest([(1, 'z'), (3, 'a'), (2, 'm')]));
+print((1, "a").hash() == (1, "a").hash(), (1, "a").hash() == (2, "a").hash());
+
+// In types of functions, in enums and as type arguments
+enum Tree<K, V> { Leaf, Node(Tree<K, V>, (K, V), Tree<K, V>) }
+fn insert<K: Ordered, V>(tree: Tree<K, V>, entry: (K, V)) -> Tree<K, V> {
+  return match tree {
+    Leaf => Node(Leaf, entry, Leaf),
+    Node(left, old, right) => match entry.0 < old.0 {
+      true => Node(insert(left, entry), old, right),
+      false => Node(left, old, insert(right, entry)),
+    },
+  };
+}
+let tree: Tree<string, int> = Leaf;
+for entry in [("m", 1), ("c", 2), ("x", 3)] { tree = insert(tree, entry); }
+print(tree);
+let swap: fn((int, char)) -> (char, int) = fn(p) => (p.1, p.0);
+print(swap((1, 'c')));

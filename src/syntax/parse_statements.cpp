@@ -199,7 +199,7 @@ StmtPtr Parser::statement(bool topLevel) {
   }
   canImport_ = repl_;
   switch (peek().kind) {
-    case Tok::Let: return atPatternLet() ? letElseStatement() : letStatement();
+    case Tok::Let: return atPatternLet() ? patternLetStatement() : letStatement();
     case Tok::Const: return constStatement();
     case Tok::If: return ifStatement();
     case Tok::While: return whileStatement();
@@ -252,25 +252,24 @@ StmtPtr Parser::letStatement() {
   let.init = expression();
   Loc loc = let.name.loc;
   if (at(Tok::Else) && !let.type) {  // let None = ... else { ... }
-    return letElseRest(start, loc, namedPattern(let.name), std::move(let.init));
+    return patternLetRest(start, loc, {namedPattern(let.name), {}, std::move(let.init), {}});
   }
   semicolon("the let statement");
   return makeStmt(start, loc, std::move(let));
 }
 
-StmtPtr Parser::letElseStatement() {
+StmtPtr Parser::patternLetStatement() {
   Position start = begin();
   Loc loc = advance().loc;
-  Pattern first = pattern();
+  LetPatternStmt let{.pattern = pattern(), .type = {}, .init = {}, .elseBlock = {}};
+  if (accept(Tok::Colon)) let.type = type();
   expect(Tok::Equal, "after the pattern");
-  ExprPtr init = expression();
-  return letElseRest(start, loc, std::move(first), std::move(init));
+  let.init = expression();
+  return patternLetRest(start, loc, std::move(let));
 }
 
-StmtPtr Parser::letElseRest(Position start, Loc loc, Pattern pattern, ExprPtr init) {
-  LetElseStmt let{.pattern = std::move(pattern), .init = std::move(init), .elseBlock = {}};
-  expect(Tok::Else, "after the value, because the pattern may not fit");
-  let.elseBlock = block();
+StmtPtr Parser::patternLetRest(Position start, Loc loc, LetPatternStmt let) {
+  if (accept(Tok::Else)) let.elseBlock = block();
   semicolon("the let statement");
   return makeStmt(start, loc, std::move(let));
 }
@@ -327,24 +326,25 @@ StmtPtr Parser::whileStatement() {
 StmtPtr Parser::forStatement() {
   Position start = begin();
   advance();
-  Ident name = identifier("after 'for'");
-  Loc loc = name.loc;
-  std::optional<Ident> second;
-  if (accept(Tok::Comma)) second = identifier("after ','");
+  Loc loc = peek().loc;
+  auto item = [&](std::string_view where) {
+    if (at(Tok::LeftParen)) return pattern();
+    Ident name = identifier(where);
+    return Pattern{.loc = name.loc, .kind = Pattern::Kind::Variable, .name = std::move(name.text)};
+  };
+  ForEachStmt each{.index = {}, .item = item("after 'for'"), .items = {}, .body = {}};
+  bool isName = each.item.kind == Pattern::Kind::Variable;
+  if (isName && accept(Tok::Comma)) {
+    each.index = Ident{loc, std::move(each.item.name)};
+    each.item = item("after ','");
+  }
   expect(Tok::In, "after the loop variable");
-  ExprPtr first = expression();
-  if (!second && accept(Tok::DotDot)) {
-    ForStmt range{.name = std::move(name), .from = std::move(first), .to = {}, .body = {}};
-    range.to = expression();
+  each.items = expression();
+  if (isName && !each.index && accept(Tok::DotDot)) {
+    ForStmt range{.name = {loc, std::move(each.item.name)}, .from = std::move(each.items),
+                  .to = expression(), .body = {}};
     range.body = block();
     return makeStmt(start, loc, std::move(range));
-  }
-  ForEachStmt each{.items = std::move(first)};
-  if (second) {
-    each.index = std::move(name);
-    each.item = std::move(*second);
-  } else {
-    each.item = std::move(name);
   }
   each.body = block();
   return makeStmt(start, loc, std::move(each));
@@ -362,6 +362,14 @@ StmtPtr Parser::expressionStatement() {
   return stmt;
 }
 
+static bool isPlace(const Expr& e, bool canBeTuple) {
+  if (const auto* tuple = std::get_if<TupleLit>(&e.node); tuple && canBeTuple) {
+    return std::ranges::all_of(tuple->items, [](auto& item) { return isPlace(*item, false); });
+  }
+  return std::holds_alternative<Name>(e.node) || std::holds_alternative<Index>(e.node) ||
+         std::holds_alternative<Field>(e.node);
+}
+
 // A statement without its ';'. The arm of a match can be one, too.
 StmtPtr Parser::simpleStatement() {
   Position start = begin();
@@ -376,10 +384,7 @@ StmtPtr Parser::simpleStatement() {
   std::optional<BinaryOp> op = compoundOperator(peek().kind);
   if (!op && !at(Tok::Equal)) return makeStmt(start, loc, ExprStmt{std::move(expr)});
   Token equal = advance();
-  bool canAssign = std::holds_alternative<Name>(expr->node) ||
-                   std::holds_alternative<Index>(expr->node) ||
-                   std::holds_alternative<Field>(expr->node);
-  if (!canAssign) {
+  if (!isPlace(*expr, !op)) {
     fail({Code::CannotAssign, equal.loc,
           std::format("the left side of '{}' cannot be assigned to", equal.text)});
   }

@@ -1,0 +1,101 @@
+error[E301]: the index must be int, but this is string
+ --> container_errors.loonie:6:13
+  |
+6 | print(shelf["x"], shelf[0], shelf[0][0]);
+  |             ^~~
+
+error[E305]: the items of Shelf cannot be set
+ --> container_errors.loonie:7:1
+  |
+7 | shelf[0] = "c";
+  | ^~~~~
+  = help: it has no method set(self, index, value)
+
+error[E305]: the items of Shelf cannot be set
+ --> container_errors.loonie:8:1
+  |
+8 | shelf[1] += "c";
+  | ^~~~~
+  = help: it has no method set(self, index, value)
+
+error[E305]: the items of Shelf cannot be set
+ --> container_errors.loonie:9:7
+  |
+9 | (shelf[0], shelf[1]) = ("d", "e");
+  |       ^
+  = help: it has no method set(self, index, value)
+
+error[E305]: the items of Shelf cannot be set
+ --> container_errors.loonie:9:17
+  |
+9 | (shelf[0], shelf[1]) = ("d", "e");
+  |                 ^
+  = help: it has no method set(self, index, value)
+
+error[E305]: cannot index into Box
+  --> container_errors.loonie:14:7
+   |
+14 | print(box[0]);
+   |       ^~~
+   = help: it has no method at(self, index)
+
+error[E301]: the assigned value must be int, but this is string
+  --> container_errors.loonie:15:10
+   |
+15 | box[0] = "text";
+   |          ^~~~~~
+
+error[E301]: the index must be int, but this is string
+  --> container_errors.loonie:16:5
+   |
+16 | box["x"] = 1;
+   |     ^~~
+
+error[E305]: cannot index into Box
+  --> container_errors.loonie:17:4
+   |
+17 | box[0] += 1;
+   |    ^
+   = help: it has no method at(self, index)
+
+error[E305]: cannot loop over fn() -> int
+  --> container_errors.loonie:22:10
+   |
+22 | for x in count { print(x); }
+   |          ^~~~~
+   = help: it needs a function fn() -> T? for the next item, or iterate(self) to give one
+
+error[E305]: cannot loop over fn(int) -> Option<char>
+  --> container_errors.loonie:23:10
+   |
+23 | for x in chars { print(x); }
+   |          ^~~~~
+   = help: it needs a function fn() -> T? for the next item, or iterate(self) to give one
+
+error[E305]: cannot loop over Shelf
+  --> container_errors.loonie:24:10
+   |
+24 | for x in shelf { print(x); }
+   |          ^~~~~
+   = help: it needs a function fn() -> T? for the next item, or iterate(self) to give one
+
+error[E305]: cannot loop over int
+  --> container_errors.loonie:25:10
+   |
+25 | for x in 5 { print(x); }
+   |          ^
+   = help: write a range, as in for i in 0..n
+
+error[E301]: this pattern is a tuple of 2 items, but the value is Option<(int, int)>
+  --> container_errors.loonie:26:5
+   |
+26 | for (a, b) in [Some((1, 2))] { print(a); }
+   |     ^
+
+error[E309]: cannot assign to loop variable 'x'
+  --> container_errors.loonie:28:17
+   |
+28 | for x in next { x = 1; }
+   |                 ^
+   = help: copy it into a new variable, or use a while loop
+exit code 65

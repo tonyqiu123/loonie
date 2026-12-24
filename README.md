@@ -78,6 +78,8 @@ the largest is 6.0
 - Enums with values inside, `enum Shape { Circle(float), Rect(float, float) }`, and `match` with
   nested patterns. It has to cover every value. `if let`, `while let` and `let ... else` test
   one pattern.
+- Tuples, `let (quotient, rest) = divide(17, 5);`, and `(a, b) = (b, a)` to swap.
+- A type of your own can have items, `grid[(x, y)] = '#'`, and loops can run over it.
 - `T?` for a value that may be missing, `Result<T, E>` for one that may fail, and `?` to hand
   the bad case on to the caller.
 - Builtins: `print`, `len`, `push`, `pop`, `str`, `int`, `float`, `char`, `sqrt`, `clock`.

@@ -132,35 +132,6 @@ ExprPtr Checker::infer(const syntax::Name& n, const syntax::Expr& e, const Type*
   return value;
 }
 
-ExprPtr Checker::infer(const syntax::Index& n, const syntax::Expr& e, const Type*) {
-  ExprPtr object = infer(*n.object);
-  ExprPtr index = expect(*n.index, types_.intType, "the index");
-  const Type* type = object->type;
-  if (type->is(Kind::Array)) {
-    type = type->element;
-  } else if (type->is(Kind::String)) {
-    type = types_.charType;
-  } else if (!type->hasError) {
-    return fail(e, {Code::NotIndexable, object->loc,
-                    std::format("cannot index into {}", type->name)});
-  }
-  return makeExpr(e, type, Index{std::move(object), std::move(index)});
-}
-
-ExprPtr Checker::infer(const syntax::Slice& n, const syntax::Expr& e, const Type*) {
-  ExprPtr object = infer(*n.object);
-  const Type* type = object->type;
-  if (!type->is(Kind::Array) && !type->is(Kind::String) && !type->hasError) {
-    error({Code::NotIndexable, object->loc, std::format("cannot take a slice of {}", type->name)});
-    type = types_.errorType;
-  }
-  Call slice = builtinCallOf(Builtin::Slice, std::move(object));
-  slice.args.push_back(n.from ? expect(*n.from, types_.intType, "the start of the slice")
-                              : makeExpr(e, types_.intType, IntLit{0}));
-  if (n.to) slice.args.push_back(expect(*n.to, types_.intType, "the end of the slice"));
-  return makeExpr(e, type, std::move(slice));
-}
-
 ExprPtr Checker::infer(const syntax::Field& n, const syntax::Expr& e, const Type* expected) {
   if (std::optional<Callee> callee = calleeOf(e, expected)) return valueOf(*callee, e, expected);
   return fieldOf(infer(*n.object), n, e, false);
@@ -219,6 +190,10 @@ ExprPtr Checker::infer(const syntax::ArrayLit& n, const syntax::Expr& e, const T
     if (!element) element = array.items[0]->type;
   }
   return makeExpr(e, types_.array(element), std::move(array));
+}
+
+ExprPtr Checker::infer(const syntax::TupleLit& n, const syntax::Expr& e, const Type* expected) {
+  return callOf({tupleOf(n.items.size(), e.loc)}, e, n.items, e, expected);
 }
 
 ExprPtr Checker::infer(const syntax::ArrayFill& n, const syntax::Expr& e, const Type* expected) {

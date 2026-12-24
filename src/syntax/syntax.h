@@ -66,14 +66,15 @@ struct Index { ExprPtr object, index; };
 struct Slice { ExprPtr object, from, to; };  // object[from..to]; both may be null
 struct Field { ExprPtr object; Ident name; };
 struct ArrayLit { std::vector<ExprPtr> items; };
+struct TupleLit { std::vector<ExprPtr> items; };  // (a, b), at least two
 struct ArrayFill { ExprPtr value, count; };  // [value; count]
 struct Lambda { std::unique_ptr<Function> function; };
 struct Match { ExprPtr subject; std::vector<Arm> arms; };
 struct Try { ExprPtr operand; };  // operand?
 
 using ExprNode = std::variant<IntLit, FloatLit, BoolLit, CharLit, StringLit, Interpolation, NilLit,
-                              Name, Unary, Binary, Call, Index, Slice, Field, ArrayLit, ArrayFill,
-                              Lambda, Match, Try>;
+                              Name, Unary, Binary, Call, Index, Slice, Field, ArrayLit, TupleLit,
+                              ArrayFill, Lambda, Match, Try>;
 
 struct Expr {
   Loc loc;      // where errors point: the operator of a + b, the name in f(x)
@@ -83,12 +84,13 @@ struct Expr {
 
 // A type as written, before struct names are looked up.
 struct Type {
-  enum class Kind { Named, Array, Function };
+  enum class Kind { Named, Array, Tuple, Function };
   Loc loc;
   Kind kind = Kind::Named;
   std::string name;           // Named, and see Path for the module
   std::string module;
-  // Named: what is between < and >. Array: the element. Function: the parameters.
+  // Named: what is between < and >. Array: the element. Tuple: the items. Function: the
+  // parameters.
   std::vector<Type> args;
   std::vector<Type> returns;  // Function: zero or one return type.
 };
@@ -96,7 +98,7 @@ struct Type {
 // What a value is compared with in a match. A name that starts with a capital letter is
 // a variant, a struct or a constant. Any other name is a new variable that takes the value.
 struct Pattern {
-  enum class Kind { Any, Variable, Literal, Variant, OneOf };
+  enum class Kind { Any, Variable, Literal, Variant, Tuple, OneOf };
   Loc loc;
   Kind kind = Kind::Any;  // written as _
   std::string name;            // Variable, Variant
@@ -104,7 +106,7 @@ struct Pattern {
   Loc ownerLoc;
   bool hasParts = false;       // Variant: whether it is written with ( )
   ExprPtr literal;             // Literal
-  std::vector<Pattern> parts;  // Variant: one per payload value. OneOf: a | b | c
+  std::vector<Pattern> parts;  // Variant: one per payload value. Tuple: its items. OneOf: a | b
 };
 
 // `pattern if guard => value`, or `=> { body }`. The guard may be null.
@@ -139,22 +141,28 @@ struct ImportStmt {
 };
 struct LetStmt { Ident name; std::optional<Type> type; ExprPtr init; };
 struct ConstStmt { Ident name; std::optional<Type> type; ExprPtr init; };
-// `target = value`, or `target op= value` when `compound` is set.
+// `target = value`, or `target op= value` when `compound` is set. The target of the first
+// can be a TupleLit of places.
 struct AssignStmt {
   struct Compound { BinaryOp op; Loc loc; };
   ExprPtr target, value;
   std::optional<Compound> compound;
 };
 struct ExprStmt { ExprPtr expr; };
-// let Some(x) = init else { ... }; the block has to leave.
-struct LetElseStmt { Pattern pattern; ExprPtr init; Block elseBlock; };
+// let (a, b) = init; or let Some(x) = init else { ... }; where the block has to leave.
+struct LetPatternStmt {
+  Pattern pattern;
+  std::optional<Type> type;
+  ExprPtr init;
+  std::optional<Block> elseBlock;
+};
 struct IfStmt { ExprPtr condition; Block thenBlock, elseBlock; };
 struct IfLetStmt { Pattern pattern; ExprPtr value; Block thenBlock, elseBlock; };
 struct WhileStmt { ExprPtr condition; Block body; };
 struct WhileLetStmt { Pattern pattern; ExprPtr value; Block body; };
 struct ForStmt { Ident name; ExprPtr from, to; Block body; };
-// for item in items, or for index, item in items
-struct ForEachStmt { std::optional<Ident> index; Ident item; ExprPtr items; Block body; };
+// for item in items, or for index, item in items. The item can be a tuple pattern.
+struct ForEachStmt { std::optional<Ident> index; Pattern item; ExprPtr items; Block body; };
 struct ReturnStmt { ExprPtr value; };  // value may be null
 struct BlockStmt { Block body; };
 struct BreakStmt {};
@@ -176,10 +184,10 @@ struct ImplStmt {
 // interface Ordered { fn compare(self, other: Self) -> int; }, functions without a body
 struct InterfaceStmt { Ident name; std::vector<std::unique_ptr<Function>> functions; };
 
-using StmtNode = std::variant<ImportStmt, LetStmt, LetElseStmt, ConstStmt, AssignStmt, ExprStmt, IfStmt,
-                              IfLetStmt, WhileStmt, WhileLetStmt, ForStmt, ForEachStmt, ReturnStmt,
-                              BlockStmt, BreakStmt, ContinueStmt, FnStmt, StructStmt, EnumStmt,
-                              ImplStmt, InterfaceStmt>;
+using StmtNode =
+    std::variant<ImportStmt, LetStmt, LetPatternStmt, ConstStmt, AssignStmt, ExprStmt, IfStmt,
+                 IfLetStmt, WhileStmt, WhileLetStmt, ForStmt, ForEachStmt, ReturnStmt, BlockStmt,
+                 BreakStmt, ContinueStmt, FnStmt, StructStmt, EnumStmt, ImplStmt, InterfaceStmt>;
 
 struct Stmt {
   Loc loc;  // the declared name if there is one, or else the first token

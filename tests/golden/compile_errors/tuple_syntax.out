@@ -1,0 +1,36 @@
+error[E108]: the left side of '=' cannot be assigned to
+ --> tuple_syntax.loonie:3:8
+  |
+3 | (a, 1) = (1, 2);
+  |        ^
+
+error[E108]: the left side of '+=' cannot be assigned to
+ --> tuple_syntax.loonie:4:8
+  |
+4 | (a, b) += (1, 2);
+  |        ^~
+
+error[E106]: expected an expression, found ')'
+ --> tuple_syntax.loonie:5:17
+  |
+5 | let single = (1,);
+  |                 ^
+
+error[E106]: expected an expression, found ')'
+ --> tuple_syntax.loonie:6:13
+  |
+6 | let none = ();
+  |             ^
+
+error[E107]: expected a type, found ')'
+ --> tuple_syntax.loonie:7:12
+  |
+7 | let type: () = 1;
+  |            ^
+
+error[E105]: expected a name here, found '('
+  --> tuple_syntax.loonie:10:6
+   |
+10 | fn f((a, b): (int, int)) {}
+   |      ^
+exit code 65

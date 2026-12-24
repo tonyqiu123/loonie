@@ -1,0 +1,28 @@
+struct Shelf { books: [string] }
+impl Shelf {
+  fn at(self, i: int) -> string { return self.books[i]; }
+}
+let shelf = Shelf(["a", "b"]);
+print(shelf["x"], shelf[0], shelf[0][0]);
+shelf[0] = "c";
+shelf[1] += "c";
+(shelf[0], shelf[1]) = ("d", "e");
+
+struct Box { value: int }
+impl Box { fn set(self, i: int, value: int) { self.value = value + i; } }
+let box = Box(1);
+print(box[0]);
+box[0] = "text";
+box["x"] = 1;
+box[0] += 1;
+box[0] = 5;
+
+fn count() -> int { return 1; }
+fn chars(n: int) -> char? { return None; }
+for x in count { print(x); }
+for x in chars { print(x); }
+for x in shelf { print(x); }
+for x in 5 { print(x); }
+for (a, b) in [Some((1, 2))] { print(a); }
+fn next() -> int? { return None; }
+for x in next { x = 1; }

@@ -171,6 +171,16 @@ TEST(format_newer_syntax) {
            "print(\n  f\"{" + name + " + " + name + "} and {" + name + "}\",\n  1,\n);\n");
 }
 
+TEST(format_tuples) {
+  CHECK_EQ(formatted("let (a,b)=( 1 , 2 );( a , b )=(b,a);for i,(k,v) in e{print(k, v . 0 . 1);}"),
+           "let (a, b) = (1, 2);\n(a, b) = (b, a);\nfor i, (k, v) in e { print(k, v.0.1); }\n");
+  CHECK_EQ(formatted("fn f(p:( int,int ))->( int,string )? { return Some( (1,\"a\") ); }"),
+           "fn f(p: (int, int)) -> (int, string)? { return Some((1, \"a\")); }\n");
+  std::string name(40, 'x');
+  CHECK_EQ(formatted("let t: (" + name + ", " + name + ", int) = f();"),
+           "let t: (\n  " + name + ",\n  " + name + ",\n  int,\n) = f();\n");
+}
+
 TEST(format_needs_valid_syntax) {
   std::string message;
   try {

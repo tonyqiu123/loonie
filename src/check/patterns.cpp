@@ -38,6 +38,7 @@ Pattern Checker::check(const syntax::Pattern& p, const Type* type, bool canDecla
       break;
     case syntax::Pattern::Kind::Literal: return checkLiteral(*p.literal, type, p.loc);
     case syntax::Pattern::Kind::Variant: return checkVariant(p, type, canDeclare);
+    case syntax::Pattern::Kind::Tuple: return checkTuple(p, type, canDeclare);
     case syntax::Pattern::Kind::OneOf:
       result.kind = Pattern::Kind::OneOf;
       for (const syntax::Pattern& part : p.parts) {
@@ -62,6 +63,24 @@ Pattern Checker::checkLiteral(const syntax::Expr& e, const Type* type, Loc loc) 
     return result;
   }
   result.literal = literalOf(*literal);
+  return result;
+}
+
+Pattern Checker::checkTuple(const syntax::Pattern& p, const Type* type, bool canDeclare) {
+  Pattern result{.kind = Pattern::Kind::Variant, .loc = p.loc};
+  bool fits = type->isTuple() && type->fields.size() == p.parts.size();
+  if (!fits && !type->hasError) {
+    error({Code::WrongType, p.loc,
+           std::format("this pattern is a tuple of {} items, but the value is {}", p.parts.size(),
+                       type->name)});
+  }
+  result.hasError = !fits;
+  // Checks the parts even if they do not belong to anything, for their variables.
+  for (size_t i = 0; i < p.parts.size(); ++i) {
+    const Type* item = fits ? type->fields[i].type : types_.errorType;
+    result.parts.push_back(check(p.parts[i], item, canDeclare));
+    result.hasError |= result.parts.back().hasError;
+  }
   return result;
 }
 

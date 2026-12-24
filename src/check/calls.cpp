@@ -91,7 +91,8 @@ ExprPtr Checker::builtinCall(const syntax::Call& call, const syntax::Expr& e, Bu
 
 ExprPtr Checker::libraryCall(const Symbol& symbol, const syntax::Call& call,
                              const syntax::Expr& e) {
-  Call result{Call::Target::Library, nullptr, arguments(call, e.loc, symbol.name, symbol.type->params)};
+  std::vector<ExprPtr> args = arguments(call, e.loc, symbol.name, symbol.type->params);
+  Call result{Call::Target::Library, nullptr, std::move(args)};
   result.library = symbol.library;
   if (libraryFunctions()[symbol.library].neverReturns) reachable_ = false;
   return makeExpr(e, symbol.type->returnType, std::move(result));

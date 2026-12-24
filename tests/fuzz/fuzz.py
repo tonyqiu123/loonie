@@ -42,6 +42,8 @@ ENUMS = {
     "Result<int, string>": [("Ok", ["int"]), ("Err", ["string"])],
 }
 
+TUPLES = {"(int, string)": ["int", "string"], "(char, Color)": ["char", "Color"]}
+
 # What every generated program can use.
 DECLARATIONS = """\
 struct Pair { a: int, b: string, next: Pair }
@@ -67,6 +69,15 @@ impl<A, B> Two<A, B> {
   fn swapped(self) -> Two<B, A> { return Two(self.second, self.first); }
   fn of(a: A, b: B) -> Two<A, B> { return Two(a, b); }
 }
+struct Cells { items: [int] }
+impl Cells {
+  fn at(self, i: int) -> int { return self.items[i & 1]; }
+  fn set(self, i: int, value: int) { self.items[i & 1] = value; }
+  fn iterate(self) -> fn() -> (int, int)? {
+    let i = -1;
+    return fn() -> (int, int)? { i += 1; if i > 1 { return None; } return Some((i, self[i])); };
+  }
+}
 fn isFirst<T: Ordered>(a: T, b: T) -> bool { return a < b && !(b <= a); }
 fn identity<T>(x: T) -> T { return x; }
 fn apply<T, U>(x: T, f: fn(T) -> U) -> U { return f(x); }
@@ -85,8 +96,8 @@ LITERALS = {
 class Generator:
     """Builds one random, type-correct program that always ends."""
 
-    TYPES = ["int", "float", "bool", "char", "string", "[int]", "[string]", "Pair", "fn(int) -> int",
-             *ENUMS]
+    TYPES = ["int", "float", "bool", "char", "string", "[int]", "[string]", "Pair", "Cells",
+             "fn(int) -> int", *ENUMS, *TUPLES]
 
     def __init__(self, rng, module):
         self.rng = rng
@@ -125,6 +136,10 @@ class Generator:
             return "[" + ", ".join(self.literal("string") for _ in range(r.randint(1, 3))) + "]"
         if type_ == "Pair":
             return f'Pair({self.literal("int")}, {self.literal("string")}, nil)'
+        if type_ == "Cells":
+            return f'Cells([{self.literal("int")}, {self.literal("int")}])'
+        if type_ in TUPLES:
+            return f"({', '.join(self.literal(t) for t in TUPLES[type_])})"
         if type_ in ENUMS:
             name, inside = r.choice([v for v in ENUMS[type_] if type_ not in v[1]])
             return self.variant(type_, name, [self.literal(t) for t in inside])
@@ -141,11 +156,13 @@ class Generator:
         """A random pattern. Adds its variables to `names`, or has none if that is None."""
         r = self.rng
         kind = r.random()
-        if kind < 0.2 + 0.2 * depth or type_ not in ENUMS and type_ not in LITERALS:
+        if kind < 0.2 + 0.2 * depth or type_ not in (*ENUMS, *LITERALS, *TUPLES):
             if names is None or r.random() < 0.3:
                 return "_"
             names.append((self.fresh("m"), type_, True))
             return names[-1][0]
+        if type_ in TUPLES:
+            return f"({', '.join(self.pattern(t, names, depth + 1) for t in TUPLES[type_])})"
         if type_ in LITERALS:
             # Two of them are never the same, or the second could never match.
             return " | ".join(r.sample(LITERALS[type_], 2 if kind > 0.9 else 1))
@@ -179,7 +196,7 @@ class Generator:
 
     def match(self, type_, depth):
         """A match whose value has the type. An arm can also leave a loop."""
-        subject = self.rng.choice([*ENUMS, *ENUMS, *LITERALS])
+        subject = self.rng.choice([*ENUMS, *ENUMS, *LITERALS, *TUPLES])
         def value():
             if self.can_break and self.rng.random() < 0.1:
                 return self.rng.choice(["break", "continue"])
@@ -224,6 +241,10 @@ class Generator:
         if type_ in ENUMS:
             name, inside = r.choice(ENUMS[type_])
             return self.variant(type_, name, [e(t) for t in inside])
+        if type_ in TUPLES:
+            return f"({', '.join(e(t) for t in TUPLES[type_])})"
+        if type_ == "Cells":
+            return f"Cells([{e('int')}, {e('int')}])"
         if type_ == "int":
             divisor = e("int") if r.random() < 0.05 else r.choice(["1", "3", "-1", "10"])
             return r.choice([
@@ -235,6 +256,8 @@ class Generator:
                 lambda: f"len({e(r.choice(['string', '[int]', '[string]']))})",
                 lambda: f"{e('[int]')}[{r.choice(['0', '0', '0', '1'])}]",
                 lambda: f"{e('Pair')}.a",
+                lambda: f"{e('(int, string)')}.0",
+                lambda: f"{e('Cells')}[{e('int')}]",
                 lambda: f"{e('Pair')}.plus({e('int')}).a",
                 lambda: f"{e('Color')}.number()",
                 lambda: f"int({e('Color')})",
@@ -255,8 +278,8 @@ class Generator:
         if type_ == "bool":
             t = r.choice(["int", "float", "char"])
             # These go through the methods equals and compare.
-            equal = r.choice(["[int]", "[string]", "int?", "string?", "Result<int, string>"])
-            ordered = r.choice(["string", "[int]", "[string]", "Color"])
+            equal = r.choice(["[int]", "[string]", "int?", "string?", "Result<int, string>", *TUPLES])
+            ordered = r.choice(["string", "[int]", "[string]", "Color", "(int, string)"])
             return r.choice([
                 lambda: f"({e(equal)} {r.choice(['==', '!='])} {e(equal)})",
                 lambda: f"({e(ordered)} {r.choice(['<', '<=', '>', '>='])} {e(ordered)})",
@@ -340,7 +363,8 @@ class Generator:
         r = self.rng
         kind = r.choice(["let", "let", "assign", "assign", "compound", "if", "for", "while", "each", "print",
                          "const", "push", "item", "field", "block", "local", "leave", "match", "match",
-                         "if let", "while let", "let else", "early", "assert"])
+                         "if let", "while let", "let else", "early", "assert",
+                         "take apart", "at once"])
         depth = r.randint(1, 3)
         if kind in ("for", "while", "each", "while let") and self.loops >= 2:
             kind = "print"
@@ -364,8 +388,16 @@ class Generator:
             self.scopes.pop()
             return f"for {name} in {start}..{start + r.randint(0, 4)} {{ {body} }}"
         if kind == "each":
-            type_ = r.choice(["string", "[int]", "[string]"])
+            type_ = r.choice(["string", "[int]", "[string]", "Cells"])
             names = [(self.fresh("i"), "int", False)] if r.random() < 0.5 else []
+            if type_ == "Cells":
+                index = f"{names[0][0]}, " if names else ""
+                names += [(self.fresh("x"), "int", False), (self.fresh("x"), "int", False)]
+                items = self.expr(type_, depth)
+                self.scopes.append(names)
+                body = self.block(1, 3, loop=True)
+                self.scopes.pop()
+                return f"for {index}({names[-2][0]}, {names[-1][0]}) in {items} {{ {body} }}"
             names.append((self.fresh("x"), {"string": "char", "[int]": "int", "[string]": "string"}[type_], False))
             items = f"{self.expr(type_, depth)}[..1]"  # short, or the loops would never end
             self.scopes.append(names)
@@ -396,7 +428,7 @@ class Generator:
         if kind == "block":
             return f"{{ {self.block(1, 3)} }}"
         if kind == "match":
-            type_ = r.choice([*ENUMS, *ENUMS, *LITERALS])
+            type_ = r.choice([*ENUMS, *ENUMS, *LITERALS, *TUPLES])
             arms = self.arms(type_, lambda: f"{{ {self.block(0, 2)} }}")
             return f"match {self.expr(type_, depth)} {{ {arms} }}"
         if kind == "if let":
@@ -422,6 +454,19 @@ class Generator:
             text = f"let {pattern} = {value} else {{ {self.block(0, 1)} {r.choice(['break', 'continue'])}; }};"
             self.scopes[-1] += names
             return text
+        if kind == "take apart":
+            type_ = r.choice([*TUPLES])
+            value = self.expr(type_, depth)
+            names = [(self.fresh("m"), t, True) for t in TUPLES[type_]]
+            self.scopes[-1] += names[:1]
+            return f"let ({names[0][0]}, _) = {value};"
+        if kind == "at once":
+            places = [self.pick("int", assignable=True) for _ in range(2)]
+            places += [f"{name}[{self.expr('int', 1)}]" for name in [self.pick("Cells")] if name]
+            places = [place for place in places if place]
+            if len(places) >= 2:
+                left = r.sample(places, 2)
+                return f"({', '.join(left)}) = ({self.expr('int', depth)}, {self.expr('int', depth)});"
         if kind == "early":
             type_, inside = r.choice([("int?", "int"), ("string?", "string"), ("Shape?", "Shape"),
                                       ("Result<int, string>", "int")])
@@ -463,6 +508,7 @@ class Generator:
         if type_ == "int":
             targets += [f"{name}[0]" for name in [self.pick("[int]")] if name]
             targets += [f"{name}.a" for name in [self.pick("Pair")] if name]
+            targets += [f"{name}[{self.expr('int', 1)}]" for name in [self.pick("Cells")] if name]
         targets = [t for t in targets if t]
         if not targets:
             return None

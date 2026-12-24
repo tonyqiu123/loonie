@@ -71,17 +71,31 @@ Pattern Parser::onePattern() {
       result.name = std::move(name.text);
       if (accept(Tok::LeftParen)) {
         result.hasParts = true;
-        do {
-          result.parts.push_back(pattern());
-        } while (accept(Tok::Comma) && !at(Tok::RightParen));
-        expect(Tok::RightParen, "after the patterns");
+        result.parts = patterns();
       }
+      return result;
+    }
+    case Tok::LeftParen: {
+      advance();
+      result.parts = patterns();
+      if (result.parts.size() == 1) return std::move(result.parts[0]);
+      result.kind = Pattern::Kind::Tuple;
       return result;
     }
     default: break;
   }
   fail({Code::ExpectedPattern, token.loc, std::format("expected a pattern, found {}", found()),
         "a pattern is a literal, a name, a variant such as Some(x), or _ for anything"});
+}
+
+// Up to and including the ')'.
+std::vector<Pattern> Parser::patterns() {
+  std::vector<Pattern> result;
+  do {
+    result.push_back(pattern());
+  } while (accept(Tok::Comma) && !at(Tok::RightParen));
+  expect(Tok::RightParen, "after the patterns");
+  return result;
 }
 
 Pattern Parser::namedPattern(const Ident& name) {
@@ -91,9 +105,10 @@ Pattern Parser::namedPattern(const Ident& name) {
   return result;
 }
 
-// let Some(x) = ..., let Shape.Circle(r) = ...
+// let (a, b) = ..., let Some(x) = ..., let Shape.Circle(r) = ...
 bool Parser::atPatternLet() const {
   Token name = peek(1);
+  if (name.kind == Tok::LeftParen) return true;
   Tok after = peek(2).kind;
   return name.kind == Tok::Identifier && startsWithCapital(name.text) &&
          (after == Tok::LeftParen || after == Tok::Dot);

@@ -1,0 +1,125 @@
+error[E301]: the value of 'wrong' must be (int, int), but this is (int, string)
+ --> tuple_errors.loonie:2:25
+  |
+2 | let wrong: (int, int) = pair;
+  |                         ^~~~
+
+error[E301]: the value of 'items' must be (int, string), but this is (int, int)
+ --> tuple_errors.loonie:3:28
+  |
+3 | let items: (int, string) = (1, 2);
+  |                            ^
+
+error[E205]: (int, string) has no field '2'
+ --> tuple_errors.loonie:4:12
+  |
+4 | print(pair.2, pair.first);
+  |            ^
+
+error[E205]: (int, string) has no field 'first'
+ --> tuple_errors.loonie:4:20
+  |
+4 | print(pair.2, pair.first);
+  |                    ^~~~~
+
+error[E309]: tuples cannot be changed in place
+ --> tuple_errors.loonie:5:6
+  |
+5 | pair.0 = 5;
+  |      ^
+  = help: make a new one, or use a struct
+
+error[E301]: this pattern is a tuple of 3 items, but the value is (int, string)
+ --> tuple_errors.loonie:6:5
+  |
+6 | let (a, b, c) = pair;
+  |     ^
+
+error[E404]: this pattern does not fit (_, _)
+ --> tuple_errors.loonie:7:5
+  |
+7 | let (d, 5) = (1, 2);
+  |     ^
+  = help: write else { ... } behind the value, with what to do then
+
+error[E404]: this pattern does not fit None
+ --> tuple_errors.loonie:8:5
+  |
+8 | let Some(e) = Some(1);
+  |     ^~~~
+  = help: write else { ... } behind the value, with what to do then
+
+error[E406]: the block after else has to leave
+ --> tuple_errors.loonie:9:1
+  |
+9 | let (f, Some(g)) = (1, Some(2)) else { print("no"); };
+  | ^~~
+  = help: end it with return, break or continue
+
+error[E306]: cannot tell what 'T' is for this use of 'None'
+  --> tuple_errors.loonie:10:17
+   |
+10 | let empty = (1, None);
+   |                 ^~~~
+   = help: write it out, as in Option<...>.None
+
+error[E302]: operator '<' does not work on (Point, int)
+  --> tuple_errors.loonie:12:21
+   |
+12 | print((Point(1), 2) < (Point(1), 3), (Point(1), 2) == (Point(1), 2));
+   |                     ^
+   = help: it works on 2 or 3 items that have a method 'compare'
+
+error[E302]: operator '==' does not work on (Point, int)
+  --> tuple_errors.loonie:12:52
+   |
+12 | print((Point(1), 2) < (Point(1), 3), (Point(1), 2) == (Point(1), 2));
+   |                                                    ^~
+   = help: it works on 2 or 3 items that have a method 'equals'
+
+error[E302]: operator '==' cannot combine (int, int) and (int, int, int)
+  --> tuple_errors.loonie:13:14
+   |
+13 | print((1, 2) == (1, 2, 3), (1, 2, 3, 4) == (1, 2, 3, 4));
+   |              ^~
+
+error[E302]: operator '==' does not work on (int, int, int, int)
+  --> tuple_errors.loonie:13:41
+   |
+13 | print((1, 2) == (1, 2, 3), (1, 2, 3, 4) == (1, 2, 3, 4));
+   |                                         ^~
+   = help: it works on 2 or 3 items that have a method 'equals'
+
+error[E309]: cannot assign to a constant
+  --> tuple_errors.loonie:15:5
+   |
+15 | (a, LIMIT) = (1, 2);
+   |     ^~~~~
+   = help: declare it with let
+
+error[E301]: the assigned value must be (int, string), but this is (int, int)
+  --> tuple_errors.loonie:18:10
+   |
+18 | (x, y) = (1, 2);
+   |          ^
+
+error[E301]: this pattern is a tuple of 2 items, but the value is int
+  --> tuple_errors.loonie:19:5
+   |
+19 | for (i, j) in [1, 2] { print(i, j); }
+   |     ^
+
+error[E309]: cannot assign to loop variable 'i'
+  --> tuple_errors.loonie:20:26
+   |
+20 | for (i, j) in [(1, 2)] { i = 3; }
+   |                          ^
+   = help: copy it into a new variable, or use a while loop
+
+error[E404]: this match does not cover (_, false)
+  --> tuple_errors.loonie:21:1
+   |
+21 | match (1, true) { (1, _) => print("one"), (_, true) => print("yes") }
+   | ^~~~~
+   = help: add what is missing, or `_ => ...` for everything else
+exit code 65

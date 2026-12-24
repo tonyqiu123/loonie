@@ -50,7 +50,8 @@ add_library(loonie_core STATIC
   src/syntax/parse_match.cpp src/syntax/parse_declarations.cpp
   src/syntax/parse_types.cpp
   src/check/declarations.cpp src/check/statements.cpp src/check/expressions.cpp
-  src/check/calls.cpp src/check/generics.cpp src/check/suggest.cpp src/check/uses.cpp
+  src/check/assignment.cpp src/check/calls.cpp src/check/containers.cpp
+  src/check/generics.cpp src/check/suggest.cpp src/check/uses.cpp
   src/check/types.cpp src/check/methods.cpp src/check/inference.cpp src/check/patterns.cpp src/check/match.cpp
   src/check/decision.cpp src/check/lower_match.cpp src/check/interfaces.cpp
   src/check/operators.cpp

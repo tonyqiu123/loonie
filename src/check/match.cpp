@@ -20,13 +20,18 @@ std::string join(const std::vector<std::string>& items) {
   return text;
 }
 
-// The places in the pattern that name a variable.
 void collectVariables(Pattern& pattern, std::vector<Symbol**>& out) {
   if (pattern.variable) out.push_back(&pattern.variable);
   for (Pattern& part : pattern.parts) collectVariables(part, out);
 }
 
 }  // namespace
+
+std::vector<Symbol**> variablesOf(Pattern& pattern) {
+  std::vector<Symbol**> result;
+  collectVariables(pattern, result);
+  return result;
+}
 
 ExprPtr Checker::infer(const syntax::Match& n, const syntax::Expr& e, const Type* expected) {
   return matchValue(n, e, expected, false);
@@ -130,12 +135,12 @@ ExprPtr Checker::matchValue(const syntax::Match& n, const syntax::Expr& e, const
       arms[i].body.push_back(statement(loc, range, ExprStmt{std::move(values[i])}));
     }
   }
-  std::ranges::move(lower(std::move(subject), std::move(arms), e.loc, true),
+  std::ranges::move(lower(std::move(subject), std::move(arms), e.loc, MatchForm::Match),
                     std::back_inserter(whole.stmts));
   return makeExpr(e, result, std::move(whole));
 }
 
-Block Checker::lower(ExprPtr subject, std::vector<Arm> arms, Loc loc, bool isMatch) {
+Block Checker::lower(ExprPtr subject, std::vector<Arm> arms, Loc loc, MatchForm form) {
   if (subject->type->hasError) return {};
   if (std::ranges::any_of(arms, [](const Arm& arm) { return arm.pattern.hasError; })) return {};
   auto newValue = [&](const std::string& name, const Type* type) {
@@ -145,7 +150,7 @@ Block Checker::lower(ExprPtr subject, std::vector<Arm> arms, Loc loc, bool isMat
   for (const Arm& arm : arms) builder.addArm(arm.pattern, arm.guardSyntax != nullptr);
   Symbol* whole = newValue("subject", subject->type);
   DecisionPtr decision = builder.build(whole);
-  reportCoverage(builder, loc, isMatch);
+  reportCoverage(builder, loc, form);
   if (!builder.uncovered().empty()) return {};
 
   std::vector<MatchLowering::Arm> parts;
@@ -162,7 +167,7 @@ Block Checker::lower(ExprPtr subject, std::vector<Arm> arms, Loc loc, bool isMat
   return lowering.run(*decision, std::move(subject), whole);
 }
 
-void Checker::reportCoverage(const DecisionBuilder& builder, Loc loc, bool isMatch) {
+void Checker::reportCoverage(const DecisionBuilder& builder, Loc loc, MatchForm form) {
   if (builder.isTooLarge()) {
     error({Code::ProgramTooLarge, loc, "this match needs too many tests",
            "take it apart into smaller ones"});
@@ -170,13 +175,20 @@ void Checker::reportCoverage(const DecisionBuilder& builder, Loc loc, bool isMat
   }
   if (!builder.uncovered().empty()) {
     std::string missing = join(builder.uncovered());
+    if (form == MatchForm::Let) {
+      error({Code::NotExhaustive, loc,
+             missing == "_" ? "this pattern does not fit every value"
+                            : std::format("this pattern does not fit {}", missing),
+             "write else { ... } behind the value, with what to do then"});
+      return;
+    }
     error({Code::NotExhaustive, loc,
            missing == "_" ? "this match does not cover every value"
                           : std::format("this match does not cover {}", missing),
            "add what is missing, or `_ => ...` for everything else"});
   }
   for (const Pattern* pattern : builder.unreachable()) {
-    if (isMatch) {
+    if (form == MatchForm::Match) {
       error({Code::UnreachableArm, pattern->loc,
              "this can never match, because the patterns above cover it"});
     } else {
@@ -198,7 +210,8 @@ StmtNode Checker::check(const syntax::IfLetStmt& n, const syntax::Stmt&) {
   bool afterThen = std::exchange(reachable_, before);
   arms[1].body = block(n.elseBlock);
   reachable_ |= afterThen;
-  return BlockStmt{lower(std::move(value), std::move(arms), n.pattern.loc, false)};
+  return BlockStmt{
+      lower(std::move(value), std::move(arms), n.pattern.loc, MatchForm::Condition)};
 }
 
 // while true { match value { pattern => body, _ => break } }
@@ -211,43 +224,54 @@ StmtNode Checker::check(const syntax::WhileLetStmt& n, const syntax::Stmt& s) {
   arms[1].body.push_back(std::make_unique<Stmt>(Stmt{s.loc, s.range, BreakStmt{}}));
   ExprPtr always = makeExpr(*n.value, types_.boolType, BoolLit{true});
   return WhileStmt{std::move(always),
-                   lower(std::move(value), std::move(arms), n.pattern.loc, false)};
+                   lower(std::move(value), std::move(arms), n.pattern.loc, MatchForm::Condition)};
 }
 
 // The variables belong to the scope around the statement, so statements() puts what
-// this returns there without a block. The match works on variables of its own, because a
-// global counts as set from its `let` on, and the block after else can still use functions
-// that read it.
-StmtNode Checker::check(const syntax::LetElseStmt& n, const syntax::Stmt& s) {
-  ExprPtr value = infer(*n.init);
-  bool before = reachable_;
-  std::vector<Arm> arms(2);
-  arms[1].body = block(n.elseBlock);
-  if (reachable_ && before) {
-    error({Code::ArmWithoutValue, s.loc, "the block after else has to leave",
-           "end it with return, break or continue"});
+// this returns there without a block.
+StmtNode Checker::check(const syntax::LetPatternStmt& n, const syntax::Stmt& s) {
+  ExprPtr value = n.type ? expect(*n.init, resolve(*n.type), "the value") : infer(*n.init);
+  std::optional<Block> otherwise;
+  if (n.elseBlock) {
+    bool before = reachable_;
+    otherwise = block(*n.elseBlock);
+    if (reachable_ && before) {
+      error({Code::ArmWithoutValue, s.loc, "the block after else has to leave",
+             "end it with return, break or continue"});
+    }
+    reachable_ = before;
   }
-  reachable_ = before;
-  arms[0].pattern = check(n.pattern, value->type);
-  arms[0].isDeclared = true;
+  return BlockStmt{
+      takeApart(n.pattern, std::move(value), std::move(otherwise), Symbol::Kind::Variable)};
+}
 
-  std::vector<Symbol**> places;
-  collectVariables(arms[0].pattern, places);
+// The match works on variables of its own, because a global counts as set from its `let`
+// on, and the block after else can still use functions that read it.
+Block Checker::takeApart(const syntax::Pattern& pattern, ExprPtr value,
+                         std::optional<Block> otherwise, Symbol::Kind kind) {
+  Range range = value->range;
+  std::vector<Arm> arms(otherwise ? 2 : 1);
+  arms[0].pattern = check(pattern, value->type);
+  arms[0].isDeclared = true;
+  if (otherwise) arms[1].body = std::move(*otherwise);
+
   std::vector<std::pair<Symbol*, Symbol*>> variables;  // the hidden one first
-  for (Symbol** place : places) {
+  for (Symbol** place : variablesOf(arms[0].pattern)) {
     Symbol* symbol = *place;
+    symbol->kind = kind;
     *place = newSymbol(symbol->name, symbol->type, Symbol::Kind::Variable, symbol->loc);
     variables.push_back({*place, symbol});
   }
   // All of them get the same place, because check() sorts the top level by that.
-  BlockStmt result;
+  Block result;
   auto add = [&](StmtNode node) {
-    result.body.push_back(std::make_unique<Stmt>(Stmt{s.loc, s.range, std::move(node)}));
+    result.push_back(std::make_unique<Stmt>(Stmt{pattern.loc, range, std::move(node)}));
   };
   for (auto [hidden, variable] : variables) add(LetStmt{nullptr, hidden});
-  add(BlockStmt{lower(std::move(value), std::move(arms), n.pattern.loc, false)});
+  MatchForm form = arms.size() == 1 ? MatchForm::Let : MatchForm::Condition;
+  add(BlockStmt{lower(std::move(value), std::move(arms), pattern.loc, form)});
   for (auto [hidden, variable] : variables) {
-    ExprPtr read = std::make_unique<Expr>(Expr{hidden->loc, s.range, hidden->type, Name{hidden}});
+    ExprPtr read = std::make_unique<Expr>(Expr{hidden->loc, range, hidden->type, Name{hidden}});
     add(LetStmt{std::move(read), variable});
   }
   return result;

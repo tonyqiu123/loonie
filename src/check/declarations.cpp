@@ -107,15 +107,8 @@ void Checker::declareTypes(const syntax::Block& program) {
   namesSoFar_.reset();
   for (int number : found) declarations_[number].names = namesSoFar();
   for (int number : found) {
-    Declaration& decl = declarations_[number];
-    decl.gives = typeCopy(number, decl.params, decl.loc);
-    if (decl.structure) {
-      Types fields;
-      for (const FieldInfo& field : decl.gives->fields) fields.push_back(field.type);
-      decl.takes.push_back(std::move(fields));
-    }
-    for (const Variant& variant : decl.gives->variants) decl.takes.push_back(variant.payload);
-    recordType(decl);
+    completeType(declarations_[number], number);
+    recordType(declarations_[number]);
   }
 }
 

@@ -106,6 +106,8 @@ class Checker {
     std::map<Types, Symbol*> functions = {};  // the copies, by type arguments
     std::map<Types, const Type*> types = {};
     bool isEndless = false;  // needs copies without end, which has been reported
+
+    bool isTuple() const { return name.empty(); }
   };
 
   // Type parameters have names while the declaration they belong to is checked.
@@ -162,6 +164,8 @@ class Checker {
   const Declaration* typeNamed(const std::string& name, const std::string& module = "") const;
   void declareFields(const std::vector<syntax::Param>& fields, Type& type);
   void declareVariants(const std::vector<syntax::EnumStmt::Variant>& variants, Type& type);
+  void completeType(Declaration& decl, int number);
+  int tupleOf(size_t size, Loc loc);
   const Type* typeCopy(int number, const Types& args, Loc loc);
   const Type* resolve(const syntax::Type& syntax);
   const Type* resolveNamed(const syntax::Type& syntax);
@@ -253,8 +257,30 @@ class Checker {
   StmtNode check(const syntax::InterfaceStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::IfLetStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::WhileLetStmt& n, const syntax::Stmt& s);
-  StmtNode check(const syntax::LetElseStmt& n, const syntax::Stmt& s);
+  StmtNode check(const syntax::LetPatternStmt& n, const syntax::Stmt& s);
+
+  // Assignments (assignment.cpp)
+  struct Place {
+    const syntax::Expr* syntax;
+    ExprPtr target = {};
+    const Type* type = nullptr;  // of the value, or null after an error
+    // For x[i] = v that stands for x.set(i, v): `target` is only x.
+    int set = -1;
+    ExprPtr index = {};
+  };
   bool canAssign(const Expr& target, Loc loc);
+  Place placeOf(const syntax::Expr& e, Loc loc);
+  StmtNode store(Place place, ExprPtr value);
+  StmtNode assignTuple(const syntax::AssignStmt& n, const syntax::TupleLit& target,
+                       const syntax::Stmt& s);
+  StmtNode changeItem(Place place, const syntax::AssignStmt& n, const syntax::Stmt& s);
+
+  // Things with items (containers.cpp)
+  bool usesMethods(const Type* type) const;
+  int itemMethod(const Type* type, const std::string& name, size_t params);
+  ExprPtr itemOf(ExprPtr object, const syntax::Index& n, const syntax::Expr& e);
+  ExprPtr callItem(ExprPtr object, ExprPtr index, const syntax::Expr& e);
+  StmtNode loopOverCalls(const syntax::ForEachStmt& n, ExprPtr items);
 
   // Match and patterns (match.cpp, patterns.cpp, lower_match.cpp)
   struct Arm {
@@ -269,13 +295,17 @@ class Checker {
   Arm startArm(const syntax::Pattern& pattern, const Type* type);
   Pattern check(const syntax::Pattern& p, const Type* type, bool canDeclare = true);
   Pattern checkVariant(const syntax::Pattern& p, const Type* type, bool canDeclare);
+  Pattern checkTuple(const syntax::Pattern& p, const Type* type, bool canDeclare);
   Pattern checkLiteral(const syntax::Expr& e, const Type* type, Loc loc);
   ExprPtr matchValue(const syntax::Match& n, const syntax::Expr& e, const Type* expected,
                      bool isStatement);
-  Block matchPattern(const syntax::Pattern& pattern, const syntax::Expr& value,
-                     const syntax::Block& body, Block otherwise);
-  Block lower(ExprPtr subject, std::vector<Arm> arms, Loc loc, bool isMatch);
-  void reportCoverage(const DecisionBuilder& builder, Loc loc, bool isMatch);
+  // Declares the variables of the pattern in the current scope. Without `otherwise` the
+  // pattern has to fit every value.
+  Block takeApart(const syntax::Pattern& pattern, ExprPtr value, std::optional<Block> otherwise,
+                  Symbol::Kind kind);
+  enum class MatchForm { Match, Condition, Let };
+  Block lower(ExprPtr subject, std::vector<Arm> arms, Loc loc, MatchForm form);
+  void reportCoverage(const DecisionBuilder& builder, Loc loc, MatchForm form);
 
   // Expressions (expressions.cpp). `expected` is the type that the surroundings
   // ask for, or null. It is a hint: the caller compares the types.
@@ -296,6 +326,7 @@ class Checker {
   ExprPtr infer(const syntax::Slice& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::Field& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::ArrayLit& n, const syntax::Expr& e, const Type* expected);
+  ExprPtr infer(const syntax::TupleLit& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::ArrayFill& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::Lambda& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::Match& n, const syntax::Expr& e, const Type* expected);
@@ -337,6 +368,8 @@ class Checker {
   std::deque<Interface> interfaces_;
   std::unordered_map<const Type*, std::vector<int>> bounds_;  // interfaces of type parameters
   std::set<std::pair<const Type*, int>> asking_;              // what fitsInterface() is asking
+  std::map<size_t, int> tuples_;                 // the numbers of their declarations, by size
+  std::deque<syntax::StructStmt> tupleSyntax_;
   int preludeFile_ = -1;
   Names prelude_;  // what every file starts with
   std::vector<std::shared_ptr<const Names>> modules_;
@@ -371,6 +404,9 @@ inline bool contains(const std::vector<const Type*>& types, const Type* type) {
   return std::ranges::find(types, type) != types.end();
 }
 
+// The places in the pattern that name a variable.
+std::vector<Symbol**> variablesOf(Pattern& pattern);
+
 inline ExprPtr makeExpr(const syntax::Expr& e, const Type* type, ExprNode node) {
   return std::make_unique<Expr>(Expr{e.loc, e.range, type, std::move(node)});
 }
@@ -379,7 +415,8 @@ inline ExprPtr makeExpr(const syntax::Expr& e, const Type* type, ExprNode node) 
 bool mentions(const Type* type, const Type* param);
 // The help line for a value of type `got` where `want` is needed, or "".
 std::string conversionHelp(const Type* want, const Type* got);
-// "Pair<int, bool>", or just the name if there are no arguments
+// "Pair<int, bool>", or just the name if there are no arguments. Without a name it is the
+// tuple "(int, bool)".
 std::string withArguments(const std::string& name, const std::vector<const Type*>& args);
 // "1 argument", "2 arguments"
 inline std::string count(size_t number, std::string_view what) {

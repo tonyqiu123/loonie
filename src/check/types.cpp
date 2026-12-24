@@ -21,7 +21,7 @@ std::string withArguments(const std::string& name, const std::vector<const Type*
   if (args.empty()) return name;
   std::string text;
   for (const Type* arg : args) text += (text.empty() ? "" : ", ") + arg->name;
-  return name + "<" + text + ">";
+  return name.empty() ? "(" + text + ")" : name + "<" + text + ">";
 }
 
 bool mentions(const Type* type, const Type* param) {
@@ -42,6 +42,11 @@ const Checker::Declaration* Checker::typeNamed(const std::string& name,
 const Type* Checker::resolve(const syntax::Type& syntax) {
   switch (syntax.kind) {
     case syntax::Type::Kind::Array: return types_.array(resolve(syntax.args[0]));
+    case syntax::Type::Kind::Tuple: {
+      Types items = resolve(syntax.args);
+      if (std::ranges::any_of(items, &Type::hasError)) return types_.errorType;
+      return typeCopy(tupleOf(items.size(), syntax.loc), items, syntax.loc);
+    }
     case syntax::Type::Kind::Function:
       return types_.function(resolve(syntax.args), syntax.returns.empty()
                                                        ? types_.voidType
@@ -125,6 +130,37 @@ const Type* Checker::signature(const syntax::Function& fn, const Type* self) {
 }
 
 // --- Structs and enums ---
+
+// What a call takes and gives, when the types inside are known.
+void Checker::completeType(Declaration& decl, int number) {
+  decl.gives = typeCopy(number, decl.params, decl.loc);
+  if (decl.structure) {
+    Types fields;
+    for (const FieldInfo& field : decl.gives->fields) fields.push_back(field.type);
+    decl.takes.push_back(std::move(fields));
+  }
+  for (const Variant& variant : decl.gives->variants) decl.takes.push_back(variant.payload);
+}
+
+// The declaration of (T0, T1), as if somebody had written struct <T0, T1> { 0: T0, 1: T1 }.
+// So nothing else has to know how a tuple is made, copied, printed or matched.
+int Checker::tupleOf(size_t size, Loc loc) {
+  if (auto found = tuples_.find(size); found != tuples_.end()) return found->second;
+  syntax::StructStmt& syntax = tupleSyntax_.emplace_back();
+  syntax.name.loc = loc;
+  for (size_t i = 0; i < size; ++i) {
+    std::string param = std::format("T{}", i);
+    syntax.typeParams.push_back({loc, param, {}});
+    syntax.fields.push_back({{loc, std::to_string(i)}, syntax::Type{.loc = loc, .name = param}});
+  }
+  int number = newDeclaration(syntax.name, syntax.typeParams);
+  tuples_[size] = number;
+  Declaration& decl = declarations_[number];
+  decl.structure = &syntax;
+  decl.names = namesSoFar();
+  completeType(decl, number);
+  return number;
+}
 
 const Type* Checker::typeCopy(int number, const Types& args, Loc loc) {
   Declaration& decl = declarations_[number];
