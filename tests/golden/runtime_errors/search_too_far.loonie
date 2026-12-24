@@ -1,0 +1,17 @@
+// The first index is the largest int. Behind the check that fails, nothing can be right about it,
+// and the compiler must not stumble over that when it looks for checks to remove.
+fn search(v: [int]) -> int {
+  let t = 0;
+  let i = 0;
+  let j = 9223372036854775807;
+  let rounds = 0;
+  while i <= j {
+    let m = i + j;
+    t = t * 3 + v[m];
+    if v[m] < 23 { i = m + 1; } else { j = m; }
+    rounds += 1;
+    if rounds > 9 { break; }
+  }
+  return t + i;
+}
+print(search([2, 3, 5, 7, 11]));

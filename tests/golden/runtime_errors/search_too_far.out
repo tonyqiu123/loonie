@@ -1,0 +1,9 @@
+runtime error: index 9223372036854775807 is out of range for an array of length 5
+  --> search_too_far.loonie:10:18
+   |
+10 |     t = t * 3 + v[m];
+   |                  ^
+stack trace, most recent call first:
+  at search (search_too_far.loonie:10:18)
+  at script (search_too_far.loonie:17:7)
+exit code 70

@@ -238,6 +238,9 @@ int64_t Facts::lowestSoFar(const Instr* value, Point at) {
   return known_.lowest[question] = findLowest(value, at);
 }
 
+// Where the program can never get, what is known can contradict itself, and the lowest value can
+// be above the highest one. So a sum of the lowest ones can overflow although that of the highest
+// ones does not. Any answer is right there, but the sum still has to be calculated safely.
 int64_t Facts::findLowest(const Instr* value, Point at) {
   int64_t best = isLength(value) ? 0 : kMin;
   if (outOfTime()) return best;
@@ -258,9 +261,10 @@ int64_t Facts::findLowest(const Instr* value, Point at) {
     case Op::Add: {
       if (!args[1]->isConst()) {
         // A sum of two that are not negative is not negative if it cannot overflow.
-        int64_t a = lowestSoFar(args[0], at), b = lowestSoFar(args[1], at);
-        if (a >= 0 && b >= 0 && highestSoFar(args[0], at) <= kMax - highestSoFar(args[1], at)) {
-          best = std::max(best, a + b);
+        int64_t a = lowestSoFar(args[0], at), b = lowestSoFar(args[1], at), sum;
+        if (a >= 0 && b >= 0 &&
+            !__builtin_add_overflow(highestSoFar(args[0], at), highestSoFar(args[1], at), &sum)) {
+          best = std::max(best, clampedAdd(a, b));
         }
         break;
       }
@@ -268,7 +272,7 @@ int64_t Facts::findLowest(const Instr* value, Point at) {
       int64_t from = lowestSoFar(args[0], at);
       if (from == kMin) break;
       if (by < 0 ? from >= kMin - by : highestSoFar(args[0], at) <= kMax - by) {
-        best = std::max(best, from + by);
+        best = std::max(best, clampedAdd(from, by));
       }
       break;
     }
@@ -288,8 +292,9 @@ int64_t Facts::findLowest(const Instr* value, Point at) {
     case Op::Mul: {
       int64_t a = lowestSoFar(args[0], at), b = lowestSoFar(args[1], at), product;
       if (a < 0 || b < 0) break;
-      if (!__builtin_mul_overflow(highestSoFar(args[0], at), highestSoFar(args[1], at), &product)) {
-        best = std::max(best, a * b);
+      if (!__builtin_mul_overflow(highestSoFar(args[0], at), highestSoFar(args[1], at), &product) &&
+          !__builtin_mul_overflow(a, b, &product)) {
+        best = std::max(best, product);
       }
       break;
     }
@@ -358,7 +363,8 @@ int64_t Facts::highestSoFar(const Instr* value, Point at) {
     return assumed->second;
   }
   std::tuple question(value, at.block, at.index, at.next);
-  if (auto known = known_.highest.find(question); known != known_.highest.end()) return known->second;
+  auto known = known_.highest.find(question);
+  if (known != known_.highest.end()) return known->second;
   return known_.highest[question] = findHighest(value, at);
 }
 
@@ -522,7 +528,7 @@ bool Facts::isLess(const Instr* value, int64_t offset, const Instr* limit, Point
   // r.right + (offset - r.offset) < limit.
   if (any(byLeft_, value, at, [&](const Relation& r) {
         return r.right && r.right != limit && offset <= r.offset &&
-               isLess(r.right, offset - r.offset, limit, at);
+               isLess(r.right, clampedAdd(offset, -r.offset), limit, at);
       })) {
     return true;
   }
