@@ -70,6 +70,8 @@ class DebugWriter {
     for (const auto& function : module_.functions) {
       if (function->isUsed) describe(*function, *part++);
     }
+    // Only for debuggers: nothing else needs a way through the frames.
+    if (!isMacOS()) names_ += "  .cfi_sections .debug_frame\n";
     listing_.functions.front().lines.insert(listing_.functions.front().lines.begin(),
                                             {names_.substr(0, names_.size() - 1)});
     write(directory);
@@ -81,6 +83,22 @@ class DebugWriter {
   // Counts from 1, in the order of the .file lines.
   size_t fileNumber(int file) const {
     return std::ranges::find(files_, file) - files_.begin() + 1;
+  }
+
+  // Where a debugger finds the caller of a function, if it stops at this point. It could guess
+  // that if every function began with making its frame. The numbers are those of the DWARF
+  // standard: the frame pointer is register 29 or 6, the stack pointer 31 or 7. The address
+  // in question is that of the stack pointer in front of the call.
+  std::string whereIsCaller(ir::Frame frame) const {
+    bool isArm = target_.arch == Target::Arch::Arm64;
+    if (frame == ir::Frame::None) {
+      return isArm ? "  .cfi_def_cfa 31, 0\n  .cfi_restore 29\n  .cfi_restore 30"
+                   : "  .cfi_def_cfa 7, 8\n  .cfi_restore 6";
+    }
+    bool isLinked = frame == ir::Frame::Linked;
+    return isArm ? std::format("  .cfi_def_cfa {}, 16\n  .cfi_offset 29, -16\n  .cfi_offset 30, -8",
+                               isLinked ? 29 : 31)
+                 : std::format("  .cfi_def_cfa {}, 16\n  .cfi_offset 6, -16", isLinked ? 6 : 7);
   }
 
   void describe(const ir::Function& function, Listing::Part& part) {
@@ -99,14 +117,20 @@ class DebugWriter {
       for (; open.size() > depth; open.pop_back()) ranges[open.back()].back().to = label;
     };
     std::string start;
+    ir::Frame frame = ir::Frame::None;
     bool isBody = false;  // behind the part that makes the stack frame
     for (ir::Line& line : part.lines) {
       bool isLabel = !line.text.starts_with(' ');
       if (isLabel && start.empty() && line.text.ends_with(symbolOf(function) + ":")) {
         start = line.text.substr(0, line.text.size() - 1);
         lines.push_back(std::move(line));
+        lines.push_back({"  .cfi_startproc"});
         if (function.loc.line > 0) locate(function.loc, "");
         continue;
+      }
+      if (!isLabel && line.frame != frame && !start.empty()) {
+        frame = line.frame;
+        lines.push_back({whereIsCaller(frame)});
       }
       if (line.loc.line > 0) {
         std::vector<int> around;
@@ -130,6 +154,7 @@ class DebugWriter {
     }
     closeTo(0);
     std::string end = newLabel(lines);
+    lines.push_back({"  .cfi_endproc"});
     part.lines = std::move(lines);
 
     entry(Function);

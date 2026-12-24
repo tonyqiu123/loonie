@@ -451,6 +451,7 @@ TEST(debug_information_changes_no_code) {
         for (const auto& part : listing.functions) {
           for (const ir::Line& line : part.lines) {
             bool isExtra = line.text.starts_with("  .loc ") || line.text.starts_with("  .file ") ||
+                           line.text.starts_with("  .cfi_") ||
                            line.text.find("debug_range") != std::string::npos;
             described += isExtra;
             if (!isExtra) code[debugInfo] += line.text + "\n";
@@ -547,6 +548,43 @@ TEST(layout_counting_takes_one_instruction) {
   }
   // Nothing to save if the sum is needed anyway.
   CHECK_EQ(count("let s = r + 1; if v > x { r = s; } r = r ^ s;", arm64, MOp::Add), 2u);
+}
+
+// A call that only returns does not make a stack frame, one that needs it does it once.
+TEST(early_exit_makes_no_frame) {
+  auto emitted = [](const std::string& text, const native::Target& target) {
+    Session session({}, std::cout);
+    native::Listing listing =
+        native::compileToAssembly(session, session.add("test", text), {}, target);
+    for (const auto& part : listing.functions) {
+      if (part.name == "f") return part.lines;
+    }
+    throw std::runtime_error("there is no function f");
+  };
+  // Has the frame been made in front of the first return?
+  auto check = [&](const std::string& text, const native::Target& target, bool isEarly) {
+    std::vector<ir::Line> lines = emitted(text, target);
+    size_t made = 0;
+    std::vector<size_t> madeBefore;  // each return
+    for (const ir::Line& line : lines) {
+      made += line.text.starts_with("  push rbp") || line.text.starts_with("  stp x29, x30");
+      if (line.text == "  ret") madeBefore.push_back(made);
+    }
+    CHECK_EQ(made, 1u);
+    CHECK(madeBefore.size() > 0u);
+    CHECK_EQ(madeBefore.front(), isEarly ? 0u : 1u);
+  };
+  for (native::Target::System system :
+       {native::Target::System::MacOS, native::Target::System::Linux}) {
+    for (const native::Target* target : {&native::arm64(system), &native::x64(system)}) {
+      check("fn f(n: int) -> int { if n < 2 { return n; } return f(n - 1) + f(n - 2); }"
+            " print(f(9));", *target, true);
+      // The test itself needs a call.
+      check("fn g(n: int) -> int { return if n < 2 { n } else { g(n - 1) + g(n - 2) }; }"
+            " fn f(n: int) -> int { if g(n) < 2 { return n; } return f(n - 1) + f(n - 2); }"
+            " print(f(9));", *target, false);
+    }
+  }
 }
 
 TEST(coalesce_loop_variable) {

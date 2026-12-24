@@ -1,0 +1,11 @@
+0
+runtime error: index 6 is out of range for an array of length 3
+ --> early_failure.loonie:3:10
+  |
+3 |   if next[at] < 0 { return at; }
+  |          ^
+stack trace, most recent call first:
+  at walk (early_failure.loonie:3:10)
+  at walk (early_failure.loonie:5:22)
+  at script (early_failure.loonie:8:7)
+exit code 70

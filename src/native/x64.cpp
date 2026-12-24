@@ -98,7 +98,9 @@ class X64Emitter : public Emitter {
 
   void linkFrame() override {
     line("push rbp");
+    frame_ = ir::Frame::Saved;
     line("mov rbp, rsp");
+    frame_ = ir::Frame::Linked;
   }
 
   void prologue() override {
@@ -117,10 +119,13 @@ class X64Emitter : public Emitter {
   }
 
   void epilogue() {
-    for (size_t i = 0; i < saved_.size(); ++i) {
-      line("mov {}, qword ptr [rsp + {}]", name(saved_[i]), savedOffset(i));
+    if (frame_ != ir::Frame::None) {
+      for (size_t i = 0; i < saved_.size(); ++i) {
+        line("mov {}, qword ptr [rsp + {}]", name(saved_[i]), savedOffset(i));
+      }
+      line("{}", frameBytes_ > 0 ? "leave" : "pop rbp");
+      frame_ = ir::Frame::None;
     }
-    if (hasFrame_) line("{}", frameBytes_ > 0 ? "leave" : "pop rbp");
     line("ret");
   }
 

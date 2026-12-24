@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "native/coalesce.h"
+#include "native/early_exit.h"
 #include "native/intervals.h"
 
 namespace loonie::native {
@@ -642,8 +643,10 @@ class Allocator {
 }  // namespace
 
 void allocateRegisters(MFunction& function, const Target& target) {
+  separateEarlyExit(function);
   coalescePhis(function, target);
   Allocator(function, target).run();
+  checkEarlyExit(function);
 }
 
 }  // namespace loonie::native

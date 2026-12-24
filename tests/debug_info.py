@@ -35,6 +35,16 @@ fn walk(depth: int) -> int {
 print(walk(3));
 """
 
+EARLY = """fn count(n: int) -> int {
+  if n == 0 {
+    return 7;
+  }
+  return count(n - 1) * 3 + 1;
+}
+
+print(count(3));
+"""
+
 
 def run(*command):
     result = subprocess.run(command, capture_output=True, text=True, timeout=120)
@@ -67,6 +77,22 @@ def check_file(program):
     check("entries", entries, r"DW_AT_producer\s*: loonie", r"DW_AT_name\s*: walk")
 
 
+def check_early_stop(loonie):
+    """Stops in a call that returns without a stack frame of its own. A debugger that takes the
+    first instructions of a function for the start of its frame gets lost here."""
+    with open("early.loonie", "w") as file:
+        file.write(EARLY)
+    # Inlined, the innermost call would share the frame of its caller.
+    built = run(loonie, "build", "-g", "--no-pass", "inline", "early.loonie", "-o", "early")
+    if built:
+        sys.exit(f"build printed:\n{built}")
+    out = run("gdb", "-batch", "-nx", "-ex", "set debuginfod enabled off",
+              "-ex", "break early.loonie:3", "-ex", "run", "-ex", "backtrace", "./early")
+    frames = [r"#0 .*\bcount \(.*\) at early\.loonie:3"]
+    frames += [r"\bcount \(.*\) at early\.loonie:5"] * 3
+    check("gdb", out, *frames, r"\bscript \(.*\) at early\.loonie:8")
+
+
 def check_calls(program):
     out = run("gdb", "-batch", "-nx", "-ex", "set debuginfod enabled off",
               "-ex", "break calls.loonie:8", "-ex", "run", "-ex", "backtrace", program)
@@ -89,6 +115,8 @@ def main():
             check_file("./calls")
             if "--gdb" in sys.argv:
                 check_calls("./calls")
+        if "--gdb" in sys.argv:
+            check_early_stop(loonie)
 
 
 if __name__ == "__main__":
