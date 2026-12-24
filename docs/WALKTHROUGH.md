@@ -678,15 +678,19 @@ machine code without this.
 **40. How does register allocation work?**
 Every value has a lifetime, from its definition to its last use. The allocator goes through
 them by their start and hands out free registers ([`void scan`
-src/native/regalloc.cpp:113](../src/native/regalloc.cpp#L113)). If none is free, the value
+src/native/regalloc.cpp:115](../src/native/regalloc.cpp#L115)). If none is free, the value
 that is needed last goes to the stack. Lifetimes can be cut, so a value can be on the stack
 around a call and in a register inside a loop. Coloring a graph can give better code, but it
 takes longer and is harder to combine with cutting. `--few-registers` leaves only a few
 registers, so that the tests go through the rare paths.
 
+Code that seldom runs, like the growing of an array, stands at the end of the function, where it
+is in nobody's way. If a value leaves its register only there, it is also stored there and not in
+every round of the loop ([`void chooseLateStores` src/native/regalloc.cpp:345](../src/native/regalloc.cpp#L345)).
+
 **41. How does the collector find references in the registers of compiled code?**
 It never looks there. A reference that is needed after a call that can collect is also in
-its stack slot during that call, and a table says which slots those are ([`findValuesInStackMaps` src/native/regalloc.cpp:76](../src/native/regalloc.cpp#L76)). It can
+its stack slot during that call, and a table says which slots those are ([`findValuesInStackMaps` src/native/regalloc.cpp:78](../src/native/regalloc.cpp#L78)). It can
 stay in a register at the same time, because objects never move. The price is one store per
 reference that lives across a call.
 
@@ -699,7 +703,7 @@ opened, and the error waits until compiled code goes on.
 
 **43. How can a stack trace name a function that was inlined?**
 Every instruction remembers the call that it was copied in for, and calls inside of calls
-form a chain ([`struct InlineSite` src/ir/ir.h:183](../src/ir/ir.h#L183)). The table in the
+form a chain ([`struct InlineSite` src/ir/ir.h:185](../src/ir/ir.h#L185)). The table in the
 program has these chains, and the trace prints one line for each link. So the trace is the
 same with and without optimizations, and the tests compare that.
 
@@ -740,7 +744,7 @@ rounded on its own, so the result is the same to the last bit.
 **48. Why is native code slower than C in some benchmarks?**
 One reason is gone: clang computes the x and the y of a body in `nbody` with one instruction,
 and Loonie does the same now ([`class Pairing` src/opt/pairs.cpp:48](../src/opt/pairs.cpp#L48)).
-On a Neoverse N2, that took it from 1.54 to 1.15 times the time of C.
+On a Neoverse N2, that took it from 1.54 to 1.12 times the time of C.
 
 Another one is what the language promises. A string never changes, so adding a character makes
 a new object where C stores a byte. If a loop only appends to a string and reads its bytes or

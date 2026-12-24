@@ -689,6 +689,7 @@ class Lowering {
     Instr* capacity = emit(Op::ArrayCapacity, Ty::I64, {array}, 0, loc);
     Block* full = scope_->function->addBlock();
     Block* ready = scope_->function->addBlock();
+    full->isRare = true;
     branch(emit(Op::Eq, Ty::Bool, {length, capacity}, 0, loc), full, ready, loc);
     block_ = full;
     runtimeCall(Fn::GrowArray, {array}, loc);

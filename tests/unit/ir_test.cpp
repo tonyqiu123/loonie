@@ -6,6 +6,8 @@
 #include "ir/loops.h"
 #include "native/build.h"
 #include "native/coalesce.h"
+#include "native/regalloc.h"
+#include "native/select.h"
 #include "opt/strength.h"
 #include "test.h"
 #include "tree.h"
@@ -387,6 +389,66 @@ TEST(debug_information_changes_no_code) {
 }
 
 // for (i = 0; ...; i = i + 1), with a call in the loop, before registers are chosen.
+namespace {
+// The function f before it gets real registers.
+native::MFunction selected(const std::string& text, const native::Target& target) {
+  Compiled compiled(text);
+  for (const auto& function : compiled.module->functions) {
+    if (function->name != "f") continue;
+    native::MFunction out = native::select(*function, target);
+    out.source = nullptr;  // it is gone after this
+    return out;
+  }
+  throw std::runtime_error("there is no function f");
+}
+}  // namespace
+
+// Growing the array, and the error, are not in the way of the loop.
+TEST(layout_rare_code_comes_last) {
+  native::MFunction f = selected(
+      "fn f(xs: [int], n: int) { for i in 0..n { if i == 7 { panic(\"seven\"); } push(xs, i); } }"
+      " f([], 9); f([], 8);",
+      native::arm64(native::Target::System::Linux));
+  size_t end = 0;
+  std::vector<size_t> calls;
+  for (size_t b = 0; b < f.blocks.size(); ++b) {
+    for (const native::MInstr& instr : f.blocks[b].instrs) {
+      if (instr.op == native::MOp::Return) end = b;
+      if (instr.op == native::MOp::Call) calls.push_back(b);
+    }
+  }
+  CHECK_EQ(calls.size(), 2u);
+  for (size_t call : calls) CHECK(call > end);
+}
+
+// Twelve numbers live on when the array grows, more than there are registers that a call keeps.
+// They go to the stack there and not in every round.
+TEST(layout_loop_stores_nothing) {
+  std::string start, step, end;
+  for (int i = 0; i < 12; ++i) {
+    std::string name = "v" + std::to_string(i);
+    start += "let " + name + " = n + " + std::to_string(i) + "; ";
+    step += name + " = " + name + " * 3 ^ i; ";
+    end += " + " + name;
+  }
+  std::string text = "fn f(xs: [int], n: int) -> int { " + start + "for i in 0..n { push(xs, i); " +
+                     step + "} return 0" + end + "; } print(f([], 9)); print(f([], 8));";
+  for (const native::Target* target : {&native::arm64(native::Target::System::Linux),
+                                       &native::arm64(native::Target::System::MacOS)}) {
+    native::MFunction f = selected(text, *target);
+    native::allocateRegisters(f, *target);
+    size_t inLoop = 0, elsewhere = 0;
+    for (const auto& block : f.blocks) {
+      size_t stores = std::ranges::count_if(block.instrs, [](const native::MInstr& instr) {
+        return instr.op == native::MOp::StoreSlot;
+      });
+      (block.loopDepth > 0 ? inLoop : elsewhere) += stores;
+    }
+    CHECK_EQ(inLoop, 0u);
+    CHECK(elsewhere > 0u);
+  }
+}
+
 TEST(coalesce_loop_variable) {
   using native::MOp;
   native::MFunction f;
@@ -467,7 +529,7 @@ TEST(pairs_join_neighbouring_fields) {
 TEST(pairs_leave_what_has_to_stay_single) {
   for (std::string body : {
            "a.x = b.x; print(a.x); a.y = b.y;",       // somebody looks in between
-           "a.x = b.y; a.y = b.x;",                   // the second line may read what the first wrote
+           "a.x = b.y; a.y = b.x;",                   // the second may read what the first wrote
            "a.x = b.x; a.y = b.x * b.y;",             // the same
            "a.x = a.x + b.x; a.z = a.z + b.z;",       // no neighbours
            "a.x = a.x + b.x; a.y = a.y - b.y;",       // nothing in common

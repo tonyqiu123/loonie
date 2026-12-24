@@ -383,6 +383,7 @@ class Builder {
     Block* before = output_;
     Block* grow = function_.addBlock();
     Block* fits = function_.addBlock();
+    grow->isRare = true;
     connect(before, fits);
     connect(before, grow);
 

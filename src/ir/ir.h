@@ -168,7 +168,9 @@ struct Block {
   std::vector<Instr*> instrs;  // phis first, exactly one terminator last
   std::vector<Block*> preds;
   std::vector<Block*> succs;
-  bool isRare = false;  // runs so seldom that calls in it are not worth inlining
+  // Runs so seldom that calls in it are not worth inlining, and that its code can be out of
+  // the way at the end of the function.
+  bool isRare = false;
 
   Instr* terminator() const { return instrs.back(); }
 };
