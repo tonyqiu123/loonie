@@ -24,6 +24,12 @@ class Compiler {
   const Proto* compile(const Block& script, std::shared_ptr<const Source> source);
 
  private:
+  // A jump target that may not be known yet.
+  struct Label {
+    int position = -1;
+    std::vector<int> jumps;  // instructions to patch once it is
+  };
+
   // The state of one function while its body is being compiled.
   struct FunctionState {
     Proto* proto;
@@ -48,12 +54,6 @@ class Compiler {
     FunctionState& fn_;
     std::vector<Reg>& inUse_;
     size_t mark_;
-  };
-
-  // A jump target that may not be known yet.
-  struct Label {
-    int position = -1;
-    std::vector<int> jumps;  // instructions to patch once it is
   };
 
   // Functions
