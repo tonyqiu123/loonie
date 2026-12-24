@@ -35,8 +35,9 @@ std::vector<Place> meanings(const Analysis& analysis) {
 
 }  // namespace
 
-std::string problemWithRename(const Source& source, const Analysis& before,
-                              const std::vector<Loc>& places, const std::string& name) {
+std::string problemWithRename(const Source& source, const Workspace& workspace,
+                              const Analysis& before, const std::vector<Loc>& places,
+                              const std::string& name) {
   if (!isName(name)) return std::format("'{}' is not a name", name);
   Source changed = source;
   Positions positions(source.text);
@@ -44,7 +45,7 @@ std::string problemWithRename(const Source& source, const Analysis& before,
   for (auto place = places.rbegin(); place != places.rend(); ++place) {
     changed.text.replace(positions.offset(*place), place->length, name);
   }
-  Analysis after = analyze(changed);
+  Analysis after = analyze(changed, workspace);
   if (after.errors.size() > before.errors.size()) {
     return std::format("with the name '{}' the program has an error: {}", name,
                        after.errors[0].message);

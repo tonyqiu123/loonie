@@ -11,7 +11,7 @@ Session::Session(Options options, std::ostream& out)
     : options_(options),
       checker_(types_, options.repl),
       compiler_(program_, types_, {.peephole = options.peephole, .repl = options.repl}),
-      modules_(program_.sources, checker_),
+      modules_(program_.sources, checker_, options.openFiles),
       vm_(program_, out, options.heap, options.arguments) {
   if (options.uses) checker_.recordIn(*options.uses);
   if (options.checkLibrary) checker_.distrustLibrary();

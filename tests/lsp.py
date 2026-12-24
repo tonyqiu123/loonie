@@ -111,6 +111,66 @@ def imports_from_a_subfolder(command):
         server.finish()
 
 
+def a_program_of_several_files(command):
+    """The methods of a type can be in other files than the type. A file is checked as a part of
+    the program that it belongs to, with what the editor has not saved yet."""
+    with tempfile.TemporaryDirectory(prefix="loonie lsp ") as name:
+        folder = pathlib.Path(name).resolve()
+        files = {
+            "main.loonie": "import lib.stack { Stack };\nimport lib.twice;\nimport lib.more;\nprint(Stack { items: [1] }.twice());\n",
+            "lib/stack.loonie": "struct Stack { items: [int] }\n",
+            "lib/more.loonie": "import lib.stack { Stack };\nimpl Stack { fn size(self) -> int { return len(self.items); } }\n",
+            "lib/twice.loonie": "import lib.stack { Stack };\nimpl Stack { fn twice(self) -> int { return self.size() * 2; } }\n",
+            # Not the start of the program, although it imports a part of it.
+            "a_test.loonie": "import lib.twice;\n",
+        }
+        (folder / "lib").mkdir()
+        for path, text in files.items():
+            (folder / path).write_text(text)
+
+        server = Server(command)
+        server.send(request(1, "initialize", rootUri=folder.as_uri(), capabilities={}))
+        server.receive()
+
+        def document(path):
+            return {"uri": (folder / path).as_uri()}
+
+        def change(path, text):
+            server.send(notification("textDocument/didChange", textDocument=document(path),
+                                     contentChanges=[{"text": text}]))
+            return server.receive()["params"]
+
+        for path in ["lib/twice.loonie", "lib/more.loonie"]:
+            server.send(notification("textDocument/didOpen",
+                                     textDocument={**document(path), "text": files[path]}))
+            answer = server.receive()["params"]
+            expect(answer == {**document(path), "diagnostics": []}, answer)
+        server.send(request(2, "textDocument/definition", textDocument=document("lib/twice.loonie"),
+                            position={"line": 1, "character": 50}))
+        # It was checked before the other file was opened, so its errors come once more.
+        expect(server.receive()["params"]["diagnostics"] == [], "stale")
+        answer = server.receive()
+        expect(answer["result"]["uri"] == document("lib/more.loonie")["uri"], answer)
+
+        # The method gets another name, and nothing is saved.
+        answer = change("lib/more.loonie", files["lib/more.loonie"].replace("size", "count"))
+        expect(answer == {**document("lib/more.loonie"), "diagnostics": []}, answer)
+        server.send(notification("textDocument/didSave", textDocument=document("lib/more.loonie")))
+        answer = server.receive()["params"]
+        expect(answer["uri"] == document("lib/twice.loonie")["uri"], answer)
+        [error] = answer["diagnostics"]
+        expect(error["message"].startswith("Stack has no method 'size'"), error)
+
+        # Without the open file, the one on disk counts again.
+        server.send(notification("textDocument/didClose", textDocument=document("lib/more.loonie")))
+        expect(server.receive()["params"] == {**document("lib/more.loonie"), "diagnostics": []}, "closed")
+        server.send(request(3, "textDocument/documentSymbol", textDocument=document("lib/twice.loonie")))
+        answer = server.receive()["params"]
+        expect(answer == {**document("lib/twice.loonie"), "diagnostics": []}, answer)
+        server.receive()
+        server.finish()
+
+
 def main():
     # Somebody who tries it by hand should not be left waiting.
     usage = subprocess.run([sys.argv[1], "lsp", "--help"], capture_output=True, text=True,
@@ -120,7 +180,7 @@ def main():
     server = Server(sys.argv[1])
     server.send(request(1, "initialize", capabilities={}))
     answer = server.receive()
-    expect(answer["id"] == 1 and answer["result"]["capabilities"]["textDocumentSync"] == 1, answer)
+    expect(answer["id"] == 1 and answer["result"]["capabilities"]["hoverProvider"], answer)
     server.send(notification("initialized"))
 
     # In pieces, in the middle of the header, of the text, and of a character.
@@ -141,6 +201,7 @@ def main():
 
     imports(server)
     imports_from_a_subfolder(sys.argv[1])
+    a_program_of_several_files(sys.argv[1])
 
     server.send(request(3, "shutdown") + notification("exit"))
     answer = server.receive()

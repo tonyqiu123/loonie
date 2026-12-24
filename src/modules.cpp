@@ -24,12 +24,6 @@ std::string pathOf(const syntax::ImportStmt& import) {
   return path;
 }
 
-std::optional<std::string> readFile(const std::string& path) {
-  std::ifstream file(path, std::ios::binary);
-  if (!file) return std::nullopt;
-  return std::string(std::istreambuf_iterator<char>(file), {});
-}
-
 bool areUsable(const std::vector<int>& numbers) {
   return std::ranges::none_of(numbers, [](int number) { return number < 0; });
 }
@@ -115,12 +109,21 @@ std::optional<Modules::File> Modules::find(const syntax::ImportStmt& import,
   std::string root = from.directory.substr(0, from.directory.size() - folder.size());
   while (true) {
     std::string name = folder + path + ".loonie";
-    if (std::optional<std::string> text = readFile(root + name)) {
+    if (std::optional<std::string> text = read(root + name)) {
       return File{name, directoryOf(root + name), std::move(*text)};
     }
     if (folder.empty()) return std::nullopt;
     folder = directoryOf(folder.substr(0, folder.size() - 1));
   }
+}
+
+std::optional<std::string> Modules::read(const std::string& path) const {
+  if (openFiles_) {
+    if (auto open = openFiles_->find(path); open != openFiles_->end()) return open->second;
+  }
+  std::ifstream file(path, std::ios::binary);
+  if (!file) return std::nullopt;
+  return std::string(std::istreambuf_iterator<char>(file), {});
 }
 
 void Modules::reportMissing(const syntax::ImportStmt& import, Diagnostics& diagnostics) const {

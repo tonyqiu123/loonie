@@ -19,6 +19,7 @@ const std::map<std::string, Server::Method, std::less<>> Server::kMethods = {
     {"exit", &Server::exit},
     {"textDocument/didOpen", &Server::didOpen},
     {"textDocument/didChange", &Server::didChange},
+    {"textDocument/didSave", &Server::didSave},
     {"textDocument/didClose", &Server::didClose},
     {"textDocument/documentSymbol", &Server::documentSymbol},
     {"textDocument/formatting", &Server::formatting},
@@ -57,11 +58,11 @@ void Server::handle(const Json& message) {
 // --- Starting and stopping ---
 
 Json Server::initialize(const Json& params) {
-  if (params["rootUri"].isString()) root_ = pathOf(params["rootUri"].asString());
-  if (!root_.empty() && !root_.ends_with('/')) root_ += '/';
+  if (params["rootUri"].isString()) workspace_.setRoot(pathOf(params["rootUri"].asString()));
   constexpr int kFullText = 1;  // the editor sends the whole text after a change
+  Json::Object sync{{"openClose", true}, {"change", kFullText}, {"save", true}};
   return Json::Object{{"capabilities",
-                       Json::Object{{"textDocumentSync", kFullText},
+                       Json::Object{{"textDocumentSync", std::move(sync)},
                                     {"documentSymbolProvider", true},
                                     {"documentFormattingProvider", true},
                                     {"hoverProvider", true},
@@ -85,15 +86,22 @@ Json Server::exit(const Json&) {
 
 // --- Documents ---
 
-const Document* Server::document(const Json& params) const {
-  auto found = documents_.find(params["textDocument"]["uri"].asString());
+const Document* Server::document(const Json& params) {
+  const std::string& uri = params["textDocument"]["uri"].asString();
+  if (stale_.contains(uri)) check(uri);
+  auto found = documents_.find(uri);
   return found == documents_.end() ? nullptr : &found->second;
 }
 
-void Server::open(const std::string& uri, std::string text) {
+void Server::check(const std::string& uri) {
+  stale_.erase(uri);
   documents_.erase(uri);
-  auto [entry, _] = documents_.try_emplace(uri, uri, std::move(text), root_);
+  auto [entry, _] = documents_.try_emplace(uri, uri, texts_.at(uri), workspace_);
   publish(uri, entry->second.diagnostics());
+}
+
+void Server::checkStale() {
+  while (!stale_.empty()) check(std::string(*stale_.begin()));
 }
 
 void Server::publish(const std::string& uri, Json diagnostics) {
@@ -103,23 +111,40 @@ void Server::publish(const std::string& uri, Json diagnostics) {
       {"params", Json::Object{{"uri", uri}, {"diagnostics", std::move(diagnostics)}}}});
 }
 
+void Server::update(const std::string& uri, std::string text) {
+  if (std::string path = pathOf(uri); !path.empty()) workspace_.write(path, text);
+  texts_[uri] = std::move(text);
+  for (const auto& [other, _] : texts_) stale_.insert(other);
+  check(uri);
+}
+
 Json Server::didOpen(const Json& params) {
   const Json& document = params["textDocument"];
-  open(document["uri"].asString(), document["text"].asString());
+  update(document["uri"].asString(), document["text"].asString());
   return {};
 }
 
 Json Server::didChange(const Json& params) {
   const Json::Array& changes = params["contentChanges"].asArray();
   if (!changes.empty()) {
-    open(params["textDocument"]["uri"].asString(), changes.back()["text"].asString());
+    update(params["textDocument"]["uri"].asString(), changes.back()["text"].asString());
   }
   return {};
 }
 
+Json Server::didSave(const Json&) {
+  checkStale();
+  return {};
+}
+
+// From now on the file on disk counts, and it can be older.
 Json Server::didClose(const Json& params) {
   const std::string& uri = params["textDocument"]["uri"].asString();
+  workspace_.close(pathOf(uri));
+  texts_.erase(uri);
   documents_.erase(uri);
+  for (const auto& [other, _] : texts_) stale_.insert(other);
+  stale_.erase(uri);
   publish(uri, Json::Array{});
   return {};
 }

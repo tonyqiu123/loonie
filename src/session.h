@@ -19,6 +19,7 @@ struct Options {
   bool peephole = true;
   bool repl = false;
   Uses* uses = nullptr;  // where to record what the names stand for, if anywhere
+  const OpenFiles* openFiles = nullptr;  // see Modules
   bool checkLibrary = false;  // also the functions of std/ that the program does not use
   std::vector<std::string> arguments = {};  // for the program
   Heap::Options heap;

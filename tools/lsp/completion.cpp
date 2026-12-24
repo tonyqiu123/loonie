@@ -82,11 +82,11 @@ using Items = std::map<std::string, Json>;
 // What the checker would have suggested for `unknown`, written in place of the word between
 // `begin` and `end`. Nothing if this makes no sense there, as in a comment. A name that is no
 // member of something can also be the one of a module.
-Items suggestions(const Source& source, size_t begin, size_t end, const std::string& unknown,
-                  bool isMember) {
+Items suggestions(const Source& source, const Workspace& workspace, size_t begin, size_t end,
+                  const std::string& unknown, bool isMember) {
   Source changed = source;
   changed.text.replace(begin, end - begin, unknown);
-  Analysis analysis = analyze(changed);
+  Analysis analysis = analyze(changed, workspace);
   Loc loc = Positions(changed.text).loc(begin, begin);
   loc.file = analysis.file;
   auto missing = analysis.uses.missing.find(loc);
@@ -122,7 +122,7 @@ Items standardModules() {
 
 }  // namespace
 
-Json completions(const Source& source, size_t begin, size_t end) {
+Json completions(const Source& source, const Workspace& workspace, size_t begin, size_t end) {
   size_t lineStart = begin == 0 ? 0 : source.text.rfind('\n', begin - 1) + 1;
   std::string_view line = std::string_view(source.text).substr(lineStart, begin - lineStart);
   bool isMember = line.ends_with('.');
@@ -131,7 +131,7 @@ Json completions(const Source& source, size_t begin, size_t end) {
   if (line == "import std.") items = standardModules();
   for (std::string unknown : std::span(kUnknownNames).first(isMember ? 2 : 1)) {
     for (const std::string& ending : endings(line)) {
-      Items found = suggestions(source, begin, end, unknown + ending, isMember);
+      Items found = suggestions(source, workspace, begin, end, unknown + ending, isMember);
       if (found.empty()) continue;
       items.merge(found);
       break;

@@ -16,15 +16,6 @@ namespace {
 
 constexpr int kError = 1;  // a number from the protocol
 
-// Imports are looked for next to the file and in the folders above, up to the one that its
-// name starts at. That is the open folder, because nobody knows which file is the main one.
-Source sourceOf(const std::string& uri, std::string text, const std::string& root) {
-  std::string path = pathOf(uri);
-  size_t folder = path.rfind('/') + 1;
-  bool isInside = !root.empty() && path.starts_with(root);
-  return {path.substr(isInside ? root.size() : folder), std::move(text), 0, path.substr(0, folder)};
-}
-
 // The page about this kind of error.
 std::string linkFor(Code code) {
   std::string link = "https://tonyqiu123.github.io/loonie/guide/errors.html#";
@@ -57,11 +48,12 @@ std::string commentAtTop(const Source& source) {
 
 }  // namespace
 
-Document::Document(std::string uri, std::string text, const std::string& root)
+Document::Document(std::string uri, std::string text, const Workspace& workspace)
     : uri_(std::move(uri)),
-      source_(sourceOf(uri_, std::move(text), root)),
+      workspace_(workspace),
+      source_(workspace.sourceOf(pathOf(uri_), std::move(text))),
       positions_(source_.text),
-      analysis_(analyze(source_)) {}
+      analysis_(analyze(source_, workspace)) {}
 
 Document::Word Document::wordAt(const Json& position) const {
   const std::string& text = source_.text;
@@ -79,30 +71,35 @@ Json Document::location(Loc loc) const {
     return Json::Object{{"uri", uri_}, {"range", positions_.range(loc)}};
   }
   const Source& source = *analysis_.sources[loc.file];
-  std::string path = source.directory + source.name.substr(source.name.rfind('/') + 1);
-  if (!path.starts_with('/')) return {};
+  std::string path = pathOf(source);
+  if (path.empty()) return {};
   return Json::Object{{"uri", uriOf(path)}, {"range", Positions(source.text).range(loc)}};
 }
 
 // --- Errors ---
 
-// An error in another file is shown at the import that leads there.
-Loc Document::inThisFile(const Diagnostic& error) const {
+// An error in another file is shown at the import that leads there. If the program starts
+// somewhere else, the ones of files that this one does not import are not its business.
+std::optional<Loc> Document::inThisFile(const Diagnostic& error) const {
   if (error.loc.file == analysis_.file) return error.loc;
-  const std::string& name = analysis_.sources[error.loc.file]->name;
-  Loc first;
+  std::optional<Loc> first;
   for (const syntax::StmtPtr& stmt : analysis_.program) {
     const auto* import = std::get_if<syntax::ImportStmt>(&stmt->node);
     if (!import) continue;
-    if (name.ends_with(import->path.back() + ".loonie")) return import->name.loc;
-    if (first.length == 1) first = import->name.loc;
+    Loc loc = import->name.loc;
+    loc.file = analysis_.file;
+    auto file = analysis_.modules.find(loc);
+    if (file != analysis_.modules.end() && file->second == error.loc.file) return loc;
+    if (!first) first = loc;
   }
-  return first;
+  return analysis_.isStart ? first : std::nullopt;
 }
 
 Json Document::diagnostics() const {
   Json::Array out;
   for (const Diagnostic& error : analysis_.errors) {
+    std::optional<Loc> place = inThisFile(error);
+    if (!place) continue;
     Json::Array related;
     for (const Diagnostic::Label& label : error.labels) {
       Json place = location(label.loc);
@@ -116,7 +113,7 @@ Json Document::diagnostics() const {
                             message);
     }
     if (!error.help.empty()) message += "\nhelp: " + error.help;
-    out.push_back(Json::Object{{"range", positions_.range(inThisFile(error))},
+    out.push_back(Json::Object{{"range", positions_.range(*place)},
                                {"severity", kError},
                                {"code", codeNumber(error.code)},
                                {"codeDescription", Json::Object{{"href", linkFor(error.code)}}},
@@ -224,7 +221,7 @@ Json Document::rename(const Json& position, const std::string& name) const {
                               declared->name, declared->text, name));
   }
   std::vector<Loc> places = placesOf(*declared);
-  if (std::string problem = problemWithRename(source_, analysis_, places, name); !problem.empty()) {
+  if (std::string problem = problemWithRename(source_, workspace_, analysis_, places, name); !problem.empty()) {
     throw Refusal(problem);
   }
   Json::Array edits;
@@ -236,7 +233,7 @@ Json Document::rename(const Json& position, const std::string& name) const {
 
 Json Document::completion(const Json& position) const {
   Word word = wordAt(position);
-  return completions(source_, word.begin, word.end);
+  return completions(source_, workspace_, word.begin, word.end);
 }
 
 }  // namespace loonie::lsp

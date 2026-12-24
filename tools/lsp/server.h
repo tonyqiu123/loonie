@@ -4,6 +4,7 @@
 
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 
 #include "json.h"
@@ -30,6 +31,7 @@ class Server {
   Json exit(const Json& params);
   Json didOpen(const Json& params);
   Json didChange(const Json& params);
+  Json didSave(const Json& params);
   Json didClose(const Json& params);
   Json documentSymbol(const Json& params);
   Json formatting(const Json& params);
@@ -41,13 +43,21 @@ class Server {
   Json completion(const Json& params);
 
   // Null if the editor has not opened it.
-  const Document* document(const Json& params) const;
-  void open(const std::string& uri, std::string text);
+  const Document* document(const Json& params);
+  // The editor has a new text for a file.
+  void update(const std::string& uri, std::string text);
+  // Analyzes an open file and tells the editor what is wrong with it.
+  void check(const std::string& uri);
+  void checkStale();
   void publish(const std::string& uri, Json diagnostics);
 
   std::function<void(const Json&)> send_;
-  std::string root_;  // the folder that is open in the editor, with a / at its end, or ""
-  std::map<std::string, Document> documents_;  // by URI
+  Workspace workspace_;
+  std::map<std::string, std::string> texts_;   // of the open files, by URI
+  std::map<std::string, Document> documents_;  // what is known about them
+  // Files whose analysis is older than a change in another one. To repeat all of them at
+  // every key would be slow, so it waits until somebody asks about one or saves.
+  std::set<std::string> stale_;
   bool shutDown_ = false;
   bool done_ = false;
 };

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <optional>
 
 #include "session.h"
 #include "syntax/lexer.h"
@@ -69,16 +70,26 @@ const Declared* Analysis::declarationOf(Place place) const {
   return declaration == uses.declarations.end() ? nullptr : &declaration->second;
 }
 
-Analysis analyze(const Source& source) {
+namespace {
+
+// Checks the program that starts with `start`. Nothing if this says little about the file,
+// because it is not reached or cannot be read.
+std::optional<Analysis> analyzeFrom(const Source& start, const Source& source,
+                                    const Workspace& workspace) {
   Analysis result;
+  result.isStart = pathOf(start) == pathOf(source);
   Diagnostics diagnostics;
   std::vector<Token> tokens = tokenize(source, diagnostics);
   result.program = parse(tokens, diagnostics);
+  if (!result.isStart && !diagnostics.empty()) return std::nullopt;
 
+  OpenFiles texts = workspace.texts();
+  if (!result.isStart) texts[pathOf(source)] = source.text;
   Options options;
   options.uses = &result.uses;
+  options.openFiles = &texts;
   Session session(options, std::cerr);
-  const Source& added = session.add(source.name, source.text, source.directory);
+  const Source& added = session.add(start.name, start.text, start.directory);
   result.file = added.file;
   try {
     session.analyze(added);
@@ -86,8 +97,27 @@ Analysis analyze(const Source& source) {
     result.errors = error.diagnostics;
   }
   result.sources = session.program().sources;
-  addModules(result, tokens, source);
+  if (!result.isStart) {
+    auto isThis = [&](const auto& file) { return pathOf(*file) == pathOf(source); };
+    auto found = std::ranges::find_if(result.sources, isThis);
+    if (found == result.sources.end()) return std::nullopt;
+    result.file = (*found)->file;
+    auto isHere = [&](const auto& entry) { return entry.first.file == result.file; };
+    if (std::ranges::none_of(result.uses.declarations, isHere)) return std::nullopt;
+  }
+  addModules(result, tokens, *result.sources[result.file]);
   return result;
+}
+
+}  // namespace
+
+Analysis analyze(const Source& source, const Workspace& workspace) {
+  std::string path = pathOf(source);
+  if (!path.empty() && workspace.mainOf(path) != path) {
+    Source start = workspace.read(workspace.mainOf(path));
+    if (std::optional<Analysis> whole = analyzeFrom(start, source, workspace)) return *std::move(whole);
+  }
+  return *analyzeFrom(source, source, workspace);
 }
 
 }  // namespace loonie::lsp

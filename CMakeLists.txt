@@ -86,7 +86,8 @@ add_library(loonie_tools STATIC
   tools/stage.cpp tools/test_command.cpp tools/walk.cpp
   tools/lsp/analysis.cpp tools/lsp/completion.cpp tools/lsp/connection.cpp
   tools/lsp/document.cpp tools/lsp/lsp_command.cpp tools/lsp/outline.cpp
-  tools/lsp/positions.cpp tools/lsp/rename.cpp tools/lsp/server.cpp tools/lsp/uri.cpp)
+  tools/lsp/positions.cpp tools/lsp/rename.cpp tools/lsp/server.cpp tools/lsp/uri.cpp
+  tools/lsp/workspace.cpp)
 target_include_directories(loonie_tools PUBLIC tools)
 target_compile_definitions(loonie_tools PRIVATE LOONIE_VERSION="${PROJECT_VERSION}")
 target_link_libraries(loonie_tools PUBLIC loonie_core)

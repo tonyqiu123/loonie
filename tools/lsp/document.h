@@ -1,12 +1,14 @@
 // One open file: its text, and the answers to what an editor asks about it.
 #pragma once
 
+#include <optional>
 #include <stdexcept>
 #include <string>
 
 #include "json.h"
 #include "lsp/analysis.h"
 #include "lsp/positions.h"
+#include "lsp/workspace.h"
 #include "source.h"
 
 namespace loonie::lsp {
@@ -19,8 +21,7 @@ class Refusal : public std::runtime_error {
 
 class Document {
  public:
-  // `root` is the folder that is open in the editor, with a / at its end, or "".
-  Document(std::string uri, std::string text, const std::string& root);
+  Document(std::string uri, std::string text, const Workspace& workspace);
   Document(const Document&) = delete;
   Document& operator=(const Document&) = delete;
 
@@ -50,9 +51,11 @@ class Document {
   std::string commentOn(const Declared& declared) const;
   // Every place in this file with a name for this declaration, in order.
   std::vector<Loc> placesOf(const Declared& declared) const;
-  Loc inThisFile(const Diagnostic& error) const;
+  // Where to show an error, if this file has to do with it.
+  std::optional<Loc> inThisFile(const Diagnostic& error) const;
 
   std::string uri_;
+  const Workspace& workspace_;
   Source source_;
   Positions positions_;
   Analysis analysis_;

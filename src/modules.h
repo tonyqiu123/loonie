@@ -14,9 +14,13 @@
 
 namespace loonie {
 
+// Texts that are newer than the files at their paths, because an editor has not saved them.
+using OpenFiles = std::map<std::string, std::string>;
+
 class Modules {
  public:
-  Modules(Sources& sources, Checker& checker) : sources_(sources), checker_(checker) {}
+  Modules(Sources& sources, Checker& checker, const OpenFiles* openFiles)
+      : sources_(sources), checker_(checker), openFiles_(openFiles) {}
 
   // The number that the checker has for each import of the program, in their order. The
   // numbers can be used only if nothing was reported.
@@ -32,6 +36,7 @@ class Modules {
   std::vector<int> loadAll(const syntax::Block& program, const Source& from,
                            Diagnostics& diagnostics);
   std::optional<File> find(const syntax::ImportStmt& import, const Source& from) const;
+  std::optional<std::string> read(const std::string& path) const;
   int load(const syntax::ImportStmt& import, const Source& from, Diagnostics& diagnostics);
   void reportMissing(const syntax::ImportStmt& import, Diagnostics& diagnostics) const;
 
@@ -41,6 +46,7 @@ class Modules {
 
   Sources& sources_;
   Checker& checker_;
+  const OpenFiles* openFiles_;  // null if there is no editor
   std::map<std::string, int> loaded_;  // by path
 };
 
