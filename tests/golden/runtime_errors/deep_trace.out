@@ -1,0 +1,15 @@
+5
+runtime error: division by zero
+ --> deep_trace.loonie:2:57
+  |
+2 | fn share(total: int, people: int) -> int { return total / people; }
+  |                                                         ^
+stack trace, most recent call first:
+  at share (deep_trace.loonie:2:57)
+  at plan (deep_trace.loonie:4:45)
+  at plan (deep_trace.loonie:5:10)
+  at plan (deep_trace.loonie:5:10)
+  at plan (deep_trace.loonie:5:10)
+  at plan (deep_trace.loonie:5:10)
+  at script (deep_trace.loonie:8:7)
+exit code 70

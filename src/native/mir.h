@@ -1,0 +1,153 @@
+// The machine-level IR: what is left of a function after instruction selection.
+// The operations are close to what both arm64 and x86-64 can do. The operands are
+// registers: virtual ones (as many as needed) before register allocation, real ones
+// after it.
+#pragma once
+
+#include <array>
+#include <bit>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "ir/ir.h"
+#include "runtime/abi.h"
+
+namespace loonie::native {
+
+// 0 to 31 are the general registers of the target, 32 to 63 the float registers,
+// and everything from 64 on is virtual.
+using Reg = int;
+constexpr Reg kNoReg = -1;
+constexpr Reg kFirstFloat = 32;
+constexpr Reg kFirstVirtual = 64;
+using RegMask = uint64_t;  // a set of real registers
+
+constexpr RegMask maskOf(Reg reg) { return RegMask{1} << reg; }
+constexpr bool isVirtual(Reg reg) { return reg >= kFirstVirtual; }
+
+// Conditions of integer and float comparisons. The float ones are false when an
+// operand is NaN, except for their Not... forms, which are the exact opposite.
+enum class Cond : uint8_t {
+  Equal, NotEqual, Less, LessEqual, Greater, GreaterEqual, Below, AboveEqual,
+  FEqual, FNotEqual, FLess, FNotLess, FLessEqual, FNotLessEqual,
+};
+Cond negate(Cond cond);
+
+enum class MOp : uint8_t {
+  Move,         // def = a. Both general or both float
+  MoveImm,      // def = imm. A float register gets the bits of a double
+  Address,      // def = address of `symbol`
+  Add, Sub, Mul, Div, Mod,        // def = a op (b or imm)
+  And, Or, Xor, Shl, Sar, Shr,
+  Neg, Not,                       // Not is for bools: def = a ^ 1
+  FAdd, FSub, FMul, FDiv, FNeg, FSqrt,
+  IntToFloat, FloatToInt,
+  Set,          // def = 1 if `cond` holds for a and (b or imm), else 0
+  LoadSlot,     // def = stack slot `imm`
+  StoreSlot,    // stack slot `imm` = a
+  LoadIncoming,   // def = argument word `imm` that the caller left on the stack
+  StoreOutgoing,  // argument word `imm` of the next call = a
+  Call,         // call `symbol`. The arguments are in `uses`, already in place
+  Guard,        // unless `cond` holds for a and (b or imm), call `fail`, which never returns
+  Jump,         // to target
+  Branch,       // to target if `cond` holds for a and (b or imm), else to otherwise
+  Return,
+  Trap,         // never reached
+};
+
+struct MInstr {
+  MOp op;
+  Reg def = kNoReg;
+  Reg a = kNoReg;
+  Reg b = kNoReg;  // kNoReg means: use imm
+  int64_t imm = 0;
+  Cond cond = Cond::Equal;
+  std::string symbol;
+  runtime::Fn fail = {};
+  int target = -1;     // block numbers
+  int otherwise = -1;
+
+  // Calls only.
+  RegMask uses = 0;      // real registers that hold the arguments
+  RegMask clobbers = 0;  // real registers that lose their value
+  // References that must survive this call although no later instruction reads them,
+  // because the callee may collect garbage while it still uses them.
+  std::vector<Reg> keepAlive;
+  bool collects = false;  // needs a stack map
+
+  int position = -1;     // index into MFunction::positions, for calls and guards
+  int stackMap = -1;     // index into MFunction::stackMaps, set by the register allocator
+};
+
+struct MPhi {
+  Reg def;
+  std::vector<Reg> args;  // one per predecessor
+};
+
+struct MBlock {
+  std::vector<MPhi> phis;
+  std::vector<MInstr> instrs;
+  std::vector<int> preds, succs;
+  int loopDepth = 0;
+};
+
+// Where a call or a check is in the source, for stack traces.
+struct Position {
+  Loc loc;
+  int inlinedAt;  // index into ir::Function::inlineSites, or -1
+};
+
+struct MFunction {
+  const ir::Function* source = nullptr;
+  std::string symbol;
+  std::vector<MBlock> blocks;  // in the order they are laid out
+  std::vector<bool> isRef;     // by virtual register, counted from kFirstVirtual
+  std::vector<bool> isFloat;
+  std::vector<Position> positions;
+
+  // Set by the register allocator.
+  int slotCount = 0;                         // 8 bytes each
+  std::vector<std::vector<int>> stackMaps;   // the slots that hold live references
+  RegMask savedRegisters = 0;                // callee-saved registers that are in use
+  int outgoingWords = 0;                     // the most argument words that any call needs
+
+  Reg newRegister(bool asFloat, bool asRef = false) {
+    isFloat.push_back(asFloat);
+    isRef.push_back(asRef);
+    return kFirstVirtual + static_cast<int>(isFloat.size()) - 1;
+  }
+  bool floatRegister(Reg reg) const {
+    return isVirtual(reg) ? isFloat[reg - kFirstVirtual] : reg >= kFirstFloat;
+  }
+};
+
+// What the shared parts of the back end need to know about a processor.
+struct Target {
+  enum class Arch { Arm64, X64 };
+  enum class System { MacOS, Linux };
+
+  Arch arch;
+  System system;
+  // Registers that the allocator may hand out, best first. Those that a call destroys
+  // come before those that a function has to save.
+  std::vector<Reg> allocatable;
+  std::vector<Reg> intArgs, floatArgs;
+  Reg intResult, floatResult;
+  RegMask callerSaved;
+  // Two of each kind are kept back for moves between stack slots and for sequences
+  // that need a helper.
+  std::array<Reg, 2> scratch;
+  std::array<Reg, 2> floatScratch;
+
+  // Can `imm` be the second operand of this instruction?
+  bool fitsImmediate(MOp op, int64_t imm) const;
+  // The same processor with only two registers of each kind that a call destroys and
+  // two that it keeps.
+  Target withFewRegisters() const;
+  std::string symbolPrefix() const { return system == System::MacOS ? "_" : ""; }
+};
+
+const Target& arm64(Target::System system);
+
+}  // namespace loonie::native

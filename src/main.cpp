@@ -6,6 +6,8 @@
 #include <iterator>
 
 #include "lexer.h"
+#include "native/build.h"
+#include "native/toolchain.h"
 #include "session.h"
 
 namespace {
@@ -13,14 +15,22 @@ namespace {
 using namespace loonie;
 
 // Exit codes from sysexits.h, so scripts can tell the failures apart.
-enum ExitCode { kOk = 0, kUsageError = 64, kCompileError = 65, kNoInput = 66, kRuntimeError = 70 };
+enum ExitCode {
+  kOk = 0, kUsageError = 64, kCompileError = 65, kNoInput = 66, kRuntimeError = 70, kInternalError = 71
+};
 
 constexpr const char* kUsage = R"(usage: loonie [options] [file.loonie]
+       loonie build [options] file.loonie -o program
 
-Without a file, starts a REPL.
+Without a file, starts a REPL. `build` compiles to a program for this machine.
 
   --dump-ast        print the checked and optimized syntax tree, do not run
   --dump-bytecode   print the bytecode, do not run
+  --native          compile to machine code and run that
+  --dump-ir         print the IR of the native back end after each pass, do not run
+  --dump-asm        print the assembly, do not run
+  --verify-ir       check the IR after each pass
+  --few-registers   leave the register allocator only a few, to test it
   --no-opt          turn off all three optimization passes
   --no-fold         turn off constant folding
   --no-dce          turn off dead code removal
@@ -86,6 +96,41 @@ int repl(Options options) {
   return kOk;
 }
 
+// Compiles with the native back end. Prints a stage, writes a program, or runs it.
+struct NativeJob {
+  bool dumpIr = false;
+  bool dumpAssembly = false;
+  std::string output;  // empty: run the program and throw it away
+  native::BuildOptions options;
+};
+
+int runNative(std::shared_ptr<const Source> source, NativeJob job, const Options& options) {
+  if (job.dumpIr) {
+    job.options.passes.observer = [](std::string_view pass, const ir::Module& module) {
+      std::cout << "; after " << pass << "\n" << ir::dump(module) << "\n";
+    };
+    native::compileToIr(std::move(source), job.options);
+    return kOk;
+  }
+  std::string assembly =
+      native::compileToAssembly(std::move(source), job.options, native::hostTarget()).text();
+  if (job.dumpAssembly) {
+    std::cout << assembly;
+    return kOk;
+  }
+  if (!job.output.empty()) {
+    native::assembleAndLink(assembly, job.output);
+    return kOk;
+  }
+  native::TemporaryDirectory directory;
+  std::string program = directory.path() / "program";
+  native::assembleAndLink(assembly, program);
+  // Compiled programs take no options of their own, so these travel as variables.
+  if (options.heap.stress) setenv("LOONIE_GC_STRESS", "1", 1);
+  setenv("LOONIE_MAX_HEAP", std::to_string(options.heap.maxBytes >> 20).c_str(), 1);
+  return native::runProgram({program});
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -94,14 +139,29 @@ int main(int argc, char** argv) {
   bool dumpTree = false;
   bool dumpBytecode = false;
   bool gcStats = false;
+  NativeJob job;
+  bool build = argc > 1 && std::string_view(argv[1]) == "build";
+  bool useNative = build;
   std::string path;
 
-  for (int i = 1; i < argc; ++i) {
+  for (int i = build ? 2 : 1; i < argc; ++i) {
     std::string arg = argv[i];
     if (arg == "--dump-ast") {
       dumpTree = true;
     } else if (arg == "--dump-bytecode") {
       dumpBytecode = true;
+    } else if (arg == "--native") {
+      useNative = true;
+    } else if (arg == "--dump-ir") {
+      useNative = job.dumpIr = true;
+    } else if (arg == "--dump-asm") {
+      useNative = job.dumpAssembly = true;
+    } else if (arg == "--few-registers") {
+      job.options.fewRegisters = true;
+    } else if (arg == "--verify-ir") {
+      job.options.passes.verify = true;
+    } else if (arg == "-o" && build && i + 1 < argc) {
+      job.output = argv[++i];
     } else if (arg == "--no-opt") {
       options.foldConstants = options.removeDeadCode = options.peephole = false;
     } else if (arg == "--no-fold") {
@@ -126,6 +186,10 @@ int main(int argc, char** argv) {
       return kUsageError;
     }
   }
+  if (build && (path.empty() || job.output.empty())) {
+    std::cerr << "build needs a file and -o\n\n" << kUsage;
+    return kUsageError;
+  }
   if (path.empty()) return repl(options);
 
   std::ifstream file(path, std::ios::binary);
@@ -139,6 +203,11 @@ int main(int argc, char** argv) {
 
   Session session(options, std::cout);
   try {
+    if (useNative) {
+      job.options.foldConstants = options.foldConstants;
+      job.options.removeDeadCode = options.removeDeadCode;
+      return runNative(source, job, options);
+    }
     if (dumpTree) {
       std::cout << dumpAst(session.analyze(*source));
     } else if (dumpBytecode) {
@@ -155,6 +224,9 @@ int main(int argc, char** argv) {
   } catch (const RuntimeError& error) {
     report(error);
     return kRuntimeError;
+  } catch (const std::exception& error) {
+    std::cerr << "error: " << error.what() << "\n";
+    return kInternalError;
   }
   std::cout.flush();
   if (gcStats) {

@@ -6,9 +6,15 @@
 
 The expected file sits next to the program and ends in .out. It holds stdout, then
 stderr, then the exit code if that is not 0.
+
+With --native the program is compiled to machine code first. Programs in
+tests/native/unsupported.txt need something that the native back end cannot do yet.
+They must be refused with a clear message, and the list must not name programs that
+work.
 """
 import difflib
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -21,6 +27,14 @@ def run(loonie, program, flags):
     return output
 
 
+def check_unsupported(output):
+    refused = "not supported by the native backend yet" in output and "exit code 65" in output
+    if not refused:
+        print("this program is in tests/native/unsupported.txt, but it was not refused:")
+        print(output)
+    return 0 if refused else 1
+
+
 def main():
     loonie, target, *flags = sys.argv[1:]
     if target == "--update":
@@ -31,6 +45,17 @@ def main():
     program = pathlib.Path(target)
     expected = program.with_suffix(".out").read_text()
     actual = run(loonie, program, flags)
+    if "--native" in flags:
+        listed = (pathlib.Path(__file__).parent / "native/unsupported.txt").read_text().split()
+        if program.stem in listed:
+            return check_unsupported(actual)
+        # AddressSanitizer prints this when a signal handler ends the program, which is
+        # how a compiled program reports a stack overflow.
+        actual = re.sub(r"==\d+==WARNING: ASan is ignoring requested __asan_handle_no_return"
+                        r".*?sanitizers/issues/189\n", "", actual, flags=re.DOTALL)
+        # How deep a recursion can go is the one thing that may differ.
+        expected, actual = (re.sub(r"\d+ more calls", "N more calls", text)
+                            for text in (expected, actual))
     if actual == expected:
         return 0
     diff = difflib.unified_diff(expected.splitlines(True), actual.splitlines(True), "expected", "actual")

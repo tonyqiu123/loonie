@@ -65,4 +65,5 @@ listed program that starts to work fails the test too, so the list can only shri
 
 | Feature | VM | Native |
 |---|---|---|
-| Everything in v1 | yes | in progress, starting with ints, floats, bools, functions and loops |
+| Ints, floats, bools, functions, loops, `print` | yes | yes, on arm64 |
+| Strings, arrays, structs, closures, globals shared with functions | yes | next |
