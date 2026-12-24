@@ -132,6 +132,8 @@ class Arm64Emitter : public Emitter {
       zeros += piece == 0;
       ones += piece == 0xffff;
     }
+    // The assembler picks the instruction if one is enough.
+    if (std::max(zeros, ones) >= 3) return line("mov {}, #{}", name(reg), value);
     uint64_t filler = ones > zeros ? 0xffff : 0;
     bool first = true;
     for (int shift = 0; shift < 64; shift += 16) {
@@ -145,7 +147,6 @@ class Arm64Emitter : public Emitter {
       }
       first = false;
     }
-    if (first) line("mov {}, #{}", name(reg), filler ? -1 : 0);
   }
 
   void moveImmediate(const MInstr& instr) {
