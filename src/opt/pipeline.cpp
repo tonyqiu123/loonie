@@ -20,6 +20,7 @@
 #include "opt/strength.h"
 #include "opt/strings.h"
 #include "opt/threading.h"
+#include "opt/vectors.h"
 
 namespace loonie::opt {
 namespace {
@@ -69,6 +70,7 @@ const std::vector<Pass> kPipeline = {
     {"if-conversion", convertBranches},
     {"simplify-cfg", simplifyCfg},
     // Last, so that no other pass has to know about pairs.
+    {"vector-loops", vectorizeLoops},
     {"float-pairs", pairFloats},
     {"dce", removeDeadInstructions},
 };

@@ -161,6 +161,7 @@ listed program that starts to work fails the test too, so the list can only shri
 | `strength-reduction` | Replaces division by a constant with a multiplication or shifts. |
 | `dce` | Removes what nobody uses. |
 | `if-conversion` | Replaces a branch around a little work by a select. |
+| `vector-loops` | Does four rounds of a loop over floats at once, and leaves the rest to the old loop. |
 | `float-pairs` | Calculates with two floats at once where neighbouring fields are treated alike. |
 | `bypass-checks` | Frees the remaining checks from the order that kept them safe. Always runs, last. |
 

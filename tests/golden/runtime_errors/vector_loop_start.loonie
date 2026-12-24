@@ -1,0 +1,6 @@
+// The very first index is out of range, and the others are not.
+fn before(out: [float], x: [float]) {
+  for i in 0..len(out) { out[i] = x[i - 1]; }
+}
+let out = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+before(out, out);

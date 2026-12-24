@@ -597,6 +597,50 @@ class Generator:
         return (f"{{ let {xs} = {items}[..{r.choice([0, 1, 2, 5, 9])}]; let {total} = 0; "
                 f"{loop} print({total}); }}")
 
+    def change_floats(self):
+        """Loops over arrays of floats, of which compiled code does four rounds at once. Some of the
+        arrays are the same one, some indexes are shifted, and some arrays end too early."""
+        r = self.rng
+        names = [self.fresh("v") for _ in range(3)]
+        i, m, t = (self.fresh(kind) for kind in "imt")
+        size, shifts, locals_ = r.randint(0, 14), [0], []
+
+        def item():
+            if r.random() < 0.08:
+                return f"{r.choice(names)}[{r.randint(0, 1)}]"
+            shift = r.choice([0, 0, 0, 0, 0, 0, 1, -1, 2])
+            shifts.append(shift)
+            sign = "-" if shift < 0 else "+"
+            return f"{r.choice(names)}[{f'{i} {sign} {abs(shift)}' if shift else i}]"
+
+        def value(depth):
+            kind = r.randrange(9) if depth else r.randrange(4)
+            if kind < 3:
+                return r.choice([item(), item(), item(), m, "0.5", f"float({i})", *locals_])
+            if kind == 3:
+                return item()
+            if kind == 4:
+                return r.choice([f"-{value(depth - 1)}", f"sqrt({value(depth - 1)})"])
+            return f"({value(depth - 1)} {r.choice('+-*/')} {value(depth - 1)})"
+
+        steps = []
+        for _ in range(r.randint(1, 3)):
+            if r.random() < 0.2:
+                steps.append(f"let {t}{len(steps)} = {value(2)};")
+                locals_.append(f"{t}{len(steps) - 1}")
+            else:
+                steps.append(f"{item()} {r.choice(['=', '=', '+=', '*='])} {value(2)};")
+        low, high = -min(shifts), f"{size} - {max(shifts)}" if max(shifts) else str(size)
+        if r.random() < 0.15:
+            low, high = r.choice([0, 1, -1]), r.choice([f"len({names[0]})", str(size + 1)])
+        arrays = []
+        for name in names:
+            items = ", ".join(r.choice(["1.5", "-2.0", "0.0", "3.25", "1e300", "0.1", "7.0"])
+                              for _ in range(max(0, size + r.choice([0, 0, 0, 0, 0, 0, 1, 3, -1]))))
+            arrays.append(f"let {name}: [float] = {names[0] if arrays and r.random() < 0.2 else f'[{items}]'};")
+        return (f"{{ let {m} = {r.choice(['0.5', '-3.0', self.expr('float', 1)])}; {' '.join(arrays)} "
+                f"for {i} in {low}..{high} {{ {' '.join(steps)} }} print({', '.join(names)}); }}")
+
     def recursion(self):
         """A function that calls itself, behind tests that often end it at once. Compiled code runs
         those before it makes a stack frame, with the values that the rest needs as well."""
@@ -644,7 +688,8 @@ class Generator:
         kind = r.choice(["let", "let", "assign", "assign", "compound", "if", "for", "while", "each", "print",
                          "const", "push", "item", "field", "block", "local", "leave", "match", "match",
                          "if let", "while let", "let else", "early", "assert",
-                         "take apart", "at once", "change", "change", "build", "points", "walk"])
+                         "take apart", "at once", "change", "change", "build", "points", "walk",
+                         "floats"])
         depth = r.randint(1, 3)
         if kind in ("for", "while", "each", "while let") and self.loops >= 2:
             kind = "print"
@@ -769,6 +814,8 @@ class Generator:
             return self.change_points()
         if kind == "walk":
             return self.walk_items()
+        if kind == "floats":
+            return self.change_floats()
         if kind == "local":
             name = self.fresh("g")
             function = self.lambda_(has_type=True).replace("fn(", f"fn {name}(", 1)

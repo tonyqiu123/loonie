@@ -175,7 +175,8 @@ class X64Emitter : public Emitter {
   // The operand of a load or store. `scale` is the size of the items that b counts.
   std::string place(const MInstr& instr, int scale) const {
     if (instr.b == kNoReg) return std::format("[{}{}]", name(instr.a), plus(instr.imm));
-    return std::format("[{} + {}*{}]", name(instr.a), name(instr.b), scale);
+    std::string distance = instr.imm == 0 ? "" : plus(instr.imm);
+    return std::format("[{} + {}*{}{}]", name(instr.a), name(instr.b), scale, distance);
   }
   std::string onStack(int64_t offset) const { return std::format("[rsp + {}]", offset); }
   std::string staticPlace(const MInstr& instr) const {

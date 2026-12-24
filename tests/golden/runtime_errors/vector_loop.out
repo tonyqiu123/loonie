@@ -1,0 +1,10 @@
+[1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5]
+runtime error: index 5 is out of range for an array of length 5
+ --> vector_loop.loonie:4:24
+  |
+4 |     y[i] = y[i] + a * x[i];
+  |                        ^
+stack trace, most recent call first:
+  at addTo (vector_loop.loonie:4:24)
+  at script (vector_loop.loonie:10:1)
+exit code 70

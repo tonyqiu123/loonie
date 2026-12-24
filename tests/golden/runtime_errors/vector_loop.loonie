@@ -1,0 +1,10 @@
+// The array `x` ends in the middle of a loop that does four rounds at a time.
+fn addTo(y: [float], x: [float], a: float) {
+  for i in 0..len(y) {
+    y[i] = y[i] + a * x[i];
+  }
+}
+let y = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
+addTo(y, [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], 0.5);
+print(y);
+addTo(y, [1.0, 1.0, 1.0, 1.0, 1.0], 0.5);

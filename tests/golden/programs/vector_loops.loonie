@@ -1,0 +1,111 @@
+// Compiled code does four rounds at a time of loops like these. Every length gets its turn, as
+// the last rounds are left to the ordinary loop.
+fn numbers(n: int, first: float) -> [float] {
+  let out: [float] = [];
+  for i in 0..n { push(out, first + float(i * i) / 4.0); }
+  return out;
+}
+fn addTo(y: [float], x: [float], a: float) {
+  for i in 0..len(y) { y[i] = y[i] + a * x[i]; }
+}
+fn changes(out: [float], p: [float]) {
+  for i in 0..len(out) { out[i] = (p[i + 1] - p[i]) / p[i]; }
+}
+fn smooth(out: [float], p: [float]) {
+  for i in 1..len(p) - 1 { out[i] = (p[i - 1] + p[i] + p[i + 1]) / 3.0; }
+}
+fn fill(out: [float], value: float, from: int, to: int) {
+  for i in from..to { out[i] = value; }
+}
+fn ramp(out: [float], step: float) {
+  for i in 0..len(out) { out[i] = -sqrt(float(i + 1)) * step + float(i); }
+}
+for n in 0..14 {
+  let y = numbers(n, 1.0);
+  addTo(y, numbers(n + n % 2, 2.0), 0.5);
+  let c = numbers(n, 0.0);
+  changes(c, numbers(n + 1, 3.0));
+  let s = numbers(n, 7.0);
+  smooth(s, y);
+  print(n, y, c, s);
+  fill(s, 9.0, n / 3, n - 1);
+  ramp(y, 0.5);
+  print(s, y);
+}
+
+// Where both arrays are the same one, a round may read what the round before has written.
+let same = numbers(9, 1.0);
+smooth(same, same);
+print(same);
+fn shift(to: [float], from: [float]) {
+  for i in 0..len(to) - 1 { to[i + 1] = from[i]; }
+}
+let shifted = numbers(9, 1.0);
+shift(shifted, shifted);
+print(shifted);
+let other = numbers(9, 5.0);
+shift(shifted, other);
+print(shifted);
+addTo(other, other, 2.0);
+print(other);
+
+// Two arrays that swap places, and one that is written twice.
+fn both(a: [float], b: [float]) {
+  for i in 0..len(a) {
+    let old = a[i];
+    a[i] = b[i] * 2.0;
+    b[i] = old;
+    a[i] = a[i] - 1.0;
+  }
+}
+let a = numbers(7, 1.0);
+let b = numbers(7, -4.0);
+both(a, b);
+print(a, b);
+both(a, a);
+print(a);
+
+// The rows are found inside of the loop.
+fn multiply(a: [[float]], b: [[float]], c: [[float]]) {
+  for i in 0..len(a) {
+    for k in 0..len(b) {
+      for j in 0..len(c[i]) { c[i][j] += a[i][k] * b[k][j]; }
+    }
+  }
+}
+let m = [numbers(5, 0.0), numbers(5, 1.0), numbers(5, 2.0), numbers(5, 3.0), numbers(5, 4.0)];
+let product = [numbers(5, 0.0), numbers(5, 0.0), numbers(5, 0.0), numbers(5, 0.0), numbers(5, 0.0)];
+multiply(m, m, product);
+for row in product { print(row); }
+
+// The factor is an item, too, and it changes on the way if it is one of the row itself.
+fn scale(row: [float], factors: [[float]], i: int) {
+  for j in 0..len(row) { row[j] = row[j] * factors[i][1]; }
+}
+let row = numbers(8, 2.0);
+scale(row, m, 3);
+print(row);
+scale(row, [row], 0);
+print(row);
+
+// The first round comes before the first test, so the end can be anything.
+fn atLeastOnce(row: [float], from: int, to: int) {
+  let i = from;
+  while true {
+    row[i] = 0.5;
+    i += 1;
+    if i >= to { break; }
+  }
+}
+let least = -9223372036854775807 - 1;
+let ends = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0];
+atLeastOnce(ends, 0, least);
+atLeastOnce(ends, 5, 5);
+print(ends);
+atLeastOnce(ends, 1, 5);
+print(ends);
+
+// No number at all, and none that is finite.
+let odd = [0.0, 1.0, -1.0, 0.0, 1e308, -0.0, 2.0];
+changes(odd, [0.0, 0.0, 1.0, 0.0, -1.0, 1e308, -1e308, 0.0]);
+print(odd);

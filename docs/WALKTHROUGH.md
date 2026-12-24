@@ -808,7 +808,23 @@ same. The hard part is to prove that nobody can see the difference: nothing may 
 one of the fields in between, and `a` and `b` could be the same object. Each half is still
 rounded on its own, so the result is the same to the last bit.
 
-**49. Why is native code slower than C in some benchmarks?**
+**49. How can a loop do four rounds at once?**
+`for i in 0..n { y[i] = y[i] + a * x[i]; }` treats all items alike, so two neighbours fit into
+one register, and the loop can work on two such pairs at a time. The hard parts are the checks
+and the end. Before the loop starts, the length of each array already tells how far every index
+is fine. So a fast loop without any checks goes that far, four rounds at a time, and the old
+loop does the rest, always at least one round ([`class Candidate`
+src/opt/vectors.cpp:47](../src/opt/vectors.cpp#L47)). If an index is out of range, the old loop
+gets there and reports it, with the same text and the same place as before.
+
+In C, `x` and `y` could overlap by one item, and clang has to compare addresses. Loonie's arrays
+are the same one or have nothing in common. If all of them are read and written at the same
+index, even the same array twice is fine. Only for something like `y[i] = x[i - 1]` one
+comparison in front is needed ([`findOverlaps`
+src/opt/vectors.cpp:185](../src/opt/vectors.cpp#L185)).
+A sum of floats stays as it is: adding them in another order gives another result.
+
+**50. Why is native code slower than C in some benchmarks?**
 One reason is gone: clang computes the x and the y of a body in `nbody` with one instruction,
 and Loonie does the same now ([`class Pairing` src/opt/pairs.cpp:48](../src/opt/pairs.cpp#L48)).
 On a Neoverse N2, that took it from 1.54 to 1.12 times the time of C.
@@ -823,7 +839,7 @@ checked by changing the C program, and which gaps are not explained yet.
 
 ## The compiler in Loonie
 
-**50. What does it prove that all three generations are the same?**
+**51. What does it prove that all three generations are the same?**
 That the compiler in Loonie does the same as the one in C++ on 9,000 lines. Usually the first
 generation comes from another compiler and looks different, so only the second and the third can
 be compared. Here both compilers write the same format, and the proof is already that the first
@@ -831,7 +847,7 @@ two are equal. The third only adds that the compiler does the same every time. N
 proves that the bytecode is right: a mistake that both compilers make would be in all three. For
 that there are the programs whose output is known.
 
-**51. May you run bytecode that somebody else has saved?**
+**52. May you run bytecode that somebody else has saved?**
 Only if you would run an executable of theirs. The reader checks that the file is complete and
 that registers, constants, types, functions and jumps exist
 ([`LoadedProgram readBytecode` src/bytecode_file.cpp:427](../src/bytecode_file.cpp#L427)).
@@ -844,20 +860,20 @@ compilers, so that would be a lot of code for little.
 
 ## Tools
 
-**52. How does the formatter keep comments, if they are not in the tree?**
+**53. How does the formatter keep comments, if they are not in the tree?**
 It prints tokens and not the tree. The tree only says what a token means, for example
 whether a `<` starts type arguments. Comments hang on the token next to them. How to break
 long lines is decided by groups: a group goes on one line if it fits, and otherwise all of
 its breaks become new lines ([`bool fits` tools/doc.cpp:108](../tools/doc.cpp#L108)).
 
-**53. How do you know that the formatter never changes a program?**
+**54. How do you know that the formatter never changes a program?**
 It checks itself on every run. It reads its own output again, and if the tokens or the
 comments are not the same as before, it stops and writes nothing ([`std::string essence`
 tools/format.cpp:664](../tools/format.cpp#L664)). The tests also format programs whose line
 breaks and comments were scattered at random, and format the result again, which must not
 change it.
 
-**54. Why does the language server compile the whole program after every change?**
+**55. Why does the language server compile the whole program after every change?**
 Because it is fast enough. From a change to the new errors it takes 3 ms for a file of 1,100
 lines, 28 ms for one of 11,000, and 16 ms for a file of `selfhost/`, a program of 14 files
 (Apple M4). It has to be the whole program: the methods of a type can be in other files than
@@ -868,7 +884,7 @@ and it is where such servers get their bugs. One detail matters more: editors co
 in UTF-16 units, and the compiler counts bytes ([`class Positions`
 tools/lsp/positions.h:13](../tools/lsp/positions.h#L13)).
 
-**55. How does it know where a name is declared?**
+**56. How does it know where a name is declared?**
 It asks the checker, which finds out anyway. If a tool wants to know, the checker writes down
 every name together with its declaration ([`struct Uses` src/check/uses.h:32](../src/check/uses.h#L32)).
 A second search in the server would be a second set of rules for scopes, methods and
@@ -877,14 +893,14 @@ side: it puts a name that does not exist at the cursor, and the names that the c
 suggest are the ones that can stand there ([`Json completions`
 tools/lsp/completion.cpp:128](../tools/lsp/completion.cpp#L128)).
 
-**56. Can a rename break a program?**
+**57. Can a rename break a program?**
 Two declarations can end up with the same name, and then the program may still compile and do
 something else. So the server tries the change first and compares what every name stands for
 before and after. If one of them moved to another declaration, it refuses
 ([`Renaming::problemWith` tools/lsp/rename.cpp:64](../tools/lsp/rename.cpp#L64)). It does this
 for every program that has the file, such as a program and its tests.
 
-**57. How does the playground run without a server?**
+**58. How does the playground run without a server?**
 The compiler and the VM are compiled to WebAssembly and run in a worker, so an endless loop
 does not freeze the page, and Stop simply ends the worker. The stage explorer reads the
 output of `loonie explain`, which prints every stage as JSON with the place in the source
@@ -892,7 +908,7 @@ for each row. Machine code is only shown there: a page cannot run it.
 
 ## Trust
 
-**58. How do you know it is correct?**
+**59. How do you know it is correct?**
 Every golden program runs eight ways and must print the same text, errors included: in the
 VM and as machine code, each time also with `--no-opt` and with `--gc-stress`, as machine code
 with few registers, and from a file with its bytecode. Almost all tests also run under

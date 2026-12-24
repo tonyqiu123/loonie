@@ -2,6 +2,7 @@
 #include <iostream>
 #include <iterator>
 #include <set>
+#include <sstream>
 
 #include "ir/dominators.h"
 #include "ir/ir.h"
@@ -868,6 +869,43 @@ TEST(coalesce_loop_variable) {
   CHECK(f.blocks[1].phis.empty());
   CHECK_EQ(f.blocks[1].instrs[1].def, f.blocks[1].instrs[1].a);
   CHECK_EQ(f.blocks[0].instrs[0].def, f.blocks[1].instrs[1].def);
+}
+
+// How many loads and stores of two floats the function has, and how many tests of whether two
+// arrays are the same one.
+std::string vectorWork(const std::string& loop) {
+  std::string dump = dumpOf("fn f(x: [float], y: [float], a: float, n: int) { " + loop + " }", "f");
+  int loads = 0, stores = 0, tests = 0;
+  std::set<std::string> pairs;
+  std::istringstream lines(dump);
+  for (std::string line; std::getline(lines, line);) {
+    if (line.find(": f64x2 = ") != std::string::npos) pairs.insert(line.substr(2, line.find(':') - 2));
+    loads += line.find(": f64x2 = item.get") != std::string::npos;
+    stores += line.find("item.set") != std::string::npos && pairs.contains(line.substr(line.rfind('%')));
+    tests += line.find(" = eq %") != std::string::npos;
+  }
+  return std::format("{} loads, {} stores, {} tests", loads, stores, tests);
+}
+
+TEST(vectors_do_four_rounds_at_once) {
+  CHECK_EQ(vectorWork("for i in 0..n { y[i] = y[i] + a * x[i]; }"), "4 loads, 2 stores, 0 tests");
+  CHECK_EQ(vectorWork("for i in 0..n { y[i] = a; }"), "0 loads, 2 stores, 0 tests");
+  CHECK_EQ(vectorWork("for i in 0..n { y[i] = sqrt(float(i)); }"), "0 loads, 2 stores, 0 tests");
+  // Only right if x and y are different arrays.
+  CHECK_EQ(vectorWork("for i in 1..n { y[i] = x[i - 1] - x[i]; }"), "4 loads, 2 stores, 1 tests");
+  CHECK_EQ(vectorWork("for i in 0..n { y[i] *= x[0]; }"), "2 loads, 2 stores, 1 tests");
+}
+
+TEST(vectors_need_rounds_that_do_not_depend_on_each_other) {
+  for (const char* loop : {
+           "for i in 1..n { x[i] = x[i - 1] * a; }",            // each needs the one before
+           "let s = 0.0; for v in x { s += v; } y[0] = s;",      // the order of a sum matters
+           "for i in 0..n { x[i] = a; if x[i] > y[i] { break; } }",
+           "for i in 0..n { x[i] = y[i * 2]; }",
+           "for i in 0..n { x[i] = a; push(y, a); }",
+           "for i in 0..n { x[i] = a; print(i); }"}) {
+    CHECK(vectorWork(loop).starts_with("0 loads, 0 stores"));
+  }
 }
 
 TEST(equality_with_a_literal_happens_in_place) {

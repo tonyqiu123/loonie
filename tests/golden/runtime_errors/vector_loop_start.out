@@ -1,0 +1,9 @@
+runtime error: index -1 is out of range for an array of length 6
+ --> vector_loop_start.loonie:3:36
+  |
+3 |   for i in 0..len(out) { out[i] = x[i - 1]; }
+  |                                    ^
+stack trace, most recent call first:
+  at before (vector_loop_start.loonie:3:36)
+  at script (vector_loop_start.loonie:6:1)
+exit code 70

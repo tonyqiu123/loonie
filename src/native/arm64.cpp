@@ -128,15 +128,15 @@ class Arm64Emitter : public Emitter {
 
   // The same for two floats, which can be anywhere.
   void pairMemory(std::string_view op, Reg reg, std::string base, int64_t offset) {
-    bool isScaled = offset % 16 == 0 && offset <= 65520;
-    if (!isScaled && offset > 255) {
+    bool isScaled = 0 <= offset && offset <= 65520 && offset % 16 == 0;
+    if (!isScaled && (offset < -256 || offset > 255)) {
       immediate(kHelper, offset);
       line("add x{0}, {1}, x{0}", kHelper, base);
       base = name(kHelper);
       offset = 0;
+      isScaled = true;
     }
-    std::string_view unscaled = offset % 16 == 0 ? "r" : "ur";
-    line("{}{} q{}, [{}, #{}]", op, unscaled, reg - kFirstFloat, base, offset);
+    line("{}{} q{}, [{}, #{}]", op, isScaled ? "r" : "ur", reg - kFirstFloat, base, offset);
   }
 
   // --- Instructions ---

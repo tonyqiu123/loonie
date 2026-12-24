@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <format>
+#include <map>
 #include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
@@ -36,6 +37,7 @@ class Selector {
     for (const auto& block : source_.blocks) {
       current_ = block.get();
       block_ = &out_.blocks[number_.at(block.get())];
+      addresses_.clear();
       for (const Instr* instr : block->instrs) {
         if (instr->op == Op::Phi) {
           block_->phis.push_back({define(instr), std::vector<Reg>(instr->args.size())});
@@ -281,6 +283,7 @@ class Selector {
       return users.size() == 1 && innerOperand(*users[0]) == instr;
     }
     if (instr->op == Op::Add) {
+      if (isInAddress(*instr)) return true;
       if (users.size() != 1 || users[0]->op != Op::Select) return false;
       int next = nextOperand(*users[0]);
       return next && users[0]->args[next] == instr;
@@ -292,6 +295,23 @@ class Selector {
     return isComparison(instr) && std::ranges::all_of(users, [&](const Instr* user) {
       return user->op == Op::Branch || (user->op == Op::Not && isFolded(user)) ||
              (user->op == Op::Select && user->args[1] != instr && user->args[2] != instr);
+    });
+  }
+
+  // Whether only the addresses of items need this sum, and can add its constant themselves. On
+  // x86-64 each address has room for one. On arm64 that is so only for pairs, see address().
+  bool isInAddress(const Instr& sum) const {
+    if (sum.op != Op::Add || !sum.args[1]->isConst()) return false;
+    int64_t distance = sum.args[1]->imm;
+    if (distance < -(1 << 20) || distance > (1 << 20) || users_[sum.id].empty()) return false;
+    return std::ranges::all_of(users_[sum.id], [&](const Instr* user) {
+      if (user->op != Op::ItemGet && user->op != Op::ItemSet && user->op != Op::StringByte) {
+        return false;
+      }
+      bool isStore = user->op == Op::ItemSet;
+      bool isPair = (isStore ? user->args[3]->ty : user->ty) == Ty::F64x2;
+      return user->args[2] == &sum && !(isStore && user->args[3] == &sum) &&
+             (isPair || target_.arch == Target::Arch::X64);
     });
   }
 
@@ -584,14 +604,16 @@ class Selector {
       case Op::StringByte:
       case Op::ItemGet: {
         bool isByte = instr.op == Op::StringByte || instr.type->itemKind() == ItemKind::Byte;
-        MInstr out{.op = isByte ? MOp::LoadByte : MOp::Load, .def = define(&instr)};
+        MInstr out{.op = isByte ? MOp::LoadByte : MOp::Load, .def = define(&instr),
+                   .isPair = instr.ty == Ty::F64x2};
         item(out, instr);
         emit(std::move(out));
         return;
       }
       case Op::ItemSet: {
         bool isByte = instr.type->itemKind() == ItemKind::Byte;
-        MInstr out{.op = isByte ? MOp::StoreByte : MOp::Store};
+        MInstr out{.op = isByte ? MOp::StoreByte : MOp::Store,
+                   .isPair = instr.args[3]->ty == Ty::F64x2};
         item(out, instr);
         content(out, instr.args[3]);
         emit(std::move(out));
@@ -827,14 +849,35 @@ class Selector {
     const Instr* index = instr.args[2];
     bool isByte = out.op == MOp::LoadByte || out.op == MOp::StoreByte;
     int64_t size = isByte ? 1 : layout::kWord;
+    int64_t distance = 0;  // in items, from the index in the register
+    if (isInAddress(*index)) {
+      distance = index->args[1]->imm;
+      index = index->args[0];
+    }
     out.a = reg(instr.args[1]);
     if (index->isConst() && index->imm < (1 << 20) &&
         target_.fitsImmediate(out.op, index->imm * size)) {
       out.imm = index->imm * size;
+    } else if (out.isPair && target_.arch == Target::Arch::Arm64) {
+      out.a = address(instr.args[1], index);
+      out.imm = distance * size;
     } else {
       out.b = reg(index);
+      out.imm = distance * size;
     }
     out.keepAlive.push_back(reg(instr.args[0]));
+  }
+
+  // Where an item is. With an index in a register, arm64 has no room for a constant in a load,
+  // so the block computes this once for all items that are near.
+  Reg address(const Instr* data, const Instr* index) {
+    auto [found, isNew] = addresses_.try_emplace({data, index}, kNoReg);
+    if (isNew) {
+      found->second = out_.newRegister(false);
+      emit({.op = MOp::Add, .def = found->second, .a = reg(data), .b = reg(index), .imm = 3,
+            .bIsShifted = true});
+    }
+    return found->second;
   }
 
   static int64_t global(const Instr& instr, int64_t offset) {
@@ -937,6 +980,7 @@ class Selector {
   };
   std::unordered_map<std::pair<const ir::Block*, size_t>, int, EdgeHash> edges_;
   std::unordered_map<const Instr*, Reg> registers_;
+  std::map<std::pair<const Instr*, const Instr*>, Reg> addresses_;  // see address()
 };
 
 }  // namespace
