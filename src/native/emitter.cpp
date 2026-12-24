@@ -42,9 +42,9 @@ void Emitter::emitColdParts() {
   for (const MInstr* instr : allocations_) {
     loc_ = function_.positions[instr->position].loc;
     label(local("empty", instr->position));
-    emit({.op = MOp::MoveImm, .def = target_.intArgs[0], .imm = instr->imm});
-    emit({.op = MOp::MoveImm, .def = target_.intArgs[1], .imm = instr->constant});
-    emit({.op = MOp::Call, .symbol = std::string(info(runtime::Fn::Allocate).symbol)});
+    emit({.op = MOp::MoveImm, .def = target_.scratch[0], .imm = instr->imm});
+    emit({.op = MOp::MoveImm, .def = target_.scratch[1], .imm = instr->constant});
+    emit({.op = MOp::Call, .symbol = info(runtime::Fn::Allocate).stub()});
     label(siteLabel(function_, instr->position, target_));
     jumpTo(local("allocated", instr->position));
   }
@@ -90,6 +90,7 @@ void Emitter::emitAny(const MInstr& instr) {
   switch (instr.op) {
     case MOp::Call:
       emit(instr);
+      if (instr.position < 0) return;  // in a stub, which no stack trace shows
       return label(siteLabel(function_, instr.position, target_));
     case MOp::Allocate:
       allocations_.push_back(&instr);

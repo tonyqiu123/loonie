@@ -544,6 +544,10 @@ class Selector {
       case Op::Runtime: {
         const runtime::FnInfo& fn = runtime::info(static_cast<Fn>(instr.imm));
         MInstr out{.op = MOp::Call, .symbol = std::string(fn.symbol), .collects = fn.mayCollect()};
+        if (fn.isRare()) {
+          out.symbol = fn.stub();
+          out.clobbers = maskOf(target_.intResult);
+        }
         for (const Instr* arg : instr.args) {
           if (fn.mayCollect() && arg->ty == Ty::Ref && !arg->isConst()) {
             out.keepAlive.push_back(reg(arg));
@@ -633,7 +637,7 @@ class Selector {
   // Completes and emits a call. `out` says what to call.
   void call(const Instr& instr, MInstr out, const std::vector<Instr*>& args,
             const Instr* closure = nullptr) {
-    out.clobbers = target_.callerSaved;
+    if (!out.clobbers) out.clobbers = target_.callerSaved;
     out.position = position(instr);
     // Arguments on the stack first: loading them could need a register that already
     // holds an argument.
@@ -744,8 +748,8 @@ class Selector {
   Reg allocate(const Instr& instr, int64_t offset, int64_t header) {
     int64_t bytes = offset + static_cast<int64_t>(instr.args.size()) * layout::kWord;
     if (bytes > layout::kLargestCell) return newObject(instr, Fn::Allocate, bytes, header);
-    emit({.op = MOp::Allocate, .imm = bytes, .constant = header, .clobbers = target_.callerSaved,
-          .collects = true, .position = position(instr)});
+    emit({.op = MOp::Allocate, .imm = bytes, .constant = header,
+          .clobbers = maskOf(target_.intResult), .collects = true, .position = position(instr)});
     return result(instr);
   }
 

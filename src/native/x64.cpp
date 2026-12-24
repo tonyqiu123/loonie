@@ -112,13 +112,13 @@ class X64Emitter : public Emitter {
     }
     if (left > 0) line("sub rsp, {}", left);
     for (size_t i = 0; i < saved_.size(); ++i) {
-      line("mov qword ptr [rsp + {}], {}", savedOffset(i), name(saved_[i]));
+      store(std::format("[rsp + {}]", savedOffset(i)), saved_[i]);
     }
   }
 
   void epilogue() {
     for (size_t i = 0; i < saved_.size(); ++i) {
-      line("mov {}, qword ptr [rsp + {}]", name(saved_[i]), savedOffset(i));
+      load(saved_[i], std::format("[rsp + {}]", savedOffset(i)));
     }
     if (hasFrame_) line("{}", frameBytes_ > 0 ? "leave" : "pop rbp");
     line("ret");

@@ -286,6 +286,54 @@ class DataWriter {
 
 }  // namespace
 
+// Calls a function of the runtime and keeps every register but the one for the result, which
+// normal functions do not. For the compiler this is a function like any other, only that it
+// saves far more registers than it would have to.
+static MFunction makeStub(runtime::Fn fn, const ir::Function& source, const Target& target) {
+  MFunction stub{.source = &source, .symbol = info(fn).stub(), .blocks = std::vector<MBlock>(1)};
+  stub.savedRegisters = target.callerSaved & ~maskOf(target.intResult);
+  std::vector<MInstr>& instrs = stub.blocks[0].instrs;
+  // Its arguments come in scratch registers, so whoever needs an object can have a value in
+  // every other one.
+  if (fn == runtime::Fn::Allocate) {
+    for (int i : {0, 1}) {
+      instrs.push_back({.op = MOp::Move, .def = target.intArgs[i], .a = target.scratch[i]});
+    }
+  }
+  instrs.push_back({.op = MOp::Call, .symbol = std::string(info(fn).symbol)});
+  instrs.push_back({.op = MOp::Return});
+  return stub;
+}
+
+static std::vector<ir::Line> emit(const MFunction& function, const Target& target) {
+  return target.arch == Target::Arch::X64 ? emitX64(function, target)
+                                          : emitArm64(function, target);
+}
+
+// The stubs that the functions call.
+static std::string stubs(const std::vector<MFunction>& functions, const Target& target) {
+  std::set<std::string> called;
+  for (const MFunction& function : functions) {
+    for (const MBlock& block : function.blocks) {
+      for (const MInstr& instr : block.instrs) {
+        if (instr.op == MOp::Call) called.insert(instr.symbol);
+        if (instr.op == MOp::Allocate) called.insert(info(runtime::Fn::Allocate).stub());
+      }
+    }
+  }
+  std::string out;
+  for (int i = 0; i < runtime::kFnCount; ++i) {
+    auto fn = static_cast<runtime::Fn>(i);
+    if (!called.contains(info(fn).stub())) continue;
+    ir::Function source;  // labels contain its number, so it must be no other function's
+    source.index = functions.front().source->module->functions.size() + i;
+    for (const ir::Line& line : emit(makeStub(fn, source, target), target)) {
+      out += line.text + "\n";
+    }
+  }
+  return out;
+}
+
 std::string siteLabel(const MFunction& function, int position, const Target& target) {
   return std::format("{}site_{}_{}", target.system == Target::System::MacOS ? "L" : ".L",
                      function.source->index, position);
@@ -299,12 +347,11 @@ Listing generate(const ir::Module& module, const Target& target) {
     if (!function->isUsed) continue;
     MFunction& out = functions.emplace_back(select(*function, target));
     allocateRegisters(out, target);
-    bool isX64 = target.arch == Target::Arch::X64;
-    listing.functions.push_back(
-        {function->name, isX64 ? emitX64(out, target) : emitArm64(out, target)});
+    listing.functions.push_back({function->name, emit(out, target)});
   }
   std::string prefix = target.symbolPrefix();
-  listing.data = std::format("  .globl {0}loonie_text_end\n{0}loonie_text_end:\n"
+  listing.data = stubs(functions, target);
+  listing.data += std::format("  .globl {0}loonie_text_end\n{0}loonie_text_end:\n"
                              "  .globl {0}loonie_main\n{0}loonie_main:\n  {2} {0}{1}\n", prefix,
                              symbolOf(*module.functions[module.entry]),
                              target.arch == Target::Arch::X64 ? "jmp" : "b");

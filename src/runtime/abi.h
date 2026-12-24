@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 namespace loonie::runtime {
@@ -13,6 +14,8 @@ enum Property : unsigned {
   kCollects = 1,  // it may collect garbage
   kEffect = 2,    // it prints, changes something or can fail, so the call must stay even
                   // if nobody uses its result
+  kRare = 4,      // it is only called now and then, from the middle of fast code. So the
+                  // call goes through a stub that keeps all registers, see native/emit.cpp
 };
 
 // X(enumerator, symbol without "loonie_", result, parameters, properties)
@@ -28,7 +31,7 @@ enum Property : unsigned {
   X(StringConcat, "string_concat", "r", "rr", kCollects)                                    \
   /* A string that a loop builds: its owner, data and length. Grow makes room for so many */ \
   /* bytes more and returns the buffer, Fill appends a string and returns the owner */      \
-  X(StringGrow, "string_grow", "r", "riii", kCollects)                                      \
+  X(StringGrow, "string_grow", "r", "riii", kCollects | kRare)                              \
   X(StringFill, "string_fill", "r", "riir", kEffect)                                        \
   X(StringFinish, "string_finish", "r", "rii", kCollects)                                   \
   X(SliceString, "slice_string", "r", "rii", kCollects | kEffect) /* whole, from, to */     \
@@ -37,7 +40,7 @@ enum Property : unsigned {
   X(Allocate, "allocate", "r", "ii", kCollects) /* size, header */                          \
   X(NewArray, "new_array", "r", "ii", kCollects) /* length, ItemKind */                     \
   X(FilledArray, "filled_array", "r", "vii", kCollects | kEffect) /* item, then as above */ \
-  X(GrowArray, "grow_array", "", "r", kCollects | kEffect)                                  \
+  X(GrowArray, "grow_array", "", "r", kCollects | kEffect | kRare)                          \
   X(Clock, "clock", "f", "", 0)                                                             \
   /* A function of library.h: its number, and the arguments, filled up with zeros. There */ \
   /* is one entry for each way in which a result travels */                                 \
@@ -62,6 +65,12 @@ enum class Fn : uint8_t {
 #undef X
 };
 
+constexpr int kFnCount = 0
+#define X(...) +1
+    LOONIE_RUNTIME(X)
+#undef X
+    ;
+
 struct FnInfo {
   std::string_view name;
   std::string_view symbol;
@@ -71,6 +80,8 @@ struct FnInfo {
 
   bool mayCollect() const { return properties & kCollects; }
   bool hasEffect() const { return properties & kEffect; }
+  bool isRare() const { return properties & kRare; }
+  std::string stub() const { return std::string(symbol) + "_stub"; }
 };
 
 inline const FnInfo& info(Fn fn) {

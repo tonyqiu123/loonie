@@ -378,8 +378,12 @@ class Builder {
     round_.reused.insert(piece);
     Instr* byte = onlyByte(*piece);
     Instr* added = byte ? emit(Op::Const, Ty::I64, {}, 1) : emit(Op::StringLen, Ty::I64, {piece});
-    Instr* length = emit(Op::Add, Ty::I64, {parts.length, added});
-    emit(Op::Branch, Ty::Void, {emit(Op::Le, Ty::Bool, {length, parts.room})});
+    // One byte fits if there is any room. That needs no new length yet, so the new one can
+    // get the register of the old one.
+    Instr* hasRoom = byte ? emit(Op::Lt, Ty::Bool, {parts.length, parts.room})
+                          : emit(Op::Le, Ty::Bool, {emit(Op::Add, Ty::I64, {parts.length, added}),
+                                                    parts.room});
+    emit(Op::Branch, Ty::Void, {hasRoom});
     Block* before = output_;
     Block* grow = function_.addBlock();
     Block* fits = function_.addBlock();
@@ -401,7 +405,7 @@ class Builder {
     // move the read in front of the write.
     std::vector<Instr*> args = {parts.owner, parts.data, parts.length, byte ? byte : piece};
     parts.owner = byte ? emit(Op::StringPut, Ty::Ref, args) : call(Fn::StringFill, args);
-    parts.length = length;
+    parts.length = emit(Op::Add, Ty::I64, {parts.length, added});
   }
 
   // The byte of a string that has only one, or null.
