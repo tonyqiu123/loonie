@@ -30,7 +30,7 @@ std::vector<ir::Line> Emitter::run() {
     next_ = b + 1;
     while (next_ < count && isSkipped(next_)) ++next_;
     for (const MInstr& instr : function_.blocks[b].instrs) {
-      loc_ = instr.loc;
+      from_ = instr.from;
       emitAny(instr);
     }
   }
@@ -40,7 +40,7 @@ std::vector<ir::Line> Emitter::run() {
 
 void Emitter::emitColdParts() {
   for (const MInstr* instr : allocations_) {
-    loc_ = function_.positions[instr->position].loc;
+    from_ = function_.positions[instr->position];
     label(local("empty", instr->position));
     emit({.op = MOp::MoveImm, .def = target_.intArgs[0], .imm = instr->imm});
     emit({.op = MOp::MoveImm, .def = target_.intArgs[1], .imm = instr->constant});
@@ -49,7 +49,7 @@ void Emitter::emitColdParts() {
     jumpTo(local("allocated", instr->position));
   }
   for (const MInstr* guard : guards_) {
-    loc_ = function_.positions[guard->position].loc;
+    from_ = function_.positions[guard->position];
     label(local("fail", guard->position));
     if (!hasFrame_) linkFrame();
     fail(*guard);

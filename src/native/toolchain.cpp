@@ -84,7 +84,8 @@ class SignalsForChild {
 
 }  // namespace
 
-void assembleAndLink(const std::string& assembly, const fs::path& output) {
+void assembleAndLink(const std::string& assembly, const fs::path& output,
+                     [[maybe_unused]] bool debugInfo) {
   TemporaryDirectory directory;
   fs::path file = directory.path() / "program.s";
   std::ofstream(file, std::ios::binary) << assembly;
@@ -93,6 +94,9 @@ void assembleAndLink(const std::string& assembly, const fs::path& output) {
   command.push_back("-pthread");
 #elif defined(__x86_64__)
   command.insert(command.end(), {"-arch", "x86_64"});  // on an arm64 Mac, for tests
+#endif
+#ifdef __APPLE__
+  if (debugInfo) command.push_back("-g");  // elsewhere the linker keeps it without a word
 #endif
 #ifdef LOONIE_SANITIZED
   command.push_back("-fsanitize=address,undefined");

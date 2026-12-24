@@ -34,7 +34,8 @@ class Emitter {
 
   template <typename... Args>
   void line(std::format_string<Args...> text, Args&&... args) {
-    lines_.push_back({"  " + std::format(text, std::forward<Args>(args)...), loc_});
+    lines_.push_back(
+        {"  " + std::format(text, std::forward<Args>(args)...), from_.loc, from_.inlinedAt});
   }
   void label(const std::string& name) { lines_.push_back({name + ":"}); }
   std::string newLabel() { return local("skip", labels_++); }
@@ -69,7 +70,7 @@ class Emitter {
   void emitColdParts();
 
   std::vector<ir::Line> lines_;
-  Loc loc_ = kNoLoc;
+  Position from_ = {kNoLoc, -1};  // of the lines that are being written
   std::vector<int> finalTarget_;
   int next_ = 0;  // the block that comes right behind the current one
   int labels_ = 0;

@@ -69,6 +69,12 @@ enum class MOp : uint8_t {
   Trap,         // never reached
 };
 
+// Where an instruction comes from.
+struct Position {
+  Loc loc;
+  int inlinedAt;  // index into ir::Function::inlineSites, or -1
+};
+
 struct MInstr {
   MOp op;
   Reg def = kNoReg;
@@ -102,7 +108,7 @@ struct MInstr {
 
   int position = -1;     // index into MFunction::positions, for calls and guards
   int stackMap = -1;     // index into MFunction::stackMaps, set by the register allocator
-  Loc loc = kNoLoc;  // for listings
+  Position from = {kNoLoc, -1};  // for listings and debuggers
 };
 
 struct MPhi {
@@ -115,12 +121,6 @@ struct MBlock {
   std::vector<MInstr> instrs;
   std::vector<int> preds, succs;
   int loopDepth = 0;
-};
-
-// Where a call or a check is in the source, for stack traces.
-struct Position {
-  Loc loc;
-  int inlinedAt;  // index into ir::Function::inlineSites, or -1
 };
 
 struct MFunction {

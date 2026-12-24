@@ -63,9 +63,9 @@ add_library(loonie_core STATIC
   src/blocks.cpp src/heap.cpp src/library.cpp src/library_io.cpp src/vm.cpp src/session.cpp
   src/ir/dominators.cpp src/ir/ir.cpp src/ir/loops.cpp src/ir/lower.cpp src/ir/print.cpp
   src/ir/verify.cpp
-  src/native/arm64.cpp src/native/build.cpp src/native/emit.cpp src/native/emitter.cpp
-  src/native/coalesce.cpp src/native/intervals.cpp src/native/mir.cpp src/native/regalloc.cpp
-  src/native/select.cpp src/native/x64.cpp
+  src/native/arm64.cpp src/native/build.cpp src/native/coalesce.cpp src/native/debug.cpp
+  src/native/emit.cpp src/native/emitter.cpp src/native/intervals.cpp src/native/mir.cpp
+  src/native/regalloc.cpp src/native/select.cpp src/native/x64.cpp
   src/opt/cfg.cpp src/opt/checks.cpp src/opt/dce.cpp src/opt/evaluate.cpp src/opt/facts.cpp
   src/opt/gvn.cpp src/opt/inline.cpp src/opt/licm.cpp src/opt/mem2reg.cpp
   src/opt/memory.cpp src/opt/pipeline.cpp src/opt/rewrite.cpp src/opt/scalars.cpp
@@ -232,6 +232,8 @@ add_test(NAME selfhost.bootstrap COMMAND Python3::Interpreter
 if(native_modes)
   add_test(NAME commands.native COMMAND Python3::Interpreter
     ${PROJECT_SOURCE_DIR}/tests/native_command.py $<TARGET_FILE:loonie>)
+  add_test(NAME commands.debug_info COMMAND Python3::Interpreter
+    ${PROJECT_SOURCE_DIR}/tests/debug_info.py $<TARGET_FILE:loonie>)
 endif()
 
 # The benchmarks take too long to run here, but they have to compile.

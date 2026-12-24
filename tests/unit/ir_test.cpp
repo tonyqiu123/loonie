@@ -302,6 +302,34 @@ TEST(threading_leaves_loops_alone) {
   CHECK(count(dump, "branch ") >= 3u);
 }
 
+// Besides the lines that only describe it, the program is the same.
+TEST(debug_information_changes_no_code) {
+  std::string text = "fn half(x: int) -> int { return x / 2; } fn sum(xs: [int]) -> int {"
+                     " let s = 0; for x in xs { s += half(x); } return s; } print(sum([1, 2, 3]));";
+  for (native::Target::System system :
+       {native::Target::System::MacOS, native::Target::System::Linux}) {
+    for (const native::Target* target : {&native::arm64(system), &native::x64(system)}) {
+      std::string code[2];
+      for (bool debugInfo : {false, true}) {
+        Session session({}, std::cout);
+        native::Listing listing = native::compileToAssembly(
+            session, session.add("test", text), {.debugInfo = debugInfo}, *target);
+        int described = 0;
+        for (const auto& part : listing.functions) {
+          for (const ir::Line& line : part.lines) {
+            bool isExtra = line.text.starts_with("  .loc ") || line.text.starts_with("  .file ") ||
+                           line.text.find("debug_range") != std::string::npos;
+            described += isExtra;
+            if (!isExtra) code[debugInfo] += line.text + "\n";
+          }
+        }
+        CHECK_EQ(described > 0, debugInfo);
+      }
+      CHECK(code[0] == code[1]);
+    }
+  }
+}
+
 // for (i = 0; ...; i = i + 1), with a call in the loop, before registers are chosen.
 TEST(coalesce_loop_variable) {
   using native::MOp;

@@ -14,6 +14,7 @@ namespace loonie::native {
 
 struct BuildOptions {
   bool fewRegisters = false;  // for tests: makes the register allocator work hard
+  bool debugInfo = false;
   opt::PassOptions passes;
 };
 

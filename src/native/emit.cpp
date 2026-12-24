@@ -11,19 +11,6 @@
 namespace loonie::native {
 namespace {
 
-// A string literal in assembler syntax, which knows octal escapes on every system.
-std::string quoted(std::string_view text) {
-  std::string out = "\"";
-  for (unsigned char c : text) {
-    if (c < ' ' || c > '~' || c == '"' || c == '\\') {
-      out += std::format("\\{:03o}", c);
-    } else {
-      out += static_cast<char>(c);
-    }
-  }
-  return out + "\"";
-}
-
 // Writes the constants and the tables declared in runtime/tables.h.
 class DataWriter {
  public:
@@ -285,6 +272,18 @@ class DataWriter {
 };
 
 }  // namespace
+
+std::string quoted(std::string_view text) {
+  std::string out = "\"";  // octal escapes work on every system
+  for (unsigned char c : text) {
+    if (c < ' ' || c > '~' || c == '"' || c == '\\') {
+      out += std::format("\\{:03o}", c);
+    } else {
+      out += static_cast<char>(c);
+    }
+  }
+  return out + "\"";
+}
 
 std::string siteLabel(const MFunction& function, int position, const Target& target) {
   return std::format("{}site_{}_{}", target.system == Target::System::MacOS ? "L" : ".L",

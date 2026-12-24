@@ -126,6 +126,12 @@ which slots are references, and an int that looks like an address is never follo
 table has the source position of each call, and stack traces come from it. Calls that were
 inlined are in there too, so a trace looks the same with and without optimizations.
 
+With `loonie build -g`, the program also says in the DWARF format which line each instruction
+comes from and which calls were inlined where (`src/native/debug.cpp`). So gdb and lldb can
+stop at a line of Loonie and show the calls that led there, and a profiler can add up the
+time for each line. They do not see the values of variables. The option adds no instruction
+and changes none, which a test compares.
+
 Both back ends use one heap (`src/heap.cpp`), a mark-sweep collector. Small objects are cells
 in blocks of 64 KB. To allocate one, compiled code moves the start of a run of free cells,
 which takes a few instructions and no call. Only when the run is used up does it call the

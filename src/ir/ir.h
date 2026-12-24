@@ -258,6 +258,7 @@ void branchToJump(Block* block, size_t taken);
 struct Line {
   std::string text;
   Loc loc = kNoLoc;
+  int inlinedAt = -1;  // index into Function::inlineSites, or -1
 };
 std::vector<Line> describe(const Function& function);
 std::string dump(const Module& module);

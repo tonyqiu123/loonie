@@ -695,6 +695,10 @@ form a chain ([`struct InlineSite` src/ir/ir.h:177](../src/ir/ir.h#L177)). The t
 program has these chains, and the trace prints one line for each link. So the trace is the
 same with and without optimizations, and the tests compare that.
 
+Debuggers want the same knowledge in their own format. For `loonie build -g`,
+[`class DebugWriter` src/native/debug.cpp:57](../src/native/debug.cpp#L57) notes where the code of
+each inlined call starts and ends, and writes a tree of functions with these ranges.
+
 **43. How do you divide by 7 without dividing?**
 By multiplying with 2^65 / 7, rounded up, and taking the 128-bit product without its lower
 65 bits ([`Inverse inverseOf` src/opt/strength.cpp:120](../src/opt/strength.cpp#L120)). The

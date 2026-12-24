@@ -1,8 +1,10 @@
 #include "native/build.h"
 
+#include <filesystem>
 #include <stdexcept>
 
 #include "ir/lower.h"
+#include "native/debug.h"
 
 namespace loonie::native {
 
@@ -30,7 +32,11 @@ std::unique_ptr<ir::Module> compileToIr(Session& session, const Source& source,
 Listing compileToAssembly(Session& session, const Source& source, const BuildOptions& options,
                           const Target& target) {
   std::unique_ptr<ir::Module> module = compileToIr(session, source, options);
-  return generate(*module, options.fewRegisters ? target.withFewRegisters() : target);
+  Listing listing = generate(*module, options.fewRegisters ? target.withFewRegisters() : target);
+  if (options.debugInfo) {
+    addDebugInfo(listing, *module, target, std::filesystem::current_path().string());
+  }
+  return listing;
 }
 
 }  // namespace loonie::native

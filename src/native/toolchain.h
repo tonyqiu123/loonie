@@ -8,8 +8,10 @@
 
 namespace loonie::native {
 
-// Turns assembly into a program. Throws std::runtime_error if a tool fails.
-void assembleAndLink(const std::string& assembly, const std::filesystem::path& output);
+// Turns assembly into a program. Throws std::runtime_error if a tool fails. On macOS, debug
+// information goes into a folder next to the program, with .dSYM behind its name.
+void assembleAndLink(const std::string& assembly, const std::filesystem::path& output,
+                     bool debugInfo = false);
 
 // Runs a program with this process's input and output. Returns its exit code, or 128
 // plus the signal number if a signal stopped it, as a shell does.

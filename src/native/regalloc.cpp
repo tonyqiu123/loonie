@@ -414,7 +414,7 @@ class Allocator {
     if (instr.op == MOp::Select && !hasEnoughScratch(instr, position)) {
       // The comparison on its own first. Then only its result is needed.
       MInstr set{.op = MOp::Set, .a = instr.a, .b = instr.b, .imm = instr.imm,
-                 .cond = instr.cond, .loc = instr.loc};
+                 .cond = instr.cond, .from = instr.from};
       read(set.a);
       read(set.b);
       set.def = instr.a = target_.scratch[0];

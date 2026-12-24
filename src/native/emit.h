@@ -27,6 +27,9 @@ struct Listing {
 // Everything after the optimizer: selection, register allocation and emission.
 Listing generate(const ir::Module& module, const Target& target);
 
+// A string literal in assembler syntax.
+std::string quoted(std::string_view text);
+
 // The label behind call or check number `position` of a function.
 std::string siteLabel(const MFunction& function, int position, const Target& target);
 

@@ -36,6 +36,7 @@ Without a file, starts a REPL. `build` compiles to a program for this machine.
   --native          compile to machine code and run that
   --dump-ir         print the IR of the native back end after each pass, do not run
   --dump-asm        print the assembly, do not run
+  -g                build with debug information, for debuggers and profilers
   --no-pass NAME    turn off one pass of the native optimizer
   --verify-ir       check the IR after each pass
   --few-registers   leave the register allocator only a few, to test it
@@ -123,7 +124,7 @@ int runNative(Session& session, const Source& source, NativeJob job, const Optio
     return kOk;
   }
   if (!job.output.empty()) {
-    native::assembleAndLink(assembly, job.output);
+    native::assembleAndLink(assembly, job.output, job.options.debugInfo);
     return kOk;
   }
   native::TemporaryDirectory directory;
@@ -171,6 +172,8 @@ int start(int argc, char** argv) {
       useNative = job.dumpIr = true;
     } else if (arg == "--dump-asm") {
       useNative = job.dumpAssembly = true;
+    } else if (arg == "-g") {
+      job.options.debugInfo = true;
     } else if (arg == "--few-registers") {
       job.options.fewRegisters = true;
     } else if (arg == "--verify-ir") {

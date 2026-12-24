@@ -137,7 +137,7 @@ build/loonie build examples/tour.loonie -o tour   # compile to a program
 |---|---|
 | `loonie FILE` | runs a program in the virtual machine, or with `--native` as machine code |
 | `loonie` | starts a REPL |
-| `loonie build FILE -o PROGRAM` | compiles to machine code. It needs a C++ compiler for linking |
+| `loonie build FILE -o PROGRAM` | compiles to machine code, with `-g` for debuggers and profilers. It needs a C++ compiler for linking |
 | `loonie fmt PATH...` | formats programs, `--check` only looks |
 | `loonie test PATH...` | runs every function whose name starts with `test` |
 | `loonie lsp` | the language server for editors |

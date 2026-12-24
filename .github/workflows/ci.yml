@@ -60,6 +60,13 @@ jobs:
           cmake --build build -j4
           ctest --test-dir build -j4 --output-on-failure
 
+      - name: Stop in a compiled program with gdb
+        if: matrix.build == 'release'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -q -y gdb
+          python3 tests/debug_info.py build/loonie --gdb
+
       - name: Tests with switch dispatch
         if: matrix.build == 'release'
         run: |
