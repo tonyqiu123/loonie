@@ -105,6 +105,10 @@ enum Trait : unsigned {
   X(StringData, "string.data", kPure) /* the address of the bytes */            \
   X(StringByte, "string.byte", kPure) /* string, its data, index */             \
   X(ByteString, "byte.string", kPure) /* the constant string of this one byte */ \
+  /* A string while a loop builds it, see opt/strings.h. The capacity never changes */ \
+  X(BufferData, "buffer.data", kPure) /* the address of the bytes */            \
+  X(BufferCapacity, "buffer.capacity", kPure)                                   \
+  X(StringPut, "string.put", kWrite) /* owner, its data, index, byte */         \
   X(ArrayLen, "array.len", kRead)                                               \
   X(ArrayCapacity, "array.capacity", kRead)                                     \
   X(ArrayData, "array.data", kRead) /* the address of the items */              \

@@ -35,6 +35,8 @@ constexpr std::array kPassNotes = {
                                    "contents, so they need no memory."},
     PassNote{"jump-threading", "Where the way here settles a test, control goes straight on to "
                                "the right side."},
+    PassNote{"string-building", "A loop that only appends to a string writes into one buffer. The "
+                                "string itself is made at the end."},
     PassNote{"licm", "Work that gives the same result in every round moves out of its loop."},
     PassNote{"check-elimination", "Checks that cannot fail are gone, most of all the bounds checks "
                                   "of loops that stay inside an array."},

@@ -176,6 +176,12 @@ class Heap {
   // `left` + `right`. If `left` ends where the used part of its buffer ends, the
   // new bytes go right behind it and nothing is copied but `right`.
   StringObject* newConcat(StringObject* left, StringObject* right);
+
+  // For a loop in compiled code that builds a string by itself. `owner` is the string that
+  // it starts with, or the buffer it got before. The result has the text and room for
+  // `more` bytes, and nobody else adds to it until finishString().
+  BufferObject* growString(Object* owner, std::string_view text, int64_t more);
+  StringObject* finishString(Object* owner, std::string_view text);
   static StringObject* oneByte(unsigned char byte) { return &loonie_byte_strings[byte]; }
   // `whole`[from..to], which must be inside. A long slice shares the bytes.
   StringObject* newSlice(StringObject* whole, int64_t from, int64_t to);

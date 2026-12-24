@@ -2,6 +2,7 @@
 
 #include "opt/facts.h"
 #include "opt/rewrite.h"
+#include "runtime/abi.h"
 
 namespace loonie::opt {
 namespace {
@@ -36,11 +37,16 @@ void removeChecks(ir::Function& function) {
   replacements.apply();
 }
 
+// Whether the result is the first operand, and only there to keep things in order.
+static bool returnsOperand(const Instr& instr) {
+  if (instr.args.empty()) return false;
+  if (instr.op == Op::Runtime) return static_cast<runtime::Fn>(instr.imm) == runtime::Fn::StringFill;
+  return instr.has(ir::kGuard) || instr.op == Op::Payload || instr.op == Op::StringPut;
+}
+
 void bypassChecks(ir::Function& function) {
   auto operandOf = [](Instr* instr) {
-    while ((instr->has(ir::kGuard) || instr->op == Op::Payload) && !instr->args.empty()) {
-      instr = instr->args[0];
-    }
+    while (returnsOperand(*instr)) instr = instr->args[0];
     return instr;
   };
   for (const auto& block : function.blocks) {

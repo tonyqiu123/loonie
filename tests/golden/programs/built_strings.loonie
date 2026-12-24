@@ -1,0 +1,245 @@
+// Loops that build strings. Compiled code writes into one buffer where nobody can tell, so
+// here are all the ways in which somebody could tell.
+fn repeat(piece: string, times: int) -> string {
+  let text = "";
+  for i in 0..times { text = text + piece; }
+  return text;
+}
+print(repeat("ab", 0), repeat("ab", 1), repeat("ab", 3), len(repeat("abc", 100)));
+
+// Two strings that begin with the same text.
+fn fork(n: int) -> string {
+  let text = "";
+  let out = "";
+  for i in 0..n {
+    let a = text + "x";
+    let b = text + "y";
+    out = out + a + b + " ";
+    text = if i % 2 == 0 { a } else { b };
+  }
+  return out;
+}
+print(fork(5), len(fork(80)));
+
+// The text of the round before is needed after the append.
+fn previous(n: int) -> string {
+  let text = "";
+  let before = "";
+  for i in 0..n {
+    before = text;
+    text = text + str(i % 10);
+  }
+  return before + "|" + text;
+}
+print(previous(1), previous(12), len(previous(200)));
+
+// Every line is handed over, and then a new one begins.
+fn lines(text: string) -> [string] {
+  let out: [string] = [];
+  let line = "";
+  for i in 0..len(text) {
+    if text[i] == '\n' {
+      push(out, line);
+      line = "";
+    } else {
+      line = line + str(text[i]);
+    }
+  }
+  push(out, line);
+  return out;
+}
+print(lines("one\ntwo\n\nthree"), len(lines(repeat("a line that is not so short\n", 30))));
+
+// The same, but the line goes on after somebody else has got it.
+fn growing(n: int) -> [string] {
+  let out: [string] = [];
+  let line = "-";
+  for i in 0..n {
+    if i % 3 == 0 { push(out, line); }
+    line += str(i);
+  }
+  push(out, line);
+  return out;
+}
+print(growing(8), growing(120)[30..32]);
+
+// Somebody else appends to what was handed over, before and after the loop does.
+fn shared(n: int) -> string {
+  let kept: [string] = [];
+  let line = "a line that is long enough to share its bytes with others, not copied:";
+  let ends = "";
+  for i in 0..n {
+    line += str(i);
+    push(kept, line);
+    let early = kept[i] + "e";
+    line += "+";
+    let late = kept[i] + "l";
+    ends = ends + str(early[len(early) - 1]) + str(late[len(late) - 1]) + str(line[len(line) - 1]);
+  }
+  return ends + line[70..];
+}
+print(shared(4));
+
+// Longer strings that are only made to be handed over, while the text itself goes on: from
+// one side of a branch, in front of an append, and from an inner loop.
+let start = "This text is long enough as well, so that its bytes are shared and not copied. ";
+fn aside(n: int) -> string {
+  let kept: [string] = [];
+  let text = start;
+  for i in 0..n {
+    if i % 3 == 0 { push(kept, text + "x"); } else { text += str(i); }
+  }
+  for i in 0..n {
+    if i % 3 == 1 { push(kept, text + "z"); }
+    text += str(i);
+  }
+  let ends = "";
+  for one in kept { ends = ends + one[len(start) - 2..] + ";"; }
+  return ends + text[len(start)..];
+}
+print(aside(7));
+
+fn inner(n: int) -> string {
+  let kept: [string] = [];
+  let text = start;
+  for i in 0..n {
+    text += str(i);
+    for j in 0..3 { push(kept, text + str(j)); }
+    text = start + "-";
+  }
+  let ends = "";
+  for one in kept { ends = ends + one[len(start) - 1..] + ";"; }
+  return ends;
+}
+print(inner(3));
+
+// Two ways to go on from the same text. The first one is read after the second is made.
+fn ahead(n: int) -> string {
+  let text = "";
+  let sum = 0;
+  for i in 0..n {
+    let other = text + "x";
+    text = text + "y";
+    sum = sum * 2 + int(other[len(other) - 1]) - int(text[len(text) - 1]);
+  }
+  return f"{sum} {text}";
+}
+print(ahead(5));
+
+// Loops in loops, and appends in both.
+fn table(rows: int, columns: int) -> string {
+  let text = "";
+  for row in 0..rows {
+    for column in 0..columns {
+      if column == row { continue; }
+      text += f"{row * column},";
+    }
+    text += "\n";
+    if len(text) > 60 { break; }
+  }
+  return text;
+}
+print(table(3, 4));
+print(table(9, 9));
+
+// Reads while the string grows.
+fn runs(n: int) -> string {
+  let text = "a";
+  while len(text) < n {
+    let last = text[len(text) - 1];
+    text = text + str(char(int(last) + 1));
+    if text[len(text) - 1] == 'e' { text = text + "a"; }
+  }
+  return text;
+}
+print(runs(1), runs(20), runs(70));
+
+// Loops that start with a string that others have as well, long enough to share its bytes.
+fn extend(base: string, piece: string, n: int) -> string {
+  let text = base;
+  for i in 0..n { text += piece; }
+  return text;
+}
+let base = repeat("0123456789", 9) + "!";
+let one = extend(base, "1", 5);
+let two = extend(base, "2", 5);
+let more = one + "+";
+let three = extend(one, "3", 3);
+print(base[85..], one[85..], two[85..], more[85..], three[85..], extend(base, "", 4) == base);
+
+// Others append to the same start while the loop runs.
+fn race(base: string, n: int) -> string {
+  let text = base;
+  let others = "";
+  for i in 0..n {
+    text += "t";
+    let other = base + str(i);
+    others = others + other[len(other) - 2..];
+  }
+  return text[len(base) - 2..] + others;
+}
+print(race(base, 6), race("short", 4));
+
+// What comes out of a loop can be appended to again, by two at once.
+let long = repeat("long ", 20);
+let left = long + "left";
+let right = long + "right";
+print(left[95..], right[95..], len(long), long == repeat("long ", 20));
+
+// Leaving in the middle, with a different string on each way.
+fn find(words: [string], stop: string) -> string {
+  let seen = "";
+  for word in words {
+    if word == stop { return seen + "found"; }
+    if len(word) > 5 { seen = seen + "(" + word + ")"; } else { seen += word + " "; }
+    if len(seen) > 30 { break; }
+  }
+  return seen + "none";
+}
+let words = ["to", "be", "or", "not", "a", "question"];
+print(find(words, "not"), find(words, "x"), find(words.concat(words).concat(words), "x"));
+
+// Not only at the end, and with itself.
+fn mirror(n: int) -> string {
+  let text = "";
+  for i in 0..n { text = str(i) + text + str(i); }
+  return text;
+}
+fn double(n: int) -> string {
+  let text = "ab";
+  for i in 0..n { text = text + text; }
+  return text;
+}
+print(mirror(4), double(3), len(double(10)));
+
+// An optional string is null before the first word.
+fn join(words: [string]) -> string? {
+  let text: string? = None;
+  for word in words {
+    text = match text { Some(before) => Some(before + ", " + word), None => Some(word) };
+  }
+  return text;
+}
+print(join([]), join(["a"]), join(words));
+
+// Compared and printed while it grows.
+fn watch(n: int) -> int {
+  let text = "";
+  let hits = 0;
+  for i in 0..n {
+    if text == "0123" { hits += 1; }
+    text += str(i);
+    if i > n - 3 { print(text); }
+  }
+  return hits;
+}
+print(watch(7));
+
+// A closure appends to it.
+fn collect(items: [int]) -> string {
+  let text = "";
+  let add = fn(item: int) { text += f"<{item}>"; };
+  for item in items { add(item); }
+  return text;
+}
+print(collect([1, 2, 3]));

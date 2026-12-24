@@ -353,6 +353,37 @@ StringObject* Heap::newConcat(StringObject* left, StringObject* right) {
   return create<StringObject>(0, buffer->bytes(), length, buffer);
 }
 
+BufferObject* Heap::growString(Object* owner, std::string_view text, int64_t more) {
+  auto length = static_cast<int64_t>(text.size());
+  if (owner->kind == Object::Kind::String) {
+    if (Object* shared = static_cast<StringObject*>(owner)->owner) owner = shared;
+  }
+  if (owner->kind == Object::Kind::Buffer) {
+    auto* buffer = static_cast<BufferObject*>(owner);
+    bool isWhole = text.data() == buffer->bytes() && length == buffer->used;
+    if (isWhole && buffer->capacity - length >= more) {
+      buffer->used = buffer->capacity;  // so everybody else finds it full
+      return buffer;
+    }
+  }
+  int64_t capacity = std::max(kSmallestBuffer, (length + more) * 2);
+  prepare(sizeof(BufferObject) + capacity);
+  auto* buffer = create<BufferObject>(capacity, capacity);
+  text.copy(buffer->bytes(), text.size());
+  buffer->used = capacity;
+  return buffer;
+}
+
+StringObject* Heap::finishString(Object* owner, std::string_view text) {
+  // Without an append, it is still the string that the loop has started with.
+  if (owner->kind == Object::Kind::String) return static_cast<StringObject*>(owner);
+  auto length = static_cast<int64_t>(text.size());
+  if (length < kSmallestBuffer) return newString(text);
+  static_cast<BufferObject*>(owner)->used = length;  // others may append again
+  prepare(sizeof(StringObject));
+  return create<StringObject>(0, text.data(), length, owner);
+}
+
 StringObject* Heap::newSlice(StringObject* whole, int64_t from, int64_t to) {
   int64_t length = to - from;
   if (length == whole->length) return whole;

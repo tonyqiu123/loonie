@@ -448,6 +448,18 @@ class Selector {
         emit({.op = MOp::Add, .def = define(&instr), .a = strings, .b = offset});
         return;
       }
+      case Op::BufferData:
+        emit({.op = MOp::Add, .def = define(&instr), .a = reg(instr.args[0]),
+              .imm = layout::kBufferBytes});
+        return;
+      case Op::BufferCapacity: return load(instr, layout::kBufferCapacity);
+      case Op::StringPut: {
+        MInstr out{.op = MOp::StoreByte};
+        item(out, instr);
+        content(out, instr.args[3]);
+        emit(std::move(out));
+        return;
+      }
       case Op::ArrayLen: return load(instr, layout::kArraySize);
       case Op::ArrayCapacity: return load(instr, layout::kArrayCapacity);
       case Op::ArrayData: return load(instr, layout::kArrayItems);

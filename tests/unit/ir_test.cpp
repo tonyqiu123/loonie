@@ -178,6 +178,33 @@ TEST(scalars_object_that_escapes) {
 }
 
 namespace {
+bool makesStrings(const std::string& text) {
+  std::string dump = dumpOf(text, "f");
+  if (dump.empty()) throw std::runtime_error("there is no function f");
+  return dump.find("StringConcat") != std::string::npos;
+}
+}  // namespace
+
+TEST(strings_built_in_a_loop) {
+  CHECK(!makesStrings("fn f(n: int) -> string { let t = \"\"; for i in 0..n { t = t + str(i); }"
+                      " return t; }"));
+  CHECK(!makesStrings("fn f(n: int) -> string { let t = \"\"; for i in 0..n {"
+                      " for j in 0..i { if i == j { continue; } t += f\"{i},{j} \"; }"
+                      " t += \"-\"; if len(t) > 90 { break; } } return t; }"));
+  CHECK(!makesStrings("fn f(out: [string], n: int) { let t = \"\"; for i in 0..n {"
+                      " if i % 9 == 0 { push(out, t); t = \"\"; } else { t += str(i); } } }"));
+}
+
+// Somebody could see that the bytes change, or a string is needed in every round anyway.
+TEST(strings_that_are_made_every_time) {
+  CHECK(makesStrings("fn f(n: int) -> string { let t = \"\"; let u = t; for i in 0..n { u = t;"
+                     " t = t + \"a\"; } return t + u; }"));
+  CHECK(makesStrings("fn f(n: int) { let t = \"\"; for i in 0..n { t += \"a\"; print(t); } }"));
+  CHECK(makesStrings("fn f(n: int) -> string { let t = \"\"; for i in 0..n { t = \"a\" + t; }"
+                     " return t; }"));
+}
+
+namespace {
 size_t count(const std::string& text, std::string_view word) {
   size_t n = 0;
   for (size_t at = 0; (at = text.find(word, at)) != std::string::npos; ++at) ++n;
