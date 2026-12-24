@@ -164,6 +164,7 @@ def main():
     if args.before:
         compiler = str(args.before.resolve())
         columns.append(dataclasses.replace(COLUMNS[0], id="before", name="Loonie before",
+                                           version=[compiler, "--version"],
                                            build=[compiler, *COLUMNS[0].build[1:]]))
     for column in columns:
         if column.tool() != "{loonie}" and not shutil.which(column.tool()):

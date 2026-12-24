@@ -379,8 +379,8 @@ does with simple free lists.
 Walking the tree follows a pointer and makes a C++ call for every node, while bytecode is
 a flat array that the CPU reads in order. Machine code is much faster again, and Loonie makes
 that too, but it needs one code generator per processor and an assembler on the machine.
-Bytecode is portable, starts at once, runs in a browser, and is still 2.2 to 5.8 times as fast
-as CPython on the six benchmarks. It is also what the native code is compared with in the tests.
+Bytecode is portable, starts at once, runs in a browser, and is still two to six times as
+fast as CPython on the six benchmarks. It is also what the native code is compared with in the tests.
 
 **3. How is an instruction encoded?**
 One 32-bit word: 8 bits of opcode and then three 8-bit operands, or one 8-bit and one
