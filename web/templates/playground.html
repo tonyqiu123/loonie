@@ -50,7 +50,7 @@
     <div><dt>Tokens</dt><dd>The lexer cuts the text into words and symbols. Each one keeps its line and column, and every later stage passes that position on. That is how a bytecode row still knows its source.</dd></div>
     <div><dt>Typed tree</dt><dd>A Pratt parser builds the tree and the checker adds a type to every expression. Two passes then make it smaller.</dd></div>
     <div><dt>Bytecode</dt><dd>One 32-bit word per instruction, for a machine with up to 255 registers in each function. A register holds either plain values or references for the whole function, so one list per function tells the garbage collector where to look. This is what runs in this page.</dd></div>
-    <div><dt>SSA form</dt><dd>For native code the tree becomes basic blocks in which every value is defined once. Ten kinds of passes work on it. A bounds check is an instruction like any other, so they can prove that it is not needed. Point at a value to see where it is used.</dd></div>
+    <div><dt>SSA form</dt><dd>For native code the tree becomes basic blocks in which every value is defined once. The passes then remove work from it. A bounds check is an instruction like any other, so they can prove that it is not needed. Point at a value to see where it is used.</dd></div>
     <div><dt>Assembly</dt><dd>A linear scan gives every value a register or a place on the stack. The result links with a small C++ runtime that has the same garbage collector as the virtual machine.</dd></div>
   </dl>
   <p><a href="how-it-works.html">How the compiler works</a> says why the stages are cut this way, and the <a href="walkthrough.html">walkthrough</a> follows one program through all of them.</p>
