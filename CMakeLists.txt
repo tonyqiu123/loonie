@@ -127,19 +127,23 @@ install(TARGETS loonie loonie_runtime)
 enable_testing()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
-add_executable(unit_tests
-  tests/unit/main.cpp tests/unit/diagnostics_test.cpp tests/unit/lexer_test.cpp
-  tests/unit/parser_test.cpp
-  tests/unit/checker_test.cpp tests/unit/optimizer_test.cpp tests/unit/compiler_test.cpp
-  tests/unit/bytecode_test.cpp
-  tests/unit/heap_test.cpp tests/unit/ir_test.cpp tests/unit/vm_test.cpp
-  tests/unit/your_turn_test.cpp
-  tests/unit/json_test.cpp tests/unit/explain_test.cpp tests/unit/format_test.cpp
-  tests/unit/lsp_test.cpp tests/unit/library_test.cpp)
+file(GLOB unit_test_files CONFIGURE_DEPENDS tests/unit/*.cpp)
+add_executable(unit_tests ${unit_test_files})
 target_link_libraries(unit_tests PRIVATE loonie_tools)
-foreach(stage diagnostics lexer parser checker optimizer instr compiler peephole bytecode heap
-        library vm
-        ir json explain registers format lsp)
+# One entry for each first word of a name, as in TEST(lexer_numbers). They are read from the
+# files, because a word that is missing in a list by hand would be tests that never run.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${unit_test_files})
+set(stages)
+foreach(file ${unit_test_files})
+  file(STRINGS ${file} tests REGEX "^TEST\\(")
+  foreach(test ${tests})
+    string(REGEX REPLACE "^TEST\\(([a-z0-9]+)_.*" "\\1" stage "${test}")
+    list(APPEND stages ${stage})
+  endforeach()
+endforeach()
+list(REMOVE_DUPLICATES stages)
+list(REMOVE_ITEM stages your)  # the exercises of docs/YOUR_TURN.md, see below
+foreach(stage ${stages})
   add_test(NAME unit.${stage} COMMAND unit_tests ${stage}_)
 endforeach()
 
