@@ -38,8 +38,10 @@ class Allocator {
     }
     collectHints();
     findValuesInStackMaps();
+    isAlwaysStored_ = needsSlot_;
     scan();
     assignSlots();
+    chooseLateStores();
     rewrite();
   }
 
@@ -335,6 +337,66 @@ class Allocator {
     });
   }
 
+  // --- Stores ---
+
+  // Normally the slot of a value is written wherever the value is defined, and is up to date
+  // from then on. But if that is in a loop, and the value leaves its register only where code
+  // seldom runs, then it is cheaper to store it there. This adds up what both would cost.
+  void chooseLateStores() {
+    size_t count = live_.values.size();
+    storedLate_.assign(count, false);
+    std::vector<int64_t> early(count), late(count);
+    for (size_t b = 0; b < function_.blocks.size(); ++b) {
+      const MBlock& block = function_.blocks[b];
+      int position = live_.blockStart[b];
+      auto define = [&](Reg reg, int at, int64_t cost) {
+        if (isVirtual(reg) && !placeAt(reg, at).inSlot) early[index(reg)] += cost;
+      };
+      for (int pred : block.preds) {
+        int64_t cost = costAt(std::min(block.loopDepth, function_.blocks[pred].loopDepth));
+        int end = live_.blockStart[pred + 1] - 1;
+        for (const MPhi& phi : block.phis) define(phi.def, position, cost);
+        for (Reg reg : live_.liveIn[b]) {
+          bool leaves = needsSlot_[index(reg)] && placeAt(reg, position).inSlot &&
+                        !placeAt(reg, end).inSlot;
+          if (leaves) late[index(reg)] += cost;
+        }
+      }
+      for (const MInstr& instr : block.instrs) {
+        position += 2;
+        define(instr.def, position + 1, costAt(block.loopDepth));
+      }
+    }
+    forEachChange([&](const Interval& before, const Interval& after) {
+      if (before.assigned == kNoReg || after.assigned != kNoReg) return;
+      size_t i = index(after.reg);
+      late[i] += costAt(function_.blocks[blockAt(after.start())].loopDepth);
+      // The store has to be in front of an instruction. If the value comes to its register
+      // at the very same place, it is not there yet.
+      if (before.start() >= storePosition(after)) isAlwaysStored_[i] = true;
+    });
+    for (size_t i = 0; i < count; ++i) {
+      storedLate_[i] = needsSlot_[i] && !isAlwaysStored_[i] && late[i] < early[i];
+    }
+  }
+  static int64_t costAt(int loopDepth) { return int64_t{1} << 3 * std::min(loopDepth, 10); }
+  static int storePosition(const Interval& piece) { return piece.start() & ~1; }
+
+  // Calls `body` with two pieces for every place in the middle of a block where a value goes
+  // from the first one to the second. At the start of a block, `connectBlocks` does the rest.
+  template <typename F>
+  void forEachChange(F body) {
+    for (auto& pieces : pieces_) {
+      std::ranges::sort(pieces, {}, [](const auto& piece) { return piece->start(); });
+      for (size_t i = 1; i < pieces.size(); ++i) {
+        const Interval& before = *pieces[i - 1];
+        const Interval& after = *pieces[i];
+        if (before.end() != after.start()) continue;
+        if (!std::ranges::binary_search(live_.blockStart, after.start())) body(before, after);
+      }
+    }
+  }
+
   // --- Putting the result into the code ---
 
   Place placeAt(Reg reg, int position) const {
@@ -353,21 +415,17 @@ class Allocator {
   }
 
   void rewrite() {
-    // Moves where a value changes its place in the middle of a block. Going to the
-    // slot needs none: the slot is written wherever the value is defined.
+    // Moves where a value changes its place in the middle of a block.
     std::vector<std::pair<int, PlaceMove>> changes;
-    for (auto& pieces : pieces_) {
-      std::ranges::sort(pieces, {}, [](const auto& piece) { return piece->start(); });
-      for (size_t i = 1; i < pieces.size(); ++i) {
-        const Interval& before = *pieces[i - 1];
-        const Interval& after = *pieces[i];
-        if (after.assigned == kNoReg || before.end() != after.start()) continue;
-        if (std::ranges::binary_search(live_.blockStart, after.start())) continue;
-        Place from = before.assigned != kNoReg ? Place{false, before.assigned}
-                                               : Place{true, slot_[index(after.reg)]};
+    forEachChange([&](const Interval& before, const Interval& after) {
+      Place slot{true, slot_[index(after.reg)]};
+      Place from = before.assigned != kNoReg ? Place{false, before.assigned} : slot;
+      if (after.assigned != kNoReg) {
         changes.push_back({after.start(), moveOf(after.reg, {false, after.assigned}, from)});
+      } else if (storedLate_[index(after.reg)]) {
+        changes.push_back({storePosition(after), moveOf(after.reg, slot, from)});
       }
-    }
+    });
     std::ranges::sort(changes, {}, [](const auto& change) { return change.first; });
 
     auto change = changes.begin();
@@ -422,7 +480,7 @@ class Allocator {
     Place to = def == kNoReg ? Place{} : placeAt(def, position + 1);
     if (instr.op == MOp::Move) {
       std::vector<PlaceMove> moves = {moveOf(def, to, placeAt(instr.a, position))};
-      if (isVirtual(def) && !to.inSlot && needsSlot_[index(def)]) {
+      if (!to.inSlot && isStoredEarly(def)) {
         moves.push_back(moveOf(def, {true, slot_[index(def)]}, moves[0].from));
       }
       return emitMoves(std::move(moves));
@@ -452,10 +510,14 @@ class Allocator {
     }
     Reg result = instr.def;
     output_->push_back(std::move(instr));
-    if (isVirtual(def) && needsSlot_[index(def)]) {
+    if (to.inSlot || isStoredEarly(def)) {
       output_->push_back({.op = MOp::StoreSlot, .a = result, .imm = slot_[index(def)],
                           .isPair = function_.holdsPair(def)});
     }
+  }
+
+  bool isStoredEarly(Reg reg) const {
+    return isVirtual(reg) && needsSlot_[index(reg)] && !storedLate_[index(reg)];
   }
 
   // Whether all operands that are in slots can be loaded at the same time.
@@ -481,14 +543,15 @@ class Allocator {
         std::vector<PlaceMove> moves;
         for (Reg reg : live_.liveIn[b]) {
           Place to = placeAt(reg, start);
-          if (!to.inSlot) moves.push_back(moveOf(reg, to, placeAt(reg, end)));
+          if (to.inSlot && !storedLate_[index(reg)]) continue;  // it is up to date
+          moves.push_back(moveOf(reg, to, placeAt(reg, end)));
         }
         for (const MPhi& phi : block.phis) {
           Place from = placeAt(phi.args[p], end);
           Place to = placeAt(phi.def, start);
           moves.push_back(moveOf(phi.def, to, from));
           // If it is the same value, its slot is up to date.
-          if (!to.inSlot && needsSlot_[index(phi.def)] && phi.args[p] != phi.def) {
+          if (!to.inSlot && isStoredEarly(phi.def) && phi.args[p] != phi.def) {
             moves.push_back(moveOf(phi.def, {true, slot_[index(phi.def)]}, from));
           }
         }
@@ -567,6 +630,8 @@ class Allocator {
   Liveness live_;
   std::vector<std::vector<Reg>> hints_;  // by value
   std::vector<bool> needsSlot_;          // by value
+  std::vector<bool> isAlwaysStored_;     // by value. Its slot has to be up to date all the time
+  std::vector<bool> storedLate_;         // by value. Its slot is written when it leaves
   std::vector<int> slot_;                // by value, or -1
   std::vector<std::vector<std::unique_ptr<Interval>>> pieces_;  // by value
   std::priority_queue<Interval*, std::vector<Interval*>, StartsLater> unhandled_;

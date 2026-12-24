@@ -96,19 +96,42 @@ class Selector {
     return droppable && users_[instr.id].empty();
   }
 
+  // Rare code, and everything that can only be reached through it. The blocks are in reverse
+  // postorder, so a predecessor that comes later is at the end of a loop.
+  void findRareBlocks() {
+    std::unordered_set<const ir::Block*> often;
+    for (const auto& block : source_.blocks) {
+      bool isReached = block.get() == source_.entry() ||
+                       std::ranges::any_of(block->preds, [&](const ir::Block* pred) {
+                         return often.contains(pred);
+                       });
+      bool isRare = block->isRare || block->terminator()->op == Op::Unreachable;
+      (isReached && !isRare ? often : rare_).insert(block.get());
+    }
+  }
+
   // Numbers the blocks, and puts an empty block on every edge from a block with
   // several successors to a block with several predecessors. The register allocator
   // needs a place on each edge for moves. Blocks that stay empty cost nothing: the
   // emitter jumps past them.
+  //
+  // Rare blocks come last, so that the others do not have to jump around them. A value is
+  // still defined in front of all of its uses, as rare code can only define it for rare code.
   void layOutBlocks() {
-    for (const auto& block : source_.blocks) {
-      number_[block.get()] = static_cast<int>(out_.blocks.size());
-      out_.blocks.emplace_back();
-      if (block->succs.size() < 2) continue;
-      for (size_t i = 0; i < block->succs.size(); ++i) {
-        if (block->succs[i]->preds.size() < 2) continue;
-        edges_[{block.get(), i}] = static_cast<int>(out_.blocks.size());
-        out_.blocks.emplace_back();
+    findRareBlocks();
+    for (bool isRare : {false, true}) {
+      for (const auto& block : source_.blocks) {
+        if (rare_.contains(block.get()) == isRare) {
+          number_[block.get()] = static_cast<int>(out_.blocks.size());
+          out_.blocks.emplace_back();
+        }
+        if (block->succs.size() < 2) continue;
+        for (size_t i = 0; i < block->succs.size(); ++i) {
+          const ir::Block* succ = block->succs[i];
+          if (succ->preds.size() < 2 || isRareEdge(block.get(), succ) != isRare) continue;
+          edges_[{block.get(), i}] = static_cast<int>(out_.blocks.size());
+          out_.blocks.emplace_back();
+        }
       }
     }
     for (const auto& block : source_.blocks) {
@@ -144,6 +167,10 @@ class Selector {
     }
   }
 
+  bool isRareEdge(const ir::Block* from, const ir::Block* to) const {
+    return rare_.contains(from) || rare_.contains(to);
+  }
+
   void fillPhis(const ir::Block& block) {
     MBlock& to = out_.blocks[number_.at(&block)];
     for (size_t i = 0; i < to.phis.size(); ++i) {
@@ -164,14 +191,18 @@ class Selector {
     }
   }
 
+  // They tell where a move costs the least. In rare code it costs as little as outside of all
+  // loops.
   void setLoopDepths() {
     for (const auto& block : source_.blocks) {
+      if (rare_.contains(block.get())) continue;
       out_.blocks[number_.at(block.get())].loopDepth = loops_.depth(block.get());
     }
     // The extra block on an edge is only in the loops that both ends are in.
     for (const auto& [edge, number] : edges_) {
-      out_.blocks[number].loopDepth =
-          std::min(loops_.depth(edge.first), loops_.depth(edge.first->succs[edge.second]));
+      const ir::Block* to = edge.first->succs[edge.second];
+      if (isRareEdge(edge.first, to)) continue;
+      out_.blocks[number].loopDepth = std::min(loops_.depth(edge.first), loops_.depth(to));
     }
   }
 
@@ -825,6 +856,7 @@ class Selector {
   Position from_;  // of the instruction that is being selected
   std::vector<std::vector<const Instr*>> users_;  // by Instr::id
   std::unordered_set<const Instr*> shared_;       // constants that get a register
+  std::unordered_set<const ir::Block*> rare_;
   std::unordered_map<const ir::Block*, int> number_;
   struct EdgeHash {
     size_t operator()(const std::pair<const ir::Block*, size_t>& edge) const {
