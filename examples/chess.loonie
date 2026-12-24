@@ -299,10 +299,12 @@ const MATE = 100000;
 // How good the position is for the side that has the turn. `alpha` and `beta` are what both
 // sides can already get elsewhere: outside of that, the exact number does not matter.
 fn search(board: Board, depth: int, alpha: int, beta: int) -> (int, Move?) {
+  let isInCheck = board.isInCheck(board.turn);
+  // To make sure that this is no stalemate would cost more than all the rest.
+  if depth == 0 && !isInCheck { return (material(board), None); }
   let moves = board.legalMoves();
   if len(moves) == 0 {
-    let isMate = board.isInCheck(board.turn);
-    return (if isMate { -MATE - depth } else { 0 }, None);  // an early mate is better
+    return (if isInCheck { -MATE - depth } else { 0 }, None);  // an early mate is better
   }
   if depth == 0 { return (material(board), None); }
   let best: Move? = None;

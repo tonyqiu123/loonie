@@ -58,7 +58,9 @@ print(math.floor(2.7), math.gcd(12, 18), m.cos(PI));
 
 | File | What is in it |
 |---|---|
+| [`std.heap`](../../std/heap.loonie) | a list that gives the smallest item first |
 | [`std.io`](../../std/io.loonie) | files, input, arguments, `exit` |
+| [`std.json`](../../std/json.loonie) | reading and writing JSON |
 | [`std.math`](../../std/math.loonie) | constants, angles, powers, rounding |
 | [`std.random`](../../std/random.loonie) | random numbers, shuffling |
 | [`std.time`](../../std/time.loonie) | the time of day |
