@@ -113,8 +113,8 @@ ExprPtr Parser::prefix() {
     case Tok::False: return leaf(BoolLit{false});
     case Tok::Nil: return leaf(NilLit{});
     case Tok::Identifier: {
-      Loc loc = token.loc;
-      Name name{std::string(advance().text), {}};
+      auto [loc, module, text] = path("here");
+      Name name{std::move(text), {}, std::move(module)};
       if (atTypeArguments()) name.typeArgs = typeArguments();
       return make(start, loc, std::move(name));
     }

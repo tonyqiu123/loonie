@@ -1,6 +1,5 @@
 #include "native/build.h"
 
-#include <iostream>
 #include <stdexcept>
 
 #include "ir/lower.h"
@@ -20,23 +19,18 @@ const Target& hostTarget() {
 #endif
 }
 
-CompiledModule compileToIr(std::shared_ptr<const Source> source, const BuildOptions& options) {
-  Options frontEnd;
-  frontEnd.foldConstants = options.foldConstants;
-  frontEnd.removeDeadCode = options.removeDeadCode;
-  CompiledModule out;
-  out.session = std::make_unique<Session>(frontEnd, std::cout);
-  // Added to the session, so that its places differ from those of the prelude.
-  const Source& program = out.session->add(source->name, source->text);
-  out.module = ir::lower(out.session->analyze(program), source);
-  opt::run(*out.module, options.passes);
-  return out;
+std::unique_ptr<ir::Module> compileToIr(Session& session, const Source& source,
+                                        const BuildOptions& options) {
+  Block tree = session.analyze(source);
+  std::unique_ptr<ir::Module> module = ir::lower(tree, session.program().sources[source.file]);
+  opt::run(*module, options.passes);
+  return module;
 }
 
-Listing compileToAssembly(std::shared_ptr<const Source> source, const BuildOptions& options,
+Listing compileToAssembly(Session& session, const Source& source, const BuildOptions& options,
                           const Target& target) {
-  CompiledModule compiled = compileToIr(std::move(source), options);
-  return generate(*compiled.module, options.fewRegisters ? target.withFewRegisters() : target);
+  std::unique_ptr<ir::Module> module = compileToIr(session, source, options);
+  return generate(*module, options.fewRegisters ? target.withFewRegisters() : target);
 }
 
 }  // namespace loonie::native

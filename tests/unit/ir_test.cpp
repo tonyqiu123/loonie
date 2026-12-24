@@ -1,3 +1,5 @@
+#include <iostream>
+
 #include "ir/dominators.h"
 #include "ir/ir.h"
 #include "ir/loops.h"
@@ -10,13 +12,17 @@ using namespace loonie;
 
 namespace {
 
-std::shared_ptr<const Source> sourceOf(const std::string& text) {
-  return std::make_shared<const Source>(Source{"test", text});
-}
+struct Compiled {
+  Session session{{}, std::cout};
+  std::unique_ptr<ir::Module> module;
+
+  explicit Compiled(const std::string& text)
+      : module(native::compileToIr(session, session.add("test", text), {})) {}
+};
 
 // Stands in for tests of one function: its dump after all passes.
 std::string dumpOf(const std::string& text, const std::string& name) {
-  auto compiled = native::compileToIr(sourceOf(text), {});
+  Compiled compiled(text);
   for (const auto& function : compiled.module->functions) {
     if (function->name != name) continue;
     std::string out;
@@ -66,9 +72,8 @@ TEST(ir_dominators_of_a_diamond) {
 }
 
 TEST(ir_loops_nest) {
-  auto compiled = native::compileToIr(
-      sourceOf("let n = 0; for i in 0..9 { n = n + 1; for j in 0..i { n = n + j; } } print(n);"),
-      {});
+  Compiled compiled(
+      "let n = 0; for i in 0..9 { n = n + 1; for j in 0..i { n = n + j; } } print(n);");
   const ir::Function& script = *compiled.module->functions[compiled.module->entry];
   ir::Loops loops(script, ir::Dominators(script));
   CHECK_EQ(loops.all().size(), 2u);

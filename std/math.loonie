@@ -1,0 +1,37 @@
+// Numbers and geometry. sqrt needs no import.
+
+const PI = 3.141592653589793;
+const E = 2.718281828459045;
+const LARGEST_INT = 9223372036854775807;
+const SMALLEST_INT = -9223372036854775808;
+
+// Angles are in radians: 2.0 * PI is once around.
+extern fn sin(x: float) -> float;
+extern fn cos(x: float) -> float;
+extern fn tan(x: float) -> float;
+extern fn asin(x: float) -> float;
+extern fn acos(x: float) -> float;
+// The angle of the point (x, y), from -PI to PI.
+extern fn atan2(y: float, x: float) -> float;
+
+extern fn exp(x: float) -> float;
+extern fn log(x: float) -> float;
+extern fn pow(base: float, exponent: float) -> float;
+
+// The nearest whole number below or above. int(x) goes towards zero instead.
+extern fn floor(x: float) -> float;
+extern fn ceil(x: float) -> float;
+fn round(x: float) -> float { return floor(x + 0.5); }
+
+// The largest number that divides both.
+fn gcd(a: int, b: int) -> int {
+  let x = a;
+  let y = b;
+  while y != 0 {
+    let rest = x % y;
+    x = y;
+    y = rest;
+  }
+  if x < 0 { return -x; }
+  return x;
+}

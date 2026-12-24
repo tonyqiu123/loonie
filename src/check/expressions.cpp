@@ -110,13 +110,14 @@ ExprPtr Checker::infer(const syntax::NilLit&, const syntax::Expr& e, const Type*
 
 ExprPtr Checker::infer(const syntax::Name& n, const syntax::Expr& e, const Type* expected) {
   if (std::optional<Callee> callee = calleeOf(e, expected)) return valueOf(*callee, e, expected);
-  Symbol* symbol = lookup(n.name);
-  bool isKnown = symbol ? !symbol->type->hasError : builtinNamed(n.name) != nullptr;
+  Symbol* symbol = lookup(n);
+  bool isBuiltin = !symbol && n.module.empty() && builtinNamed(n.name);
+  bool isKnown = symbol ? !symbol->type->hasError : isBuiltin;
   if (isKnown && !n.typeArgs.empty()) {
     return fail(e, {Code::TypeArguments, e.loc,
                     std::format("'{}' takes no type arguments", n.name)});
   }
-  if (!symbol) return undefined(e, n.name);
+  if (!symbol) return undefined(e, n);
   if (symbol->kind == Symbol::Kind::Library) {
     return fail(e, {Code::NotAValue, e.loc, std::format("'{}' can only be called", n.name),
                     "put the call into a function, as in fn(x) => ..."});
@@ -186,9 +187,12 @@ ExprPtr Checker::fieldOf(ExprPtr object, const syntax::Field& n, const syntax::E
   for (const auto& [name, numbers] : visible_->methods) {
     if (methodOf(type, name) >= 0) known.insert(name);
     if (type->declaration < 0 || name != n.name.text) continue;
-    const std::string& typeName = declarations_[type->declaration].name;
-    if (std::ranges::any_of(numbers, [&](int i) { return isOwner(declarations_[i], typeName); })) {
-      help = std::format("it has no self, so call it as {}.{}(...)", typeName, name);
+    bool isInType = std::ranges::any_of(numbers, [&](int number) {
+      return declarations_[number].self->declaration == type->declaration;
+    });
+    if (isInType) {
+      help = std::format("it has no self, so call it as {}.{}(...)",
+                         declarations_[type->declaration].name, name);
     }
   }
   return fail(e, {Code::UnknownField, e.loc,

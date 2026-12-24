@@ -9,7 +9,7 @@ namespace {
 struct Checked {
   explicit Checked(const std::string& code) : source{"test", code}, checker(types, false) {
     syntax::Block parsed = parse(tokenize(source, diagnostics), diagnostics);
-    program = checker.check(std::move(parsed), diagnostics);
+    program = checker.check(std::move(parsed), {}, diagnostics);
   }
 
   const LetStmt& let(size_t i) const { return std::get<LetStmt>(program.at(i)->node); }

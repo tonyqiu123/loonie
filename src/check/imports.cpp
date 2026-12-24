@@ -1,0 +1,154 @@
+// Files that others import, and the names that an import brings in.
+#include <algorithm>
+#include <format>
+#include <type_traits>
+#include <utility>
+
+#include "check/checker.h"
+#include "check/suggest.h"
+
+namespace loonie {
+namespace {
+
+bool isDeclaration(const syntax::Stmt& stmt) {
+  return std::visit(
+      []<typename Node>(const Node&) {
+        return std::is_same_v<Node, syntax::ImportStmt> || std::is_same_v<Node, syntax::ConstStmt> ||
+               std::is_same_v<Node, syntax::FnStmt> || std::is_same_v<Node, syntax::StructStmt> ||
+               std::is_same_v<Node, syntax::EnumStmt> || std::is_same_v<Node, syntax::ImplStmt> ||
+               std::is_same_v<Node, syntax::InterfaceStmt>;
+      },
+      stmt.node);
+}
+
+}  // namespace
+
+// Only the main file runs. So there is no question of when the statements of the others
+// would, and a function that nobody uses costs nothing.
+int Checker::addModule(syntax::Block program, const std::vector<int>& imports, bool isStandard,
+                       Diagnostics& diagnostics) {
+  for (const auto& stmt : program) {
+    if (isDeclaration(*stmt)) continue;
+    diagnostics.add({Code::OnlyDeclarations, stmt->loc,
+                     "an imported file can only declare things",
+                     "put this into a function, or into the file that you start"});
+  }
+  int file = program.empty() ? -1 : program.front()->loc.file;
+  Names outer = std::exchange(names_, prelude_);
+  // Methods belong to types and not to files. Everybody who has the object can use them.
+  names_.methods = std::move(outer.methods);
+  bool outerRepl = std::exchange(repl_, false);
+  isModule_ = true;
+  isStandard_ = isStandard;
+  check(std::move(program), imports, diagnostics);
+  isModule_ = isStandard_ = false;
+  repl_ = outerRepl;
+  modules_.push_back(std::make_shared<const Names>(exports(file)));
+  outer.methods = std::move(names_.methods);
+  names_ = std::move(outer);
+  namesSoFar_.reset();
+  return static_cast<int>(modules_.size()) - 1;
+}
+
+// What the file declares itself, without the names that start with _.
+Checker::Names Checker::exports(int file) const {
+  Names result;
+  auto copy = [&](const auto& from, auto& to, auto locOf) {
+    for (const auto& [name, entry] : from) {
+      if (locOf(entry).file == file && !name.starts_with('_')) to[name] = entry;
+    }
+  };
+  auto locOfNumber = [&](int number) { return declarations_[number].loc; };
+  copy(names_.variables, result.variables, [](const Symbol* symbol) { return symbol->loc; });
+  copy(names_.functions, result.functions, locOfNumber);
+  copy(names_.types, result.types, locOfNumber);
+  copy(names_.interfaces, result.interfaces, [&](int number) { return interfaces_[number].loc; });
+  for (const auto& [name, callees] : names_.variants) {
+    for (Callee callee : callees) {
+      if (result.types.contains(declarations_[callee.declaration].name) &&
+          locOfNumber(callee.declaration).file == file) {
+        result.variants[name].push_back(callee);
+      }
+    }
+  }
+  return result;
+}
+
+void Checker::declareImports(const syntax::Block& program, const std::vector<int>& numbers) {
+  size_t next = 0;
+  for (const auto& stmt : program) {
+    const auto* import = std::get_if<syntax::ImportStmt>(&stmt->node);
+    if (!import) continue;
+    const auto& [loc, name] = import->name;
+    if (names_.imports.contains(name) && !repl_) {
+      error({Code::AlreadyDeclared, loc, std::format("there is an import called '{}' already", name),
+             std::format("give one of them another name, as in import {} as other;", name)});
+    }
+    names_.imports[name] = modules_[numbers[next++]];
+    for (const syntax::Ident& ident : import->names) useWithoutModule(ident, name);
+  }
+  namesSoFar_.reset();
+}
+
+// For the Point in `import geometry { Point };`.
+void Checker::useWithoutModule(const syntax::Ident& ident, const std::string& module) {
+  const auto& [loc, name] = ident;
+  const Names& from = *names_.imports.at(module);
+  bool isKnown = false;
+  std::optional<Loc> other;
+  auto take = [&](const auto& source, auto& target, auto locOf) {
+    auto found = source.find(name);
+    if (found == source.end()) return;
+    isKnown = true;
+    if (auto old = target.find(name); old != target.end() && !canReplace(locOf(old->second))) {
+      other = locOf(old->second);
+    }
+    target[name] = found->second;
+  };
+  auto locOfNumber = [&](int number) { return declarations_[number].loc; };
+  take(from.variables, names_.variables, [](const Symbol* symbol) { return symbol->loc; });
+  take(from.functions, names_.functions, locOfNumber);
+  take(from.types, names_.types, locOfNumber);
+  take(from.interfaces, names_.interfaces, [&](int number) { return interfaces_[number].loc; });
+  // A variant can be listed by itself, and an enum brings all of its variants along.
+  auto type = from.types.find(name);
+  for (const auto& [variant, callees] : from.variants) {
+    for (Callee callee : callees) {
+      bool isOfType = type != from.types.end() && callee.declaration == type->second;
+      if (variant != name && !isOfType) continue;
+      isKnown = true;
+      std::vector<Callee>& known = names_.variants[variant];
+      if (std::ranges::find(known, callee) == known.end()) known.push_back(callee);
+    }
+  }
+  if (!isKnown) {
+    unknownInModule(loc, module, name);
+  } else if (other && !repl_) {
+    error({Code::AlreadyDeclared, loc, std::format("'{}' is already declared", name),
+           std::format("write {}.{} for this one", module, name), {{*other, "declared here"}}});
+  }
+}
+
+void Checker::unknownInModule(Loc loc, const std::string& module, const std::string& name) {
+  const Names& names = namesIn(module);
+  std::set<std::string> known;
+  for (const auto& [other, symbol] : names.variables) known.insert(other);
+  for (const auto& [other, number] : names.types) known.insert(other);
+  for (const auto& [other, number] : names.interfaces) known.insert(other);
+  for (const auto& [other, callees] : names.variants) known.insert(other);
+  error({Code::UndefinedName, loc, std::format("'{}' has no '{}'", module, name),
+         name.starts_with('_') ? "a name that starts with _ can only be used in its own file"
+                               : suggest(name, known)});
+}
+
+const Checker::Names& Checker::namesIn(const std::string& module) const {
+  return module.empty() ? *visible_ : *visible_->imports.at(module);
+}
+
+std::set<std::string> Checker::imported() const {
+  std::set<std::string> result;
+  for (const auto& [name, names] : names_.imports) result.insert(name);
+  return result;
+}
+
+}  // namespace loonie

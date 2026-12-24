@@ -1,0 +1,18 @@
+struct Length { value: float }
+
+fn meters(n: float) -> Length { return Length(n); }
+fn kilometers(n: float) -> Length { return meters(n * 1000.0); }
+
+impl Length {
+  fn compare(self, other: Length) -> int { return self.value.compare(other.value); }
+  fn plus(self, other: Length) -> Length { return Length(self.value + other.value); }
+}
+
+interface Sized { fn size(self) -> int; }
+impl<T> [T] { fn size(self) -> int { return len(self); } }
+
+fn largest<T: Ordered>(items: [T]) -> T {
+  let best = items[0];
+  for item in items { if item > best { best = item; } }
+  return best;
+}

@@ -61,7 +61,7 @@ std::vector<TypeParam> Parser::typeParameters() {
     TypeParam param{loc, std::move(name), {}};
     if (accept(Tok::Colon)) {
       do {
-        param.bounds.push_back(identifier("for the interface"));
+        param.bounds.push_back(path("for the interface"));
       } while (accept(Tok::Plus));
     }
     params.push_back(std::move(param));
@@ -179,7 +179,8 @@ Type Parser::plainType() {
   if (!at(Tok::Identifier)) {
     fail({Code::ExpectedType, loc, std::format("expected a type, found {}", found())});
   }
-  Type named{.loc = loc, .name = std::string(advance().text)};
+  auto [nameLoc, module, name] = path("for the type");
+  Type named{.loc = nameLoc, .name = std::move(name), .module = std::move(module)};
   named.args = typeArguments();
   return named;
 }

@@ -33,9 +33,11 @@ bool mentions(const Type* type, const Type* param) {
 }
 
 // The struct or enum with this name, or null if there is none.
-const Checker::Declaration* Checker::typeNamed(const std::string& name) const {
-  auto found = visible_->types.find(name);
-  return found == visible_->types.end() ? nullptr : &declarations_[found->second];
+const Checker::Declaration* Checker::typeNamed(const std::string& name,
+                                               const std::string& module) const {
+  const Names& names = namesIn(module);
+  auto found = names.types.find(name);
+  return found == names.types.end() ? nullptr : &declarations_[found->second];
 }
 
 const Type* Checker::resolve(const syntax::Type& syntax) {
@@ -57,7 +59,8 @@ Checker::Types Checker::resolve(const std::vector<syntax::Type>& types) {
 }
 
 const Type* Checker::resolveNamed(const syntax::Type& syntax) {
-  const std::string& name = syntax.name;
+  const Names& names = namesIn(syntax.module);
+  std::string name = syntax.module.empty() ? syntax.name : syntax.module + "." + syntax.name;
   const Type* simple = nullptr;
   for (const Type* builtin : {types_.intType, types_.floatType, types_.boolType, types_.charType,
                               types_.stringType}) {
@@ -68,19 +71,23 @@ const Type* Checker::resolveNamed(const syntax::Type& syntax) {
   }
   if (simple && syntax.args.empty()) return simple;
 
-  auto found = visible_->types.find(name);
-  if (simple || found == visible_->types.end()) {
+  auto found = names.types.find(syntax.name);
+  if (simple || found == names.types.end()) {
     if (simple) {
       error({Code::TypeArguments, syntax.loc, std::format("'{}' takes no type arguments", name)});
       return types_.errorType;
     }
-    if (visible_->interfaces.contains(name)) {
+    if (names.interfaces.contains(syntax.name)) {
       error({Code::UnknownType, syntax.loc, std::format("'{}' is an interface, not a type", name),
              std::format("use a type parameter, as in fn f<T: {}>(x: T)", name)});
       return types_.errorType;
     }
+    if (!syntax.module.empty()) {
+      unknownInModule(syntax.loc, syntax.module, syntax.name);
+      return types_.errorType;
+    }
     std::set<std::string> known = {"int", "float", "bool", "char", "string"};
-    for (const auto& [typeName, number] : visible_->types) known.insert(typeName);
+    for (const auto& [typeName, number] : names.types) known.insert(typeName);
     error({Code::UnknownType, syntax.loc, std::format("unknown type '{}'", name),
            suggest(name, known)});
     return types_.errorType;

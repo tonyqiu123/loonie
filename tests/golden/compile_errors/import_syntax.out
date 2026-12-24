@@ -1,0 +1,36 @@
+error[E105]: expected a name for the file, found a string
+ --> import_syntax.loonie:1:8
+  |
+1 | import "file";
+  |        ^~~~~~
+
+error[E105]: expected a name for the file, found ';'
+ --> import_syntax.loonie:2:10
+  |
+2 | import a.;
+  |          ^
+
+error[E105]: expected a name after 'as', found ';'
+ --> import_syntax.loonie:3:19
+  |
+3 | import std.math as;
+  |                   ^
+
+error[E105]: expected a name in the list, found '}'
+ --> import_syntax.loonie:4:19
+  |
+4 | import std.math { };
+  |                   ^
+
+error[E109]: an import has to stand at the start of the file
+ --> import_syntax.loonie:6:1
+  |
+6 | import std.math;
+  | ^~~~~~
+
+error[E109]: an import has to stand at the start of the file
+ --> import_syntax.loonie:7:10
+  |
+7 | fn f() { import std.math; }
+  |          ^~~~~~
+exit code 65

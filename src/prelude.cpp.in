@@ -1,8 +1,0 @@
-// Made from std/prelude.loonie by CMake.
-#include "prelude.h"
-
-namespace loonie {
-
-const std::string_view kPrelude = R"loonie(@LOONIE_PRELUDE@)loonie";
-
-}  // namespace loonie

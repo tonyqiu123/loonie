@@ -1,0 +1,2 @@
+fn half(n: int) -> int { return n / 2.0; }
+fn fine() {}

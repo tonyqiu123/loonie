@@ -2,11 +2,13 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <string>
 
 #include "check/checker.h"
 #include "compile/compiler.h"
+#include "modules.h"
 #include "vm.h"
 
 namespace loonie {
@@ -26,7 +28,8 @@ class Session {
   Session(Options options, std::ostream& out);
 
   // The result goes into the functions below. It stays valid as long as the session.
-  const Source& add(std::string name, std::string text);
+  // `directory` is where the imports of the file are looked for, with a slash at the end.
+  const Source& add(std::string name, std::string text, std::string directory = "");
 
   // Lexer, parser, checker and tree optimizations. Throws CompileError.
   Block analyze(const Source& source);
@@ -40,10 +43,12 @@ class Session {
 
  private:
   Options options_;
+  std::optional<Checker::Names> undo_;  // the names before the program that is compiled
   TypeTable types_;
   Program program_;
   Checker checker_;
   Compiler compiler_;
+  Modules modules_;
   VM vm_;
 };
 

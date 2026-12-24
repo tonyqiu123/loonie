@@ -1,0 +1,55 @@
+error[E210]: there is no file 'missing.loonie'
+ --> import_files.loonie:1:8
+  |
+1 | import missing;
+  |        ^~~~~~~
+  = help: it is looked for next to this file and in the folders above
+
+error[E210]: the standard library has no 'std.maths'
+ --> import_files.loonie:2:12
+  |
+2 | import std.maths;
+  |            ^~~~~
+  = help: did you mean 'std.math'?
+
+error[E210]: there is no file 'broken/missing.loonie'
+ --> import_files.loonie:7:15
+  |
+7 | import broken.missing;
+  |               ^~~~~~~
+  = help: it is looked for next to this file and in the folders above
+
+error[E105]: expected a name here, found '{'
+ --> broken/syntax.loonie:1:7
+  |
+1 | fn f( { }
+  |       ^
+
+error[E302]: operator '/' cannot combine int and float
+ --> broken/types.loonie:1:35
+  |
+1 | fn half(n: int) -> int { return n / 2.0; }
+  |                                   ^
+  = help: there are no implicit conversions: use float(...) or int(...)
+
+error[E211]: 'first' imports itself, maybe through other files
+ --> broken/second.loonie:1:8
+  |
+1 | import first;
+  |        ^~~~~
+  = help: move what both need into a file of its own
+
+error[E212]: an imported file can only declare things
+ --> broken/statements.loonie:2:5
+  |
+2 | let counter = 0;
+  |     ^~~~~~~
+  = help: put this into a function, or into the file that you start
+
+error[E212]: an imported file can only declare things
+ --> broken/statements.loonie:3:1
+  |
+3 | print(counter);
+  | ^~~~~
+  = help: put this into a function, or into the file that you start
+exit code 65

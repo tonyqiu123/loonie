@@ -36,6 +36,9 @@ namespace loonie {
   X(UnknownVariant, "E207")       \
   X(AmbiguousVariant, "E208")     \
   X(NotExternal, "E209")          \
+  X(NoSuchFile, "E210")           \
+  X(ImportCycle, "E211")          \
+  X(OnlyDeclarations, "E212")     \
   X(WrongType, "E301")            \
   X(OperatorType, "E302")         \
   X(WrongArgumentCount, "E303")   \

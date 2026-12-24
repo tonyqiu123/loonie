@@ -30,9 +30,10 @@ struct Range {
 };
 
 struct Source {
-  std::string name;
+  std::string name;  // for errors
   std::string text;
   int file = 0;
+  std::string directory = "";  // where its imports are, with a slash at the end
 
   std::string_view line(int number) const;
 };
@@ -41,7 +42,8 @@ struct Source {
 // error can point to any of them at any time.
 class Sources {
  public:
-  std::shared_ptr<const Source> add(std::string name, std::string text);
+  std::shared_ptr<const Source> add(std::string name, std::string text,
+                                    std::string directory = "");
   std::shared_ptr<const Source> operator[](int file) const { return all_.at(file); }
 
  private:

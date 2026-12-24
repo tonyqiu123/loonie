@@ -1,0 +1,10 @@
+true Length(value: 2000.0) 9
+Length(value: 2003.0) Length(value: 1.0)
+Ball(Length(value: 3.0)) 108.0 round
+Circle(Length(value: 3.0)) 27.0 flat
+Ball(Length(value: 2000.0)) 4.8e+07 round
+Circle(Length(value: 1.0)) 3.0 flat
+Circle(Length(value: 3.0)) 3.0
+Length(value: 4.0)
+[2, 1]
+my own

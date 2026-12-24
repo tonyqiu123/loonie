@@ -21,9 +21,9 @@ ExprPtr Checker::infer(const syntax::Call& n, const syntax::Expr& e, const Type*
     return callOf(*callee, *n.callee, n.args, e, expected);
   }
   const auto* name = std::get_if<syntax::Name>(&n.callee->node);
-  Symbol* known = name ? lookup(name->name) : nullptr;
+  Symbol* known = name ? lookup(*name) : nullptr;
   if (known && known->kind == Symbol::Kind::Library) return libraryCall(*known, n, e);
-  if (name && !known) {
+  if (name && name->module.empty() && !known) {
     if (const BuiltinInfo* builtin = builtinNamed(name->name)) {
       if (!name->typeArgs.empty()) infer(*n.callee);  // reports that there cannot be any
       return builtinCall(n, e, builtin->id);
