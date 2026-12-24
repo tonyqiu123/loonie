@@ -11,6 +11,16 @@ StmtPtr Parser::functionStatement() {
   return makeStmt(start, loc, FnStmt{function(std::move(name), FunctionKind::Plain)});
 }
 
+// extern fn sin(x: float) -> float;
+StmtPtr Parser::externStatement() {
+  Position start = begin();
+  advance();
+  expect(Tok::Fn, "after 'extern'");
+  Ident name = identifier("after 'fn'");
+  Loc loc = name.loc;
+  return makeStmt(start, loc, FnStmt{function(std::move(name), FunctionKind::Extern)});
+}
+
 StmtPtr Parser::structStatement() {
   Position start = begin();
   advance();

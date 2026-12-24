@@ -139,3 +139,38 @@ error[E401]: 'sign' can reach its end without returning int
 1 | fn sign(n: int) -> int {
   |    ^~~~
 ```
+
+## Stopping the program
+
+`panic(message)` ends the program with a run-time error. It is for what can only be a mistake
+in the program itself. A function that can fail for other reasons gives back a
+[Result](enums.md#result) instead.
+
+```loonie
+fn average(numbers: [float]) -> float {
+  if len(numbers) == 0 { panic("no numbers to take the average of"); }
+  let sum = 0.0;
+  for n in numbers { sum += n; }
+  return sum / float(len(numbers));
+}
+print(average([1.0, 2.0]));
+print(average([]));
+```
+
+```output
+1.5
+runtime error: no numbers to take the average of
+ --> example.loonie:2:26
+  |
+2 |   if len(numbers) == 0 { panic("no numbers to take the average of"); }
+  |                          ^~~~~
+stack trace, most recent call first:
+  at average (example.loonie:2:26)
+  at script (example.loonie:8:7)
+```
+
+Nothing comes after a panic, so a function may end with one instead of a `return`, and so may an
+arm of a `match` that needs a value.
+
+`assert(condition)` does nothing if the condition is true, and otherwise stops the program with
+the message `assertion failed`.

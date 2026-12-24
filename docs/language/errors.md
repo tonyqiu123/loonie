@@ -358,6 +358,23 @@ error[E208]: both 'Light' and 'Wine' have a variant 'Red'
   = help: write Light.Red or Wine.Red
 ```
 
+## E209: an external function outside of the standard library
+
+`extern fn` is how the standard library declares functions that are written in C++.
+
+```loonie
+extern fn beep(times: int);
+```
+
+```output
+error[E209]: only the standard library can declare external functions
+ --> example.loonie:1:11
+  |
+1 | extern fn beep(times: int);
+  |           ^~~~
+  = help: the compiler has to know what is behind them
+```
+
 ## E301: the wrong type
 
 ```loonie

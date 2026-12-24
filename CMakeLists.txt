@@ -46,7 +46,7 @@ add_library(loonie_core STATIC
   src/types.cpp src/tree.cpp src/optimizer.cpp
   src/bytecode.cpp src/compile/functions.cpp src/compile/statements.cpp
   src/compile/expressions.cpp src/peephole.cpp
-  src/blocks.cpp src/heap.cpp src/vm.cpp src/session.cpp
+  src/blocks.cpp src/heap.cpp src/library.cpp src/vm.cpp src/session.cpp
   src/ir/dominators.cpp src/ir/ir.cpp src/ir/loops.cpp src/ir/lower.cpp src/ir/print.cpp
   src/ir/verify.cpp
   src/native/arm64.cpp src/native/build.cpp src/native/emit.cpp src/native/emitter.cpp
@@ -110,10 +110,10 @@ add_executable(unit_tests
   tests/unit/checker_test.cpp tests/unit/optimizer_test.cpp tests/unit/compiler_test.cpp
   tests/unit/heap_test.cpp tests/unit/ir_test.cpp tests/unit/vm_test.cpp
   tests/unit/your_turn_test.cpp
-  tests/unit/json_test.cpp tests/unit/explain_test.cpp)
+  tests/unit/json_test.cpp tests/unit/explain_test.cpp tests/unit/library_test.cpp)
 target_link_libraries(unit_tests PRIVATE loonie_tools)
-foreach(stage diagnostics lexer parser checker optimizer instr compiler peephole heap vm ir json
-        explain registers)
+foreach(stage diagnostics lexer parser checker optimizer instr compiler peephole heap library vm
+        ir json explain registers)
   add_test(NAME unit.${stage} COMMAND unit_tests ${stage}_)
 endforeach()
 

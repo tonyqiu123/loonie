@@ -1,0 +1,8 @@
+extern fn sine(x: float) -> float;
+extern fn panic(message: string);
+let stop = panic;
+panic(5);
+panic();
+assert(1);
+let x: int = panic("no");
+fn panics(n: int) -> int { if n > 0 { panic("yes"); } }

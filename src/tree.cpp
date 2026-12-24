@@ -2,6 +2,8 @@
 
 #include <format>
 
+#include "library.h"
+
 namespace loonie {
 
 std::string_view spelling(Builtin builtin) {
@@ -94,6 +96,8 @@ class Dumper {
     const Name* name = n.callee ? std::get_if<Name>(&n.callee->node) : nullptr;
     if (n.target == Call::Target::Builtin) {
       list(std::format("Call {}", spelling(n.builtin)), n.args);
+    } else if (n.target == Call::Target::Library) {
+      list(std::format("Call {}", libraryFunctions()[n.library].name), n.args);
     } else if (n.target == Call::Target::Struct) {
       list("New " + type_->name, n.args);
     } else if (name) {

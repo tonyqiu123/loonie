@@ -1,0 +1,11 @@
+4.0
+3.0
+runtime error: a line has no area
+ --> panic.loonie:5:13
+  |
+5 |     Line => panic("a line has no area"),
+  |             ^~~~~
+stack trace, most recent call first:
+  at area (panic.loonie:5:13)
+  at script (panic.loonie:19:29)
+exit code 70

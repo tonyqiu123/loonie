@@ -1,0 +1,52 @@
+error[E209]: only the standard library can declare external functions
+ --> library_errors.loonie:1:11
+  |
+1 | extern fn sine(x: float) -> float;
+  |           ^~~~
+  = help: the compiler has to know what is behind them
+
+error[E209]: only the standard library can declare external functions
+ --> library_errors.loonie:2:11
+  |
+2 | extern fn panic(message: string);
+  |           ^~~~~
+  = help: the compiler has to know what is behind them
+
+error[E206]: 'panic' can only be called
+ --> library_errors.loonie:3:12
+  |
+3 | let stop = panic;
+  |            ^~~~~
+  = help: put the call into a function, as in fn(x) => ...
+
+error[E301]: argument 1 of 'panic' must be string, but this is int
+ --> library_errors.loonie:4:7
+  |
+4 | panic(5);
+  |       ^
+  = help: use str(...) to turn a value into a string
+
+error[E303]: 'panic' takes 1 argument, but got 0
+ --> library_errors.loonie:5:1
+  |
+5 | panic();
+  | ^~~~~
+
+error[E301]: argument 1 of 'assert' must be bool, but this is int
+ --> library_errors.loonie:6:8
+  |
+6 | assert(1);
+  |        ^
+
+error[E307]: this call does not return a value
+ --> library_errors.loonie:7:14
+  |
+7 | let x: int = panic("no");
+  |              ^~~~~
+
+error[E401]: 'panics' can reach its end without returning int
+ --> library_errors.loonie:8:4
+  |
+8 | fn panics(n: int) -> int { if n > 0 { panic("yes"); } }
+  |    ^~~~~~
+exit code 65
