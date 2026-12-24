@@ -1,0 +1,229 @@
+// Expressions.
+import diagnostics as errors;
+import lexer { Tok, Token, describe };
+import parser { Parser };
+import source { Loc, Position };
+import statements { Where };
+import tree { BinaryOp, Expr, ExprNode, Ident, UnaryOp };
+import types { FunctionKind };
+
+const UNARY_PRECEDENCE = 11;
+const POSTFIX_PRECEDENCE = 12;
+
+impl Parser {
+  fn expression(self) -> Expr? { return self.tighterThan(0); }
+
+  // Pratt parsing: read one operand, then keep absorbing operators that bind tighter than
+  // `precedence`. Passing an operator's own precedence for its right side makes it left
+  // associative.
+  fn tighterThan(self, precedence: int) -> Expr? {
+    let nesting = self.nesting;
+    self.deeper()?;
+    let left = self.prefix()?;
+    while precedenceOf(self.kind()) > precedence {
+      self.deeper()?;  // each step wraps `left` in one more node
+      left = self.infix(left)?;
+    }
+    self.nesting = nesting;
+    return Some(left);
+  }
+
+  fn infix(self, left: Expr) -> Expr? {
+    let start = left.range.begin;
+    let op = self.advance();
+    return match op.kind {
+      LeftParen => {
+        let args = self.expressions(RightParen, "after the arguments")?;
+        // Point call errors at the callee, not at the parenthesis.
+        let loc = match left.node { Name(_, _) => left.loc, _ => op.loc };
+        Some(self.expr(start, loc, Call(left, args)))
+      }
+      LeftBracket => self.indexOrSlice(left, op.loc),
+      Question => Some(self.expr(start, op.loc, Try(left))),
+      Dot => {
+        // tuple.0, or object.name
+        let next = self.peek(0);
+        let name = if self.accept(Int) {
+          Ident(next.loc, next.text)
+        } else {
+          self.identifier("after '.'")?
+        };
+        Some(self.expr(start, name.loc, Field(left, name)))
+      }
+      _ => {
+        let (precedence, binary) = infixRule(op.kind).unwrap();
+        let right = self.tighterThan(precedence)?;
+        Some(self.expr(start, op.loc, Binary(binary, left, right)))
+      }
+    };
+  }
+
+  fn prefix(self) -> Expr? {
+    let start = self.begin();
+    let token = self.peek(0);
+    let loc = token.loc;
+    let leaf = fn(node: ExprNode) -> Expr? {
+      self.advance();
+      return Some(self.expr(start, loc, node));
+    };
+    return match token.kind {
+      Int => leaf(IntLit(self.intValue(token, false))),
+      Float => leaf(FloatLit(self.floatValue(token))),
+      Char => leaf(CharLit(self.charValue(token))),
+      String => leaf(StringLit(self.stringValue(token))),
+      True => leaf(BoolLit(true)),
+      False => leaf(BoolLit(false)),
+      TextStart => self.interpolation(),
+      Identifier => {
+        let path = self.path("here")?;
+        let args = if self.atTypeArguments() { self.typeArguments()? } else { [] };
+        Some(self.expr(start, path.loc, Name(path, args)))
+      }
+      If => self.ifExpression(InValueBlock),
+      Match => self.matchExpression(),
+      Fn => {
+        self.advance();
+        let fun = self.function(Ident(loc, "<lambda>"), AsValue)?;
+        Some(self.expr(start, loc, Lambda(fun)))
+      }
+      // The smallest int can only be written with its sign. In -2.x() and the like the sign
+      // belongs to the result, so those take the usual way.
+      Minus if self.peek(1).kind == Int && precedenceOf(self.peek(2).kind) < POSTFIX_PRECEDENCE => {
+        self.advance();
+        leaf(IntLit(self.intValue(self.peek(0), true)))
+      }
+      Minus => self.unary(Negate),
+      Bang => self.unary(Not),
+      Tilde => self.unary(BitNot),
+      LeftParen => self.parentheses(),
+      LeftBracket => self.arrayLiteral(),
+      kind => self.fail(
+        errors.EXPECTED_EXPRESSION,
+        f"expected an expression, found {describe(kind)}",
+      ),
+    };
+  }
+
+  fn unary(self, op: UnaryOp) -> Expr? {
+    let start = self.begin();
+    let loc = self.advance().loc;
+    let operand = self.tighterThan(UNARY_PRECEDENCE)?;
+    return Some(self.expr(start, loc, Unary(op, operand)));
+  }
+
+  // (a) is only a, and (a, b) is a tuple.
+  fn parentheses(self) -> Expr? {
+    let start = self.begin();
+    let loc = self.advance().loc;
+    let first = self.expression()?;
+    if !self.accept(Comma) {
+      self.expect(RightParen, "to match '('")?;
+      return Some(first);
+    }
+    let items = [first, self.expression()?];
+    while self.accept(Comma) && !self.at(RightParen) { push(items, self.expression()?); }
+    self.expect(RightParen, "after the items of the tuple")?;
+    return Some(self.expr(start, loc, TupleLit(items)));
+  }
+
+  fn arrayLiteral(self) -> Expr? {
+    let start = self.begin();
+    let loc = self.advance().loc;
+    if self.accept(RightBracket) { return Some(self.expr(start, loc, ArrayLit([]))); }
+    let items = [self.expression()?];
+    if self.accept(Semicolon) {
+      let count = self.expression()?;
+      self.expect(RightBracket, "after the array length")?;
+      return Some(self.expr(start, loc, ArrayFill(items[0], count)));
+    }
+    if self.accept(Comma) {
+      items.extend(self.expressions(RightBracket, "after the array items")?);
+    } else {
+      self.expect(RightBracket, "after the array items")?;
+    }
+    return Some(self.expr(start, loc, ArrayLit(items)));
+  }
+
+  // After `object[`.
+  fn indexOrSlice(self, object: Expr, loc: Loc) -> Expr? {
+    let start = object.range.begin;
+    let from = if self.at(DotDot) { None } else { Some(self.expression()?) };
+    if let Some(index) = from {
+      if !self.at(DotDot) {
+        self.expect(RightBracket, "after the index")?;
+        return Some(self.expr(start, loc, Index(object, index)));
+      }
+    }
+    self.advance();
+    let to = if self.at(RightBracket) { None } else { Some(self.expression()?) };
+    self.expect(RightBracket, "after the slice")?;
+    return Some(self.expr(start, loc, Slice(object, from, to)));
+  }
+
+  // f"a {x} b" is a TextStart, the tokens of x and a TextEnd.
+  fn interpolation(self) -> Expr? {
+    let start = self.begin();
+    let text = self.advance();
+    let loc = text.loc;
+    let texts = [self.unescape(text, 2, true)];
+    let values: [Expr] = [];
+    while text.kind != TextEnd {
+      push(values, self.expression()?);
+      if !self.at(TextMiddle) && !self.at(TextEnd) {
+        return self.fail(
+          errors.UNEXPECTED_TOKEN,
+          f"expected '}}' after the value, found {self.found()}",
+        );
+      }
+      text = self.advance();
+      push(texts, self.unescape(text, 1, true));
+    }
+    return Some(self.expr(start, loc, Interpolation(texts, values)));
+  }
+
+  // Reads `a, b, ...` up to and including `close`.
+  fn expressions(self, close: Tok, where: string) -> [Expr]? {
+    let list: [Expr] = [];
+    while !self.at(close) {
+      push(list, self.expression()?);
+      if !self.accept(Comma) { break; }
+    }
+    self.expect(close, where)?;
+    return Some(list);
+  }
+}
+
+// 0 for what is no operator between two operands or behind one.
+fn precedenceOf(kind: Tok) -> int {
+  return match kind {
+    LeftParen | LeftBracket | Question | Dot => POSTFIX_PRECEDENCE,
+    _ => infixRule(kind).map(fn(rule) => rule.0).or(0),
+  };
+}
+
+// The bit operators bind tighter than comparisons, unlike in C, so x & 1 == 0 means
+// (x & 1) == 0.
+fn infixRule(kind: Tok) -> (int, BinaryOp)? {
+  return match kind {
+    OrOr => Some((1, BinaryOp.Or)),
+    AndAnd => Some((2, BinaryOp.And)),
+    EqualEqual => Some((3, Eq)),
+    BangEqual => Some((3, Ne)),
+    Less => Some((4, Lt)),
+    LessEqual => Some((4, Le)),
+    Greater => Some((4, Gt)),
+    GreaterEqual => Some((4, Ge)),
+    Or => Some((5, BitOr)),
+    Caret => Some((6, BitXor)),
+    And => Some((7, BitAnd)),
+    ShiftLeft => Some((8, BinaryOp.ShiftLeft)),
+    ShiftRight => Some((8, BinaryOp.ShiftRight)),
+    ShiftRightZero => Some((8, BinaryOp.ShiftRightZero)),
+    Plus => Some((9, Add)),
+    Minus => Some((9, Sub)),
+    Star => Some((10, Mul)),
+    Slash => Some((10, Div)),
+    Percent => Some((10, Mod)),
+    _ => None,
+  };
+}

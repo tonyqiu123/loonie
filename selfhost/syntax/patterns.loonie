@@ -1,0 +1,199 @@
+// if, match and patterns.
+import diagnostics as errors;
+import parser { Parser };
+import source { Loc };
+import statements { Where };
+import tree {
+  Arm,
+  Expr,
+  ExprNode,
+  Ident,
+  Path,
+  Pattern,
+  PatternShape,
+  Stmt,
+  StmtNode,
+  ValueBlock,
+  startsWithCapital,
+};
+
+impl Parser {
+  fn valueBlock(self) -> ValueBlock? {
+    let stmts = self.stmtsInBraces(InValueBlock)?;
+    let none = ValueBlock(stmts, None);
+    let Some(last) = stmts.last() else { return Some(none); };
+    let endsWithSemicolon = self.tokens[self.place - 2].kind == Semicolon;
+    return match last.node {
+      Do(value) if !endsWithSemicolon && hasValue(value) => {
+        pop(stmts);
+        Some(ValueBlock(stmts, Some(value)))
+      }
+      _ => Some(none),
+    };
+  }
+
+  // In the middle of a block, nobody uses the value of an `if`. A ';' is missing there.
+  fn rejectValues(self, e: Expr) {
+    let If(_, _, first, second) = e.node else { return; };
+    for block in [Some(first), second] {
+      let Some(ValueBlock(_, Some(value))) = block else { continue; };
+      match value.node {
+        If(_, _, _, _) => self.rejectValues(value),
+        Match(_, _) => {}
+        _ => {
+          let end = value.range.end;
+          let loc = Loc(end.line, end.column, 1, e.loc.file);
+          let message = "expected ';' after the expression, because nothing uses its value";
+          self.reportAt(loc, errors.UNEXPECTED_TOKEN, message, "");
+        }
+      }
+    }
+  }
+
+  // As a statement, the blocks cannot end with a value.
+  fn ifExpression(self, where: Where) -> Expr? {
+    let nesting = self.nesting;
+    self.deeper()?;
+    let start = self.begin();
+    let loc = self.advance().loc;
+    let pattern: Pattern? = None;
+    if self.accept(Let) {
+      pattern = Some(self.pattern()?);
+      self.expect(Equal, "after the pattern")?;
+    }
+    let condition = self.expression()?;
+    let first = self.branch(where)?;
+    let second: ValueBlock? = None;
+    if self.accept(Else) {
+      second = Some(if self.at(If) { self.elseIf(where)? } else { self.branch(where)? });
+    }
+    self.nesting = nesting;
+    return Some(self.expr(start, loc, If(pattern, condition, first, second)));
+  }
+
+  fn branch(self, where: Where) -> ValueBlock? {
+    if where == InValueBlock { return self.valueBlock(); }
+    return Some(ValueBlock(self.block()?, None));
+  }
+
+  fn elseIf(self, where: Where) -> ValueBlock? {
+    let start = self.begin();
+    let loc = self.peek(0).loc;
+    let next = self.ifExpression(where)?;
+    if hasValue(next) { return Some(ValueBlock([], Some(next))); }
+    return Some(ValueBlock([self.stmt(start, loc, Do(next))], None));
+  }
+
+  fn matchExpression(self) -> Expr? {
+    let start = self.begin();
+    let loc = self.advance().loc;
+    let subject = self.expression()?;
+    self.expect(LeftBrace, "to start the arms")?;
+    let arms: [Arm] = [];
+    while !self.at(RightBrace) && self.armInto(arms)? {}
+    self.expect(RightBrace, "after the arms")?;
+    return Some(self.expr(start, loc, Match(subject, arms)));
+  }
+
+  // Gives whether another arm may follow.
+  fn armInto(self, arms: [Arm]) -> bool? {
+    let pattern = self.pattern()?;
+    let guard = if self.accept(If) { Some(self.expression()?) } else { None };
+    self.expect(FatArrow, "after the pattern")?;
+    if self.at(LeftBrace) {
+      push(arms, Arm(pattern, guard, self.valueBlock()?));
+      self.accept(Comma);
+      return Some(true);
+    }
+    let stmt = self.simpleStatement()?;
+    let body = match stmt.node {
+      Do(value) => ValueBlock([], Some(value)),
+      _ => ValueBlock([stmt], None),
+    };
+    push(arms, Arm(pattern, guard, body));
+    return Some(self.accept(Comma));
+  }
+
+  // --- Patterns ---
+
+  fn pattern(self) -> Pattern? {
+    let nesting = self.nesting;
+    self.deeper()?;
+    let first = self.onePattern()?;
+    let all = [first];
+    while self.accept(Or) { push(all, self.onePattern()?); }
+    self.nesting = nesting;
+    return Some(if len(all) == 1 { first } else { Pattern(first.loc, OneOf(all)) });
+  }
+
+  fn onePattern(self) -> Pattern? {
+    let loc = self.peek(0).loc;
+    let isLiteral = match self.kind() {
+      Int | Char | String | True | False => true,
+      Minus => self.peek(1).kind == Int,
+      _ => false,
+    };
+    if isLiteral { return Some(Pattern(loc, Literal(self.prefix()?))); }
+    if self.at(Identifier) {
+      let name = self.identifier("here")?;
+      let pattern = self.namedPattern(name);
+      if let Variant(path, _) = pattern.shape { return self.variantPattern(path); }
+      return Some(pattern);
+    }
+    if self.accept(LeftParen) {
+      let parts = self.patterns()?;
+      return Some(if len(parts) == 1 { parts[0] } else { Pattern(loc, Items(parts)) });
+    }
+    return self.failAt(
+      loc,
+      errors.EXPECTED_PATTERN,
+      f"expected a pattern, found {self.found()}",
+      "a pattern is a literal, a name, a variant such as Some(x), or _ for anything",
+    );
+  }
+
+  // After the first name of Some(x), None or Shape.Circle(r).
+  fn variantPattern(self, path: Path) -> Pattern? {
+    if self.accept(Dot) {
+      let name = self.identifier("after '.'")?;
+      path = Path(name.loc, path.text, name.text, path.loc);
+    }
+    let parts = if self.accept(LeftParen) { Some(self.patterns()?) } else { None };
+    return Some(Pattern(path.loc, Variant(path, parts)));
+  }
+
+  // Up to and including the ')'.
+  fn patterns(self) -> [Pattern]? {
+    let all = [self.pattern()?];
+    while self.accept(Comma) && !self.at(RightParen) { push(all, self.pattern()?); }
+    self.expect(RightParen, "after the patterns")?;
+    return Some(all);
+  }
+
+  fn namedPattern(self, name: Ident) -> Pattern {
+    if name.text == "_" { return Pattern(name.loc, Any); }
+    if !startsWithCapital(name.text) { return Pattern(name.loc, Variable(name.text)); }
+    return Pattern(name.loc, Variant(Path(name.loc, "", name.text, name.loc), None));
+  }
+
+  // let (a, b) = ..., let Some(x) = ..., let Shape.Circle(r) = ...
+  fn atPatternLet(self) -> bool {
+    let name = self.peek(1);
+    if name.kind == LeftParen { return true; }
+    let after = self.peek(2).kind;
+    return name.kind == Identifier
+      && startsWithCapital(name.text)
+      && (after == LeftParen || after == Dot);
+  }
+}
+
+// A block only gives a value if the last thing in it does. For `{ f(); if a { g(); } }` that
+// is not so.
+fn hasValue(e: Expr) -> bool {
+  return match e.node {
+    If(_, _, first, second) => first.value.isSome()
+      || second.andThen(fn(block) => block.value).isSome(),
+    Match(_, arms) => arms.any(fn(arm) => arm.body.value.isSome()),
+    _ => true,
+  };
+}

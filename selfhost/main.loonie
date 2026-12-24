@@ -1,0 +1,33 @@
+// The front of the Loonie compiler, in Loonie.
+//
+//   loonie selfhost/main.loonie dump-syntax FILE
+//
+// prints what `loonie --dump-syntax FILE` prints, errors included. See tests/selfhost.py.
+import std.io;
+import diagnostics { Diagnostics };
+import source { Source };
+import syntax.dump { dump };
+import syntax.lexer { tokenize };
+import syntax.parse { parse };
+
+fn dumpSyntax(path: string) -> int {
+  let text = match io.readFile(path) {
+    Ok(text) => text,
+    Err(problem) => {
+      print(f"cannot read {path}: {problem}");
+      return 66;
+    }
+  };
+  let source = Source(path.split("/").last().or(path), text, 0);
+  let diagnostics = Diagnostics.new();
+  io.write(dump(parse(tokenize(source, diagnostics), diagnostics)));
+  io.write(diagnostics.show([source]));
+  return if diagnostics.all.isEmpty() { 0 } else { 65 };
+}
+
+let arguments = io.arguments();
+if len(arguments) == 2 && arguments[0] == "dump-syntax" {
+  io.exit(dumpSyntax(arguments[1]));
+}
+print("usage: loonie selfhost/main.loonie dump-syntax FILE");
+io.exit(64);

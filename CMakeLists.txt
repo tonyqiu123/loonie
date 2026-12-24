@@ -49,7 +49,7 @@ add_library(loonie_core STATIC
   src/source.cpp src/diagnostics.cpp src/operators.cpp src/runtime_error.cpp src/value.cpp
   src/syntax/lexer.cpp src/syntax/parse_statements.cpp src/syntax/parse_expressions.cpp
   src/syntax/parse_match.cpp src/syntax/parse_declarations.cpp
-  src/syntax/parse_types.cpp
+  src/syntax/parse_types.cpp src/syntax/dump.cpp
   src/check/declarations.cpp src/check/statements.cpp src/check/expressions.cpp
   src/check/assertions.cpp src/check/assignment.cpp src/check/calls.cpp src/check/containers.cpp
   src/check/generics.cpp src/check/suggest.cpp src/check/uses.cpp
@@ -197,6 +197,10 @@ endforeach()
 add_test(NAME match.oracle COMMAND Python3::Interpreter
   ${PROJECT_SOURCE_DIR}/tests/match_oracle.py $<TARGET_FILE:loonie> --programs 100)
 
+# The part of the compiler that is written in Loonie, compared with the one in C++.
+add_test(NAME selfhost COMMAND Python3::Interpreter
+  ${PROJECT_SOURCE_DIR}/tests/selfhost.py $<TARGET_FILE:loonie> --damaged 200)
+
 # The benchmarks take too long to run here, but they have to compile.
 file(GLOB benchmarks CONFIGURE_DEPENDS bench/*.loonie)
 foreach(program ${benchmarks})
@@ -227,7 +231,8 @@ endforeach()
 # The programs of this repository are formatted. What the compiler must reject is not, because
 # the formatter needs valid syntax.
 add_test(NAME commands.fmt.repository COMMAND loonie fmt --check examples bench std web/examples
-  tests/golden/programs tests/golden/runtime_errors WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+  selfhost tests/golden/programs tests/golden/runtime_errors
+  WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 
 # Links from the documentation into the code, the dumps that it shows, and the error codes.
 add_test(NAME docs.references COMMAND Python3::Interpreter

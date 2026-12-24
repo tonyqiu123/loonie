@@ -1,0 +1,144 @@
+// Imports, functions, structs, enums, impls and interfaces.
+import diagnostics as errors;
+import lexer { Tok };
+import parser { Parser };
+import tree {
+  EnumVariant,
+  Function,
+  Ident,
+  ImportStmt,
+  Stmt,
+  StmtNode,
+  Type,
+  startsWithCapital,
+};
+import types { FunctionKind };
+
+impl Parser {
+  // After this, geometry.area is the name `area` in the module, and no field of a variable.
+  fn importStatement(self) -> Stmt? {
+    let start = self.begin();
+    self.advance();
+    let name = self.identifier("for the file")?;
+    let path = [name.text];
+    while self.accept(Dot) {
+      name = self.identifier("for the file")?;
+      push(path, name.text);
+    }
+    let hasAlias = self.atWord("as");
+    if hasAlias {
+      self.advance();
+      name = self.identifier("after 'as'")?;
+    }
+    let names: [Ident] = [];
+    if self.accept(LeftBrace) {
+      push(names, self.identifier("in the list")?);
+      while self.accept(Comma) && !self.at(RightBrace) {
+        push(names, self.identifier("in the list")?);
+      }
+      self.expect(RightBrace, "after the names")?;
+    }
+    let import_ = ImportStmt(path, name, hasAlias, names);
+    if import_.bringsModule() { self.imported.add(name.text); }
+    self.semicolon("the import", "")?;
+    return Some(self.stmt(start, name.loc, Import(import_)));
+  }
+
+  fn functionStatement(self) -> Stmt? {
+    let start = self.begin();
+    self.advance();
+    let name = self.identifier("after 'fn'")?;
+    return Some(self.stmt(start, name.loc, Fn(self.function(name, Plain)?)));
+  }
+
+  // extern fn sin(x: float) -> float;
+  fn externStatement(self) -> Stmt? {
+    let start = self.begin();
+    self.advance();
+    self.expect(Fn, "after 'extern'")?;
+    let name = self.identifier("after 'fn'")?;
+    return Some(self.stmt(start, name.loc, Fn(self.function(name, External)?)));
+  }
+
+  fn structStatement(self) -> Stmt? {
+    let start = self.begin();
+    self.advance();
+    let name = self.identifier("after 'struct'")?;
+    let typeParams = self.typeParameters()?;
+    self.expect(LeftBrace, "to start the fields")?;
+    let fields = self.parameters(RightBrace, false)?;
+    return Some(self.stmt(start, name.loc, Struct(name, typeParams, fields)));
+  }
+
+  fn enumStatement(self) -> Stmt? {
+    let start = self.begin();
+    self.advance();
+    let name = self.identifier("after 'enum'")?;
+    let typeParams = self.typeParameters()?;
+    self.expect(LeftBrace, "to start the variants")?;
+    let variants = [self.variant()?];
+    while self.accept(Comma) && !self.at(RightBrace) { push(variants, self.variant()?); }
+    self.expect(RightBrace, "after the variants")?;
+    return Some(self.stmt(start, name.loc, Enum(name, typeParams, variants)));
+  }
+
+  fn variant(self) -> EnumVariant? {
+    let name = self.identifier("for the variant")?;
+    // Patterns tell variants from new variables by the first letter.
+    if !startsWithCapital(name.text) {
+      let message = "the name of a variant starts with a capital letter";
+      self.reportAt(name.loc, errors.VARIANT_NAME, message, "");
+    }
+    let payload: [Type] = [];
+    if self.accept(LeftParen) {
+      push(payload, self.type()?);
+      while self.accept(Comma) && !self.at(RightParen) { push(payload, self.type()?); }
+      self.expect(RightParen, "after the types")?;
+    }
+    return Some(EnumVariant(name, payload));
+  }
+
+  fn implStatement(self) -> Stmt? {
+    let start = self.begin();
+    let loc = self.advance().loc;
+    let typeParams = self.typeParameters()?;
+    let type = self.type()?;
+    self.expect(LeftBrace, "to start the functions")?;
+    let functions: [Function] = [];
+    while !self.accept(RightBrace) {
+      self.expect(Fn, "or '}' in an impl")?;
+      push(functions, self.function(self.identifier("after 'fn'")?, InImpl)?);
+    }
+    return Some(self.stmt(start, loc, Impl(typeParams, type, functions)));
+  }
+
+  // interface Shape { fn area(self) -> float; }
+  fn interfaceStatement(self) -> Stmt? {
+    let start = self.begin();
+    self.advance();
+    let name = self.identifier("after 'interface'")?;
+    self.expect(LeftBrace, "to start the functions")?;
+    let functions: [Function] = [];
+    while !self.accept(RightBrace) {
+      self.expect(Fn, "or '}' in an interface")?;
+      let functionName = self.identifier("after 'fn'")?;
+      if self.at(Less) {
+        return self.fail(
+          errors.UNEXPECTED_TOKEN,
+          "a function in an interface cannot have type parameters",
+        );
+      }
+      let fun = self.function(functionName, InInterface)?;
+      if !fun.hasSelf {
+        return self.failAt(
+          functionName.loc,
+          errors.UNEXPECTED_TOKEN,
+          "a function in an interface needs 'self'",
+          "write it as the first parameter",
+        );
+      }
+      push(functions, fun);
+    }
+    return Some(self.stmt(start, name.loc, Interface(name, functions)));
+  }
+}

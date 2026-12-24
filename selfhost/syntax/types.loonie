@@ -1,0 +1,184 @@
+// Functions and types.
+import diagnostics as errors;
+import lexer { Tok, Token, symbolNamed };
+import parser { Parser };
+import source { Loc };
+import tree { Function, Ident, Param, Path, Type, TypeParam, TypeShape };
+
+enum FunctionKind { Plain, AsValue, InImpl, InInterface, External }
+
+impl Parser {
+  // Reads `name: type, ...` up to and including `close`.
+  fn parameters(self, close: Tok, typesOptional: bool) -> [Param]? {
+    let params: [Param] = [];
+    while !self.at(close) {
+      let name = self.identifier("here")?;
+      if name.text == "self" && !self.at(Colon) {
+        return self.failAt(
+          name.loc,
+          errors.UNEXPECTED_TOKEN,
+          "'self' does not belong here",
+          "it can only be the first parameter of a function in an impl",
+        );
+      }
+      let type: Type? = None;
+      if !typesOptional || self.at(Colon) {
+        self.expect(Colon, f"and a type after '{name.text}'")?;
+        type = Some(self.type()?);
+      }
+      push(params, Param(name, type));
+      if !self.accept(Comma) { break; }
+    }
+    self.expect(close, "after the list")?;
+    return Some(params);
+  }
+
+  // What follows the name, or the `fn` of a lambda.
+  fn function(self, name: Ident, kind: FunctionKind) -> Function? {
+    let fun = Function(name, [], [], None, [], None, kind == External, false);
+    if kind != AsValue && kind != External { fun.typeParams = self.typeParameters()?; }
+    self.expect(LeftParen, "to start the parameters")?;
+    if (kind == InImpl || kind == InInterface) && self.atWord("self") {
+      fun.hasSelf = true;
+      push(fun.params, Param(self.identifier("here")?, None));
+      if !self.accept(Comma) && !self.at(RightParen) { self.expect(RightParen, "after 'self'")?; }
+    }
+    fun.params.extend(self.parameters(RightParen, kind == AsValue)?);
+    if self.accept(Arrow) { fun.returnType = Some(self.type()?); }
+    if kind == AsValue && self.accept(FatArrow) {
+      fun.result = Some(self.expression()?);
+    } else if kind == InInterface || kind == External {
+      self.expect(Semicolon, "after the function, which has no body here")?;
+    } else {
+      fun.body = self.block()?;
+    }
+    return Some(fun);
+  }
+
+  // --- Type parameters and arguments ---
+
+  fn typeParameters(self) -> [TypeParam]? {
+    let params: [TypeParam] = [];
+    if !self.accept(Less) { return Some(params); }
+    while true {
+      let name = self.identifier("for the type parameter")?;
+      let bounds: [Path] = [];
+      if self.accept(Colon) {
+        push(bounds, self.path("for the interface")?);
+        while self.accept(Plus) { push(bounds, self.path("for the interface")?); }
+      }
+      push(params, TypeParam(name.loc, name.text, bounds));
+      if !self.accept(Comma) { break; }
+    }
+    self.closeAngle()?;
+    return Some(params);
+  }
+
+  // After a name: is `<` the start of type arguments, as in f<int>(x), or a comparison? They
+  // are type arguments if a list of types and a '>' follow, and after that something that no
+  // comparison can go on with. This gives up f(a < b, c > (d)) as a comparison.
+  fn atTypeArguments(self) -> bool {
+    if !self.at(Less) { return false; }
+    let angles = 0;
+    let parens = 0;
+    for i in self.place..len(self.tokens) {
+      let token = self.tokens[i];
+      match token.kind {
+        Less => angles += 1,
+        Greater | ShiftRight | ShiftRightZero => {
+          angles -= len(token.text);
+          if angles <= 0 {
+            return angles == 0 && parens == 0 && endsTypeArguments(self.tokens[i + 1].kind);
+          }
+        }
+        LeftParen => parens += 1,
+        RightParen => {
+          parens -= 1;
+          if parens < 0 { return false; }
+        }
+        Identifier | Comma | LeftBracket | RightBracket | Fn | Question | Arrow => {}
+        _ => return false,
+      }
+    }
+    return false;
+  }
+
+  fn typeArguments(self) -> [Type]? {
+    let args: [Type] = [];
+    if !self.accept(Less) { return Some(args); }
+    push(args, self.type()?);
+    while self.accept(Comma) { push(args, self.type()?); }
+    self.closeAngle()?;
+    return Some(args);
+  }
+
+  // Takes one '>'. In Stack<Stack<int>> the lexer has read a '>>', which is split here.
+  fn closeAngle(self) -> Token? {
+    let token = self.peek(0);
+    if token.text.startsWith(">") && len(token.text) > 1 {
+      let loc = token.loc;
+      let rest = token.text[1..];
+      let first = Token(Greater, ">", Loc(loc.line, loc.column, 1, loc.file));
+      let second = Loc(loc.line, loc.column + 1, loc.length - 1, loc.file);
+      self.tokens[self.place] = Token(symbolNamed(rest), rest, second);
+      self.tokens.insert(self.place, first);
+    }
+    return self.expect(Greater, "after the types");
+  }
+
+  // --- Types ---
+
+  // `T?` is short for Option<T>.
+  fn type(self) -> Type? {
+    let nesting = self.nesting;
+    self.deeper()?;
+    let type = self.plainType()?;
+    while self.at(Question) {
+      self.deeper()?;
+      let loc = self.advance().loc;
+      type = Type(loc, Named(Path(loc, "", "Option", loc), [type]));
+    }
+    self.nesting = nesting;
+    return Some(type);
+  }
+
+  fn plainType(self) -> Type? {
+    let loc = self.peek(0).loc;
+    if self.accept(LeftParen) {
+      let items = [self.type()?];
+      while self.accept(Comma) && !(self.at(RightParen) && len(items) > 1) {
+        push(items, self.type()?);
+      }
+      self.expect(RightParen, "after the type")?;
+      return Some(if len(items) == 1 { items[0] } else { Type(loc, Tuple(items)) });
+    }
+    if self.accept(LeftBracket) {
+      let item = self.type()?;
+      self.expect(RightBracket, "after the element type")?;
+      return Some(Type(loc, Array(item)));
+    }
+    if self.accept(Fn) {
+      self.expect(LeftParen, "in the function type")?;
+      let params: [Type] = [];
+      while !self.at(RightParen) {
+        push(params, self.type()?);
+        if !self.accept(Comma) { break; }
+      }
+      self.expect(RightParen, "after the parameter types")?;
+      let result = if self.accept(Arrow) { Some(self.type()?) } else { None };
+      return Some(Type(loc, TypeShape.Function(params, result)));
+    }
+    if !self.at(Identifier) {
+      return self.fail(errors.EXPECTED_TYPE, f"expected a type, found {self.found()}");
+    }
+    let path = self.path("for the type")?;
+    return Some(Type(path.loc, Named(path, self.typeArguments()?)));
+  }
+}
+
+fn endsTypeArguments(kind: Tok) -> bool {
+  return match kind {
+    LeftParen | RightParen | RightBracket | RightBrace | Comma | Semicolon | Dot => true,
+    _ => false,
+  };
+}

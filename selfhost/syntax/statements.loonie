@@ -1,0 +1,296 @@
+// Statements, apart from declarations.
+import diagnostics { Diagnostic, Label };
+import diagnostics as errors;
+import lexer { Tok };
+import parser { Parser };
+import source { Loc, Position };
+import tree {
+  BinaryOp,
+  Expr,
+  ExprNode,
+  Ident,
+  Pattern,
+  PatternShape,
+  Stmt,
+  StmtNode,
+  Type,
+};
+
+// Where a statement stands. The last one in a ValueBlock can be a value without a ';'.
+enum Where { TopLevel, InBlock, InValueBlock }
+
+impl Parser {
+  fn program(self) -> [Stmt] {
+    let stmts: [Stmt] = [];
+    while !self.at(End) {
+      if self.at(RightBrace) {
+        self.reportAt(self.advance().loc, errors.UNEXPECTED_TOKEN, "this '}' closes nothing", "");
+      } else {
+        self.statementInto(stmts, TopLevel);
+      }
+    }
+    return stmts;
+  }
+
+  // Reads one statement. If it has an error, finds the place where the next one starts.
+  fn statementInto(self, stmts: [Stmt], where: Where) {
+    let start = self.place;
+    let nesting = self.nesting;
+    if let Some(stmt) = self.statement(where) {
+      push(stmts, stmt);
+    } else {
+      self.skipToNextStatement(start);
+    }
+    self.nesting = nesting;
+  }
+
+  fn block(self) -> [Stmt]? { return self.stmtsInBraces(InBlock); }
+
+  fn stmtsInBraces(self, where: Where) -> [Stmt]? {
+    let open = self.expect(LeftBrace, "to start a block")?.loc;
+    let stmts: [Stmt] = [];
+    while !self.at(RightBrace) && !self.at(End) { self.statementInto(stmts, where); }
+    if self.accept(RightBrace) { return Some(stmts); }
+    let message = "expected '}' to close the block, found end of file";
+    let labels = [Label(open, "the block starts here")];
+    self.report(Diagnostic(errors.UNEXPECTED_TOKEN, self.peek(0).loc, message, "", labels));
+    return None;
+  }
+
+  fn statement(self, where: Where) -> Stmt? {
+    self.deeper()?;
+    let start = self.begin();
+    let loc = self.peek(0).loc;
+    let topLevel = where == TopLevel;
+    if self.at(Import) {
+      if !topLevel || !self.canImport {
+        return self.fail(
+          errors.NOT_AT_TOP_LEVEL,
+          "an import has to stand at the start of the file",
+        );
+      }
+      return self.importStatement();
+    }
+    self.canImport = false;
+    let kind = self.kind();
+    if !topLevel {
+      if let Some(what) = onlyAtTopLevel(kind) { return self.failBelowTopLevel(what); }
+    }
+    return match kind {
+      Let => if self.atPatternLet() { self.patternLetStatement() } else { self.letStatement() },
+      Const => self.constStatement(),
+      If => {
+        let choice = self.ifExpression(where)?;
+        if !self.at(RightBrace) { self.rejectValues(choice); }
+        Some(self.stmt(start, loc, Do(choice)))
+      }
+      While => self.whileStatement(),
+      For => self.forStatement(),
+      Match => Some(self.stmt(start, loc, Do(self.matchExpression()?))),
+      LeftBrace => Some(self.stmt(start, loc, Block(self.block()?))),
+      Struct => self.structStatement(),
+      Enum => self.enumStatement(),
+      Impl => self.implStatement(),
+      Interface => self.interfaceStatement(),
+      Extern => self.externStatement(),
+      Fn if self.peek(1).kind == Identifier => {
+        if !topLevel && self.peek(2).kind == Less {
+          self.advance();
+          return self.failBelowTopLevel("a generic function");
+        }
+        self.functionStatement()
+      }
+      _ => self.expressionStatement(where),
+    };
+  }
+
+  fn failBelowTopLevel(self, what: string) -> Stmt? {
+    return self.fail(errors.NOT_AT_TOP_LEVEL, f"{what} can only be declared at the top level");
+  }
+
+  fn typeAfterColon(self) -> Type?? {
+    return Some(if self.accept(Colon) { Some(self.type()?) } else { None });
+  }
+
+  fn letStatement(self) -> Stmt? {
+    let start = self.begin();
+    self.advance();
+    let name = self.identifier("after 'let'")?;
+    let type = self.typeAfterColon()?;
+    self.expect(Equal, "in the let statement")?;
+    let init = self.expression()?;
+    if self.at(Else) && type.isNone() {  // let None = ... else { ... }
+      return self.patternLetRest(start, name.loc, self.namedPattern(name), type, init);
+    }
+    self.semicolon("the let statement", "")?;
+    return Some(self.stmt(start, name.loc, Let(name, type, init)));
+  }
+
+  fn patternLetStatement(self) -> Stmt? {
+    let start = self.begin();
+    let loc = self.advance().loc;
+    let pattern = self.pattern()?;
+    let type = self.typeAfterColon()?;
+    self.expect(Equal, "after the pattern")?;
+    return self.patternLetRest(start, loc, pattern, type, self.expression()?);
+  }
+
+  fn patternLetRest(
+    self,
+    start: Position,
+    loc: Loc,
+    pattern: Pattern,
+    type: Type?,
+    init: Expr,
+  ) -> Stmt? {
+    let otherwise = if self.accept(Else) { Some(self.block()?) } else { None };
+    self.semicolon("the let statement", "")?;
+    return Some(self.stmt(start, loc, LetPattern(pattern, type, init, otherwise)));
+  }
+
+  fn constStatement(self) -> Stmt? {
+    let start = self.begin();
+    self.advance();
+    let name = self.identifier("after 'const'")?;
+    let type = self.typeAfterColon()?;
+    self.expect(Equal, "in the const statement")?;
+    let init = self.expression()?;
+    self.semicolon("the const statement", "")?;
+    return Some(self.stmt(start, name.loc, Const(name, type, init)));
+  }
+
+  fn whileStatement(self) -> Stmt? {
+    let start = self.begin();
+    let loc = self.advance().loc;
+    if self.accept(Let) {
+      let pattern = self.pattern()?;
+      self.expect(Equal, "after the pattern")?;
+      let value = self.expression()?;
+      return Some(self.stmt(start, loc, WhileLet(pattern, value, self.block()?)));
+    }
+    let condition = self.expression()?;
+    return Some(self.stmt(start, loc, While(condition, self.block()?)));
+  }
+
+  fn forStatement(self) -> Stmt? {
+    let start = self.begin();
+    self.advance();
+    let loc = self.peek(0).loc;
+    let item = self.loopVariable("after 'for'")?;
+    let index: Ident? = None;
+    if let Variable(name) = item.shape {
+      if self.accept(Comma) {
+        index = Some(Ident(loc, name));
+        item = self.loopVariable("after ','")?;
+      }
+    }
+    self.expect(In, "after the loop variable")?;
+    let items = self.expression()?;
+    if let (Variable(name), None) = (item.shape, index) {
+      if self.accept(DotDot) {
+        let to = self.expression()?;
+        return Some(self.stmt(start, loc, For(Ident(loc, name), items, to, self.block()?)));
+      }
+    }
+    return Some(self.stmt(start, loc, ForEach(index, item, items, self.block()?)));
+  }
+
+  fn loopVariable(self, where: string) -> Pattern? {
+    if self.at(LeftParen) { return self.pattern(); }
+    let name = self.identifier(where)?;
+    return Some(Pattern(name.loc, Variable(name.text)));
+  }
+
+  fn expressionStatement(self, where: Where) -> Stmt? {
+    let first = self.kind();
+    let stmt = self.simpleStatement()?;
+    let help = "";
+    if let Do(e) = stmt.node {
+      if self.at(RightBrace) {
+        if where == InValueBlock { return Some(stmt); }
+        // Somebody who comes from Rust may have meant the result, unless it is a call.
+        if !isCall(e) { help = "a function gives back a value with 'return'"; }
+      }
+    }
+    let what = match first {
+      Return => "the return statement",
+      Break => "'break'",
+      Continue => "'continue'",
+      _ => match stmt.node { Assign(_, _, _) => "the assignment", _ => "the expression" },
+    };
+    stmt.range.end = self.semicolon(what, help)?;
+    return Some(stmt);
+  }
+
+  // A statement without its ';'. The arm of a match can be one, too.
+  fn simpleStatement(self) -> Stmt? {
+    let start = self.begin();
+    let loc = self.peek(0).loc;
+    if self.accept(Break) { return Some(self.stmt(start, loc, StmtNode.Break)); }
+    if self.accept(Continue) { return Some(self.stmt(start, loc, StmtNode.Continue)); }
+    if self.accept(Return) {
+      let isBare = match self.kind() {
+        Semicolon | Comma | RightBrace | End => true,
+        _ => false,
+      };
+      let value = if isBare { None } else { Some(self.expression()?) };
+      return Some(self.stmt(start, loc, Return(value)));
+    }
+    let target = self.expression()?;
+    let op = compoundOperator(self.kind());
+    if op.isNone() && !self.at(Equal) { return Some(self.stmt(start, loc, Do(target))); }
+    let equal = self.advance();
+    if !isPlace(target, op.isNone()) {
+      return self.failAt(
+        equal.loc,
+        errors.CANNOT_ASSIGN,
+        f"the left side of '{equal.text}' cannot be assigned to",
+        "",
+      );
+    }
+    let compound = op.map(fn(op) => (op, equal.loc));
+    return Some(self.stmt(start, loc, Assign(target, self.expression()?, compound)));
+  }
+}
+
+fn onlyAtTopLevel(kind: Tok) -> string? {
+  return match kind {
+    Struct => Some("a struct"),
+    Enum => Some("an enum"),
+    Impl => Some("an impl"),
+    Interface => Some("an interface"),
+    Extern => Some("an external function"),
+    _ => None,
+  };
+}
+
+fn isCall(e: Expr) -> bool {
+  return match e.node { Call(_, _) => true, _ => false };
+}
+
+// What can stand on the left side of an '='.
+fn isPlace(e: Expr, canBeTuple: bool) -> bool {
+  return match e.node {
+    Name(_, _) | Index(_, _) | Field(_, _) => true,
+    TupleLit(items) => canBeTuple && items.all(fn(item) => isPlace(item, false)),
+    _ => false,
+  };
+}
+
+// The operator in `x += 1`, or None if this is not a compound assignment.
+fn compoundOperator(kind: Tok) -> BinaryOp? {
+  return match kind {
+    PlusEqual => Some(Add),
+    MinusEqual => Some(Sub),
+    StarEqual => Some(Mul),
+    SlashEqual => Some(Div),
+    PercentEqual => Some(Mod),
+    AndEqual => Some(BitAnd),
+    OrEqual => Some(BitOr),
+    CaretEqual => Some(BitXor),
+    ShiftLeftEqual => Some(ShiftLeft),
+    ShiftRightEqual => Some(ShiftRight),
+    ShiftRightZeroEqual => Some(ShiftRightZero),
+    _ => None,
+  };
+}

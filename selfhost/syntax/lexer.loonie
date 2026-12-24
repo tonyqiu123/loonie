@@ -1,0 +1,455 @@
+// Turns source text into a flat list of tokens.
+import diagnostics { Diagnostic, Diagnostics };
+import diagnostics as errors;
+import source { Loc, Source };
+
+enum Tok {
+  End,
+  Identifier,
+  Int,
+  Float,
+  String,
+  Char,
+  TextStart,
+  TextMiddle,
+  TextEnd,
+  // Keywords
+  Import,
+  Let,
+  Const,
+  Fn,
+  Extern,
+  Struct,
+  Enum,
+  Impl,
+  Interface,
+  Match,
+  If,
+  Else,
+  While,
+  For,
+  In,
+  Break,
+  Continue,
+  Return,
+  True,
+  False,
+  // Symbols
+  LeftParen,
+  RightParen,
+  LeftBracket,
+  RightBracket,
+  LeftBrace,
+  RightBrace,
+  Comma,
+  Colon,
+  Semicolon,
+  DotDot,
+  Dot,
+  Arrow,
+  FatArrow,
+  PlusEqual,
+  MinusEqual,
+  StarEqual,
+  SlashEqual,
+  PercentEqual,
+  ShiftLeftEqual,
+  ShiftRightZeroEqual,
+  ShiftRightEqual,
+  AndAnd,
+  OrOr,
+  AndEqual,
+  OrEqual,
+  CaretEqual,
+  Plus,
+  Minus,
+  Star,
+  Slash,
+  Percent,
+  EqualEqual,
+  BangEqual,
+  ShiftLeft,
+  ShiftRightZero,
+  ShiftRight,
+  LessEqual,
+  GreaterEqual,
+  Less,
+  Greater,
+  And,
+  Or,
+  Caret,
+  Tilde,
+  Question,
+  Equal,
+  Bang,
+}
+
+struct Token { kind: Tok, text: string, loc: Loc }
+
+fn keywords() -> [(string, Tok)] {
+  return [
+    ("import", Import),
+    ("let", Let),
+    ("const", Const),
+    ("fn", Fn),
+    ("extern", Extern),
+    ("struct", Struct),
+    ("enum", Enum),
+    ("impl", Impl),
+    ("interface", Interface),
+    ("match", Match),
+    ("if", If),
+    ("else", Else),
+    ("while", While),
+    ("for", For),
+    ("in", In),
+    ("break", Break),
+    ("continue", Continue),
+    ("return", Return),
+    ("true", True),
+    ("false", False),
+  ];
+}
+
+// A symbol comes before every symbol that it starts with, such as "<<=" before "<<".
+fn symbols() -> [(string, Tok)] {
+  return [
+    ("(", LeftParen),
+    (")", RightParen),
+    ("[", LeftBracket),
+    ("]", RightBracket),
+    ("{", LeftBrace),
+    ("}", RightBrace),
+    (",", Comma),
+    (":", Colon),
+    (";", Semicolon),
+    ("..", DotDot),
+    (".", Dot),
+    ("->", Arrow),
+    ("=>", FatArrow),
+    ("+=", PlusEqual),
+    ("-=", MinusEqual),
+    ("*=", StarEqual),
+    ("/=", SlashEqual),
+    ("%=", PercentEqual),
+    ("<<=", ShiftLeftEqual),
+    (">>>=", ShiftRightZeroEqual),
+    (">>=", ShiftRightEqual),
+    ("&&", AndAnd),
+    ("||", OrOr),
+    ("&=", AndEqual),
+    ("|=", OrEqual),
+    ("^=", CaretEqual),
+    ("+", Plus),
+    ("-", Minus),
+    ("*", Star),
+    ("/", Slash),
+    ("%", Percent),
+    ("==", EqualEqual),
+    ("!=", BangEqual),
+    ("<<", ShiftLeft),
+    (">>>", ShiftRightZero),
+    (">>", ShiftRight),
+    ("<=", LessEqual),
+    (">=", GreaterEqual),
+    ("<", Less),
+    (">", Greater),
+    ("&", And),
+    ("|", Or),
+    ("^", Caret),
+    ("~", Tilde),
+    ("?", Question),
+    ("=", Equal),
+    ("!", Bang),
+  ];
+}
+
+struct Lexer {
+  text: string,
+  file: int,
+  diagnostics: Diagnostics,
+  keywords: Map<string, Tok>,
+  symbols: Map<char, [(string, Tok)]>,  // by the first character, in the order of the table
+  place: int,
+  start: int,      // first byte of the current token
+  lineStart: int,  // first byte of the current line
+  line: int,
+  holes: [int],  // for each f"{...}" around this point, the '{' that are open in it
+}
+
+// Always ends with an End token. After an error it goes on with the next character.
+fn tokenize(source: Source, diagnostics: Diagnostics) -> [Token] {
+  let byFirst: Map<char, [(string, Tok)]> = Map.new();
+  for (text, kind) in symbols() {
+    if !byFirst.has(text[0]) { byFirst[text[0]] = []; }
+    push(byFirst[text[0]], (text, kind));
+  }
+  let lexer = Lexer(
+    source.text,
+    source.file,
+    diagnostics,
+    Map.of(keywords()),
+    byFirst,
+    0,
+    0,
+    0,
+    1,
+    [],
+  );
+  let tokens: [Token] = [];
+  while true {
+    lexer.skipBlanks();
+    lexer.start = lexer.place;
+    if let Some(token) = lexer.next() {
+      push(tokens, token);
+      if token.kind == End { return tokens; }
+    }
+  }
+}
+
+impl Lexer {
+  fn peek(self, ahead: int) -> char {
+    let place = self.place + ahead;
+    return if place < len(self.text) { self.text[place] } else { '\0' };
+  }
+
+  fn here(self) -> Loc {
+    return Loc(self.line, self.start - self.lineStart + 1, self.place - self.start, self.file);
+  }
+
+  fn make(self, kind: Tok) -> Token {
+    return Token(kind, self.text[self.start..self.place], self.here());
+  }
+
+  fn report(self, code: string, loc: Loc, message: string) {
+    self.diagnostics.add(Diagnostic(code, loc, message, "", []));
+  }
+
+  fn skipBlanks(self) {
+    while self.place < len(self.text) {
+      let c = self.text[self.place];
+      if c == '/' && self.peek(1) == '/' {
+        while !self.atLineEnd() { self.place += 1; }
+      } else if c == '\n' {
+        self.place += 1;
+        self.newLine();
+      } else if c == ' ' || c == '\t' || c == '\r' {
+        self.place += 1;
+      } else {
+        return;
+      }
+    }
+  }
+
+  fn newLine(self) {
+    self.line += 1;
+    self.lineStart = self.place;
+  }
+
+  fn atLineEnd(self) -> bool { return self.place >= len(self.text) || self.peek(0) == '\n'; }
+
+  // The next token, or None after an error, which it has reported.
+  fn next(self) -> Token? {
+    if self.place >= len(self.text) { return Some(self.make(End)); }
+    let c = self.peek(0);
+    if c == 'f' && self.peek(1) == '"' {
+      self.place += 2;
+      return self.piece(String, TextStart);
+    }
+    if isLetter(c) { return Some(self.word()); }
+    if c.isDigit() { return Some(self.number()); }
+    if c == '"' { return self.string(); }
+    if c == '`' { return self.rawString(); }
+    if c == '\'' { return self.character(); }
+    if len(self.holes) > 0 {
+      let hole = len(self.holes) - 1;
+      if c == '{' { self.holes[hole] += 1; }
+      if c == '}' {
+        self.holes[hole] -= 1;
+        if self.holes[hole] < 0 {
+          pop(self.holes);
+          self.place += 1;
+          return self.piece(TextEnd, TextMiddle);
+        }
+      }
+    }
+    return self.symbol();
+  }
+
+  fn word(self) -> Token {
+    while isLetter(self.peek(0)) || self.peek(0).isDigit() { self.place += 1; }
+    let text = self.text[self.start..self.place];
+    return self.make(self.keywords.get(text).or(Identifier));
+  }
+
+  fn number(self) -> Token {
+    if self.peek(0) == '0' && (self.peek(1) == 'x' || self.peek(1) == 'b') {
+      self.place += 2;
+      self.digits(isHexDigit);  // the parser rejects a 7 in 0b17
+      return self.make(Int);
+    }
+    let isFloat = false;
+    self.digits(fn(c) => c.isDigit());
+    // In pair.0.1 the numbers are two items and not one float, but 0..1.5 is a range.
+    let isItem = self.start > 0
+      && self.text[self.start - 1] == '.'
+      && !(self.start > 1 && self.text[self.start - 2] == '.');
+    if isItem { return self.make(Int); }
+    // "1.5" is a float, but "0..n" is an int followed by the range operator.
+    if self.peek(0) == '.' && self.peek(1).isDigit() {
+      isFloat = true;
+      self.place += 1;
+      self.digits(fn(c) => c.isDigit());
+    }
+    if self.peek(0) == 'e' || self.peek(0) == 'E' {
+      let sign = if self.peek(1) == '+' || self.peek(1) == '-' { 1 } else { 0 };
+      if self.peek(1 + sign).isDigit() {
+        isFloat = true;
+        self.place += 1 + sign;
+        self.digits(fn(c) => c.isDigit());
+      }
+    }
+    return self.make(if isFloat { Float } else { Int });
+  }
+
+  // Digits may have a '_' between them, as in 1_000_000.
+  fn digits(self, isPart: fn(char) -> bool) {
+    while isPart(self.peek(0)) || (self.peek(0) == '_' && isPart(self.peek(1))) {
+      self.place += 1;
+    }
+  }
+
+  // Steps over one character of a literal, or over an escape such as \". The parser decodes
+  // the escapes.
+  fn skipCharacter(self) {
+    let isEscape = self.peek(0) == '\\' && self.place + 1 < len(self.text) && self.peek(1) != '\n';
+    self.place += if isEscape { 2 } else { 1 };
+  }
+
+  fn string(self) -> Token? {
+    self.place += 1;
+    while self.peek(0) != '"' {
+      if self.atLineEnd() { return self.unclosed(); }
+      self.skipCharacter();
+    }
+    self.place += 1;
+    return Some(self.make(String));
+  }
+
+  // `...` can go over several lines, and a backslash has no meaning in it.
+  fn rawString(self) -> Token? {
+    let end = self.text[self.place + 1..].indexOf("`");
+    self.place = end.map(fn(e) => self.place + 1 + e).or(len(self.text));
+    let loc = self.here();
+    // Errors show only the first of the lines.
+    let text = self.text[self.start..self.place];
+    loc.length = text.indexOf("\n").or(len(text));
+    if end.isNone() {
+      self.report(errors.UNCLOSED_STRING, loc, "this string has no closing '`'");
+      return None;
+    }
+    self.place += 1;
+    text = self.text[self.start..self.place];
+    for i, c in text {
+      if c != '\n' { continue; }
+      self.line += 1;
+      self.lineStart = self.start + i + 1;
+    }
+    return Some(Token(String, text, loc));
+  }
+
+  fn unclosed(self) -> Token? {
+    self.report(errors.UNCLOSED_STRING, self.here(), "this string has no closing '\"'");
+    self.holes = [];  // or else the next '}' would seem to go on with a string
+    return None;
+  }
+
+  // A piece of an f"..." literal: up to the closing quote, or up to a '{' where an expression
+  // starts. Doubled braces stand for themselves.
+  fn piece(self, atQuote: Tok, atBrace: Tok) -> Token? {
+    while self.peek(0) != '"' {
+      if self.atLineEnd() { return self.unclosed(); }
+      let c = self.peek(0);
+      if (c == '{' || c == '}') && self.peek(1) == c {
+        self.place += 2;
+      } else if c == '{' {
+        self.place += 1;
+        push(self.holes, 0);
+        return Some(self.make(atBrace));
+      } else {
+        self.skipCharacter();
+      }
+    }
+    self.place += 1;
+    return Some(self.make(atQuote));
+  }
+
+  fn character(self) -> Token? {
+    self.place += 1;
+    while self.peek(0) != '\'' {
+      if self.atLineEnd() {
+        self.report(errors.BAD_CHAR_LITERAL, self.here(), "this character has no closing \"'\"");
+        return None;
+      }
+      self.skipCharacter();
+    }
+    self.place += 1;
+    return Some(self.make(Char));
+  }
+
+  fn symbol(self) -> Token? {
+    let rest = self.text[self.place..min(self.place + 4, len(self.text))];
+    for (text, kind) in self.symbols.get(rest[0]).or([]) {
+      if rest.startsWith(text) {
+        self.place += len(text);
+        return Some(self.make(kind));
+      }
+    }
+    let first = int(rest[0]);
+    self.place += 1;
+    // A character outside of ASCII is one byte and then some that start with the bits 10.
+    // Report all of them together.
+    while int(self.peek(0)) & 0xc0 == 0x80 { self.place += 1; }
+    let isPrintable = (first >= 0x20 && first <= 0x7e) || self.place - self.start > 1;
+    let text = self.text[self.start..self.place];
+    let hex = first.toBase(16).padLeft(2).replace(" ", "0");
+    let message = if isPrintable {
+      f"unexpected character '{text}'"
+    } else {
+      f"unexpected byte 0x{hex}"
+    };
+    self.report(errors.UNEXPECTED_CHARACTER, self.here(), message);
+    return None;
+  }
+}
+
+// The kind of a symbol, from its text.
+fn symbolNamed(text: string) -> Tok {
+  for (symbol, kind) in symbols() {
+    if symbol == text { return kind; }
+  }
+  panic("'" + text + "' is no symbol");
+}
+
+fn isLetter(c: char) -> bool { return c.isLetter() || c == '_'; }
+fn isHexDigit(c: char) -> bool {
+  let small = c.lower();
+  return c.isDigit() || (small >= 'a' && small <= 'f');
+}
+
+// The name of a token kind for error messages, such as "';'" or "a number".
+fn describe(kind: Tok) -> string {
+  return match kind {
+    End => "end of file",
+    Identifier => "a name",
+    Int | Float => "a number",
+    Char => "a character",
+    String | TextStart | TextMiddle | TextEnd => "a string",
+    _ => {
+      for (text, other) in keywords().concat(symbols()) {
+        if other == kind { return f"'{text}'"; }
+      }
+      panic("every other kind has a text")
+    }
+  };
+}

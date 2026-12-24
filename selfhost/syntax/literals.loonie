@@ -1,0 +1,152 @@
+// The values of numbers, characters and strings.
+import diagnostics as errors;
+import lexer { Token };
+import parser { Parser };
+import source { Loc };
+
+impl Parser {
+  // Gives 0 after an error, and the parser goes on.
+  fn intValue(self, token: Token, isNegative: bool) -> int {
+    let text = token.text.replace("_", "");
+    let base = if text.startsWith("0x") { 16 } else if text.startsWith("0b") { 2 } else { 10 };
+    let digits = if base == 10 { text } else { text[2..] };
+    let valid = digits.chars().map(digitValue).all(fn(digit) => digit < base);
+    if digits.isEmpty() || !valid {
+      self.reportAt(token.loc, errors.BAD_NUMBER, f"this is not a number in base {base}", "");
+      return 0;
+    }
+    let value = if base == 10 { decimal(digits, isNegative) } else { bits(digits, base) };
+    if value.isNone() {
+      self.reportAt(
+        token.loc,
+        errors.NUMBER_TOO_BIG,
+        "this number does not fit in a 64-bit int",
+        "",
+      );
+    }
+    return value.or(0) * if isNegative && base != 10 { -1 } else { 1 };
+  }
+
+  fn floatValue(self, token: Token) -> float {
+    return token.text.replace("_", "").toFloat().unwrap();
+  }
+
+  fn stringValue(self, token: Token) -> string {
+    if token.text[0] == '`' { return token.text[1..len(token.text) - 1]; }
+    let isText = token.text[0] == 'f';  // f"..." without any {value}
+    return self.unescape(token, if isText { 2 } else { 1 }, isText);
+  }
+
+  fn charValue(self, token: Token) -> char {
+    let value = self.unescape(token, 1, false);
+    if len(value) == 1 { return value[0]; }
+    self.reportAt(
+      token.loc,
+      errors.BAD_CHAR_LITERAL,
+      "a character literal holds exactly one byte",
+      if value == "" { "" } else { "use a string for more than one: \"...\"" },
+    );
+    return '\0';
+  }
+
+  // What the text of the token means from a place on and up to its last byte, which is a
+  // quote or a '{'. In an f"..." literal {{ and }} are braces.
+  fn unescape(self, token: Token, from: int, hasHoles: bool) -> string {
+    let text = token.text[..len(token.text) - 1];
+    let value = "";
+    let i = from;
+    while i < len(text) {
+      let c = text[i];
+      let next = text[i + 1..min(i + 2, len(text))];
+      if hasHoles && (c == '{' || c == '}') {
+        if next == str(c) {
+          i += 1;
+        } else {
+          self.reportAt(
+            inside(token, i, 1),
+            errors.UNEXPECTED_CHARACTER,
+            "a single '}' in f\"...\"",
+            "write }} for a brace",
+          );
+        }
+      }
+      if c != '\\' {
+        value += str(c);
+        i += 1;
+        continue;
+      }
+      match (escape(next[0]), hexByte(text[i + 1..])) {
+        (Some(c), _) => value += str(c),
+        (None, Some(byte)) => {
+          value += str(byte);
+          i += 2;
+        }
+        (None, None) => {
+          value += next;
+          self.reportAt(
+            inside(token, i, 2),
+            errors.UNKNOWN_ESCAPE,
+            "unknown escape",
+            `the escapes are \n, \t, \r, \0, \", \', \\ and \x41 for the byte 0x41`,
+          );
+        }
+      }
+      i += 2;
+    }
+    return value;
+  }
+}
+
+fn inside(token: Token, offset: int, length: int) -> Loc {
+  return Loc(token.loc.line, token.loc.column + offset, length, token.loc.file);
+}
+
+fn escape(c: char) -> char? {
+  return match c {
+    'n' => Some('\n'),
+    't' => Some('\t'),
+    'r' => Some('\r'),
+    '0' => Some('\0'),
+    '"' | '\'' | '\\' => Some(c),
+    _ => None,
+  };
+}
+
+// The 41 of "x41...", as a character.
+fn hexByte(text: string) -> char? {
+  if len(text) < 3 || text[0] != 'x' { return None; }
+  let high = digitValue(text[1]);
+  let low = digitValue(text[2]);
+  return if high < 16 && low < 16 { Some(char(high * 16 + low)) } else { None };
+}
+
+// In any base up to 16. 99 for what is no digit.
+fn digitValue(c: char) -> int {
+  if c.isDigit() { return int(c) - int('0'); }
+  let letter = int(c.lower()) - int('a');
+  return if letter >= 0 && letter < 6 { letter + 10 } else { 99 };
+}
+
+// 0x and 0b spell out all 64 bits, so 0xffffffffffffffff is -1.
+fn bits(digits: string, base: int) -> int? {
+  let value = 0;
+  for c in digits {
+    let isFull = if base == 16 { value >>> 60 != 0 } else { value < 0 };
+    if isFull { return None; }
+    value = value * base + digitValue(c);
+  }
+  return Some(value);
+}
+
+// Counts down from 0, because there is one more negative int than there are positive ones.
+fn decimal(digits: string, isNegative: bool) -> int? {
+  let least = -9223372036854775808;
+  let value = 0;
+  for c in digits {
+    let digit = digitValue(c);
+    if value < (least + digit) / 10 { return None; }
+    value = value * 10 - digit;
+  }
+  if isNegative { return Some(value); }
+  return if value == least { None } else { Some(-value) };
+}

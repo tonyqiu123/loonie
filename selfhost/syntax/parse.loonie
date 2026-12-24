@@ -1,0 +1,16 @@
+// The whole parser: Parser and all the files that give it methods.
+import declarations;
+import diagnostics { Diagnostics };
+import expressions;
+import lexer { Token };
+import literals;
+import patterns;
+import parser { Parser };
+import statements;
+import tree { Stmt };
+import types;
+
+// Goes on after an error, so `diagnostics` tells whether the result can be used.
+fn parse(tokens: [Token], diagnostics: Diagnostics) -> [Stmt] {
+  return Parser.new(tokens, diagnostics).program();
+}

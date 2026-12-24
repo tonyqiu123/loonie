@@ -1,0 +1,256 @@
+// Prints the syntax tree in the format of `loonie --dump-syntax`, to compare the two.
+import source { Loc, Range };
+import tree {
+  Arm,
+  EnumVariant,
+  Expr,
+  Function,
+  Ident,
+  Param,
+  Path,
+  Pattern,
+  Stmt,
+  Type,
+  TypeParam,
+  ValueBlock,
+};
+
+struct Dumper { lines: [string], depth: int }
+
+fn dump(program: [Stmt]) -> string {
+  let dumper = Dumper([], 0);
+  dumper.stmts(program);
+  return dumper.lines.map(fn(line) => line + "\n").join("");
+}
+
+fn place(loc: Loc, range: Range) -> string { return f" {loc.show()} {range.show()}"; }
+
+fn pathTo(path: Path) -> string {
+  if path.module == "" { return path.text; }
+  return f"{path.module} {path.moduleLoc.show()} . {path.text}";
+}
+
+impl Dumper {
+  fn leaf(self, text: string) { push(self.lines, "  ".repeat(self.depth) + text); }
+  // What `inside` prints stands deeper.
+  fn node(self, text: string, inside: fn()) {
+    self.leaf(text);
+    self.depth += 1;
+    inside();
+    self.depth -= 1;
+  }
+
+  fn exprs(self, list: [Expr]) {
+    for e in list { self.expr(e); }
+  }
+  fn maybe(self, e: Expr?) {
+    if let Some(e) = e { self.expr(e); } else { self.leaf("Nothing"); }
+  }
+  fn valueBlock(self, what: string, block: ValueBlock) {
+    self.node(what, fn() {
+      self.stmts(block.stmts);
+      if let Some(value) = block.value { self.node("Value", fn() { self.expr(value); }); }
+    });
+  }
+
+  fn type(self, type: Type) {
+    let at = " " + type.loc.show();
+    match type.shape {
+      Named(path, args) => self.node(f"Type Named {pathTo(path)}{at}", fn() { self.types(args); }),
+      Array(item) => self.node("Type Array" + at, fn() { self.type(item); }),
+      Tuple(items) => self.node("Type Tuple" + at, fn() { self.types(items); }),
+      Function(params, result) => self.node("Type Function" + at, fn() {
+        self.types(params);
+        self.returns(result);
+      }),
+    }
+  }
+  fn types(self, types: [Type]) {
+    for type in types { self.type(type); }
+  }
+  fn maybeType(self, type: Type?) {
+    if let Some(type) = type { self.type(type); }
+  }
+  fn returns(self, type: Type?) {
+    if let Some(type) = type { self.node("Returns", fn() { self.type(type); }); }
+  }
+  fn typeParams(self, params: [TypeParam]) {
+    for param in params {
+      self.node(f"TypeParam {param.text} {param.loc.show()}", fn() {
+        for bound in param.bounds { self.leaf(f"Bound {pathTo(bound)} {bound.loc.show()}"); }
+      });
+    }
+  }
+  fn params(self, params: [Param]) {
+    for param in params {
+      self.node(f"Param {param.name.text} {param.name.loc.show()}", fn() {
+        self.maybeType(param.type);
+      });
+    }
+  }
+  fn function(self, fun: Function) {
+    let flags = if fun.isExtern { " extern" } else { "" } + if fun.hasSelf { " self" } else { "" };
+    self.node(f"Function {fun.name.text}{flags} {fun.name.loc.show()}", fn() {
+      self.typeParams(fun.typeParams);
+      self.params(fun.params);
+      self.returns(fun.returnType);
+      self.stmts(fun.body);
+      if let Some(value) = fun.result { self.node("Value", fn() { self.expr(value); }); }
+    });
+  }
+  fn functions(self, functions: [Function]) {
+    for fun in functions { self.function(fun); }
+  }
+
+  fn pattern(self, pattern: Pattern) {
+    let at = " " + pattern.loc.show();
+    let parts = fn(what: string, parts: [Pattern]) {
+      self.node(f"Pattern {what}{at}", fn() {
+        for part in parts { self.pattern(part); }
+      });
+    };
+    match pattern.shape {
+      Any => self.leaf("Pattern Any" + at),
+      Variable(name) => self.leaf(f"Pattern Variable {name}{at}"),
+      Literal(value) => self.node("Pattern Literal" + at, fn() { self.expr(value); }),
+      Variant(path, None) => self.leaf(f"Pattern Variant {pathTo(path)}{at}"),
+      Variant(path, Some(inside)) => parts(f"Variant {pathTo(path)} ()", inside),
+      Items(items) => parts("Tuple", items),
+      OneOf(alternatives) => parts("OneOf", alternatives),
+    }
+  }
+
+  fn expr(self, e: Expr) {
+    let at = place(e.loc, e.range);
+    let list = fn(what: string, parts: [Expr]) {
+      self.node(what + at, fn() { self.exprs(parts); });
+    };
+    match e.node {
+      IntLit(value) => self.leaf(f"Int {value}{at}"),
+      FloatLit(value) => self.leaf(f"Float {value}{at}"),
+      BoolLit(value) => self.leaf(f"Bool {value}{at}"),
+      CharLit(value) => self.leaf(f"Char {int(value)}{at}"),
+      StringLit(value) => self.leaf(f"String {value}{at}"),
+      Interpolation(texts, values) => self.node("Interpolation" + at, fn() {
+        for i, text in texts {
+          self.leaf("Text " + text);
+          if i < len(values) { self.expr(values[i]); }
+        }
+      }),
+      Name(path, args) => self.node(f"Name {pathTo(path)}{at}", fn() { self.types(args); }),
+      Unary(op, operand) => list(f"Unary {op.spelling()}", [operand]),
+      Binary(op, left, right) => list(f"Binary {op.spelling()}", [left, right]),
+      Call(callee, args) => list("Call", [callee].concat(args)),
+      Index(object, index) => list("Index", [object, index]),
+      Slice(object, from, to) => self.node("Slice" + at, fn() {
+        self.expr(object);
+        self.maybe(from);
+        self.maybe(to);
+      }),
+      Field(object, name) => list(f"Field {name.text}", [object]),
+      ArrayLit(items) => list("Array", items),
+      ArrayFill(value, count) => list("ArrayFill", [value, count]),
+      TupleLit(items) => list("Tuple", items),
+      Lambda(fun) => self.node("Lambda" + at, fn() { self.function(fun); }),
+      If(pattern, condition, first, second) => self.node("If" + at, fn() {
+        if let Some(pattern) = pattern { self.pattern(pattern); }
+        self.expr(condition);
+        self.valueBlock("Then", first);
+        if let Some(second) = second { self.valueBlock("Else", second); }
+      }),
+      Match(subject, arms) => self.node("Match" + at, fn() {
+        self.expr(subject);
+        for arm in arms { self.arm(arm); }
+      }),
+      Try(operand) => list("Try", [operand]),
+    }
+  }
+  fn arm(self, arm: Arm) {
+    self.node("Arm", fn() {
+      self.pattern(arm.pattern);
+      if let Some(guard) = arm.guard { self.node("Guard", fn() { self.expr(guard); }); }
+      self.valueBlock("Body", arm.body);
+    });
+  }
+
+  fn stmts(self, stmts: [Stmt]) {
+    for stmt in stmts { self.stmt(stmt); }
+  }
+  fn stmt(self, stmt: Stmt) {
+    let at = place(stmt.loc, stmt.range);
+    match stmt.node {
+      Import(import_) => {
+        let name = if import_.hasAlias { " as " + import_.name.text } else { "" };
+        self.node(f"Import {import_.path.join(".")}{name}{at}", fn() {
+          for name in import_.names { self.leaf(f"Use {name.text} {name.loc.show()}"); }
+        });
+      }
+      Let(name, type, init) => self.node(f"Let {name.text}{at}", fn() {
+        self.maybeType(type);
+        self.expr(init);
+      }),
+      LetPattern(pattern, type, init, otherwise) => self.node("LetPattern" + at, fn() {
+        self.pattern(pattern);
+        self.maybeType(type);
+        self.expr(init);
+        if let Some(block) = otherwise { self.node("Else", fn() { self.stmts(block); }); }
+      }),
+      Const(name, type, init) => self.node(f"Const {name.text}{at}", fn() {
+        self.maybeType(type);
+        self.expr(init);
+      }),
+      Assign(target, value, compound) => {
+        let op = compound.map(fn(c) => f" {c.0.spelling()}= {c.1.show()}").or("");
+        self.node(f"Assign{op}{at}", fn() { self.exprs([target, value]); });
+      }
+      Do(e) => self.node("Do" + at, fn() { self.expr(e); }),
+      While(condition, body) => self.node("While" + at, fn() {
+        self.expr(condition);
+        self.stmts(body);
+      }),
+      WhileLet(pattern, value, body) => self.node("WhileLet" + at, fn() {
+        self.pattern(pattern);
+        self.expr(value);
+        self.stmts(body);
+      }),
+      For(name, from, to, body) => self.node(f"For {name.text}{at}", fn() {
+        self.exprs([from, to]);
+        self.stmts(body);
+      }),
+      ForEach(index, item, items, body) => self.node("ForEach" + at, fn() {
+        if let Some(index) = index { self.leaf(f"Counter {index.text} {index.loc.show()}"); }
+        self.pattern(item);
+        self.expr(items);
+        self.stmts(body);
+      }),
+      Return(value) => self.node("Return" + at, fn() {
+        if let Some(value) = value { self.expr(value); }
+      }),
+      Block(body) => self.node("Block" + at, fn() { self.stmts(body); }),
+      Break => self.leaf("Break" + at),
+      Continue => self.leaf("Continue" + at),
+      Fn(fun) => self.node("Fn" + at, fn() { self.function(fun); }),
+      Struct(name, typeParams, fields) => self.node(f"Struct {name.text}{at}", fn() {
+        self.typeParams(typeParams);
+        self.params(fields);
+      }),
+      Enum(name, typeParams, variants) => self.node(f"Enum {name.text}{at}", fn() {
+        self.typeParams(typeParams);
+        for variant in variants { self.variant(variant); }
+      }),
+      Impl(typeParams, type, functions) => self.node("Impl" + at, fn() {
+        self.typeParams(typeParams);
+        self.type(type);
+        self.functions(functions);
+      }),
+      Interface(name, functions) => self.node(f"Interface {name.text}{at}", fn() {
+        self.functions(functions);
+      }),
+    }
+  }
+  fn variant(self, variant: EnumVariant) {
+    self.node(f"Variant {variant.name.text} {variant.name.loc.show()}", fn() {
+      self.types(variant.payload);
+    });
+  }
+}

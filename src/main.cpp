@@ -8,7 +8,9 @@
 #include "native/build.h"
 #include "native/toolchain.h"
 #include "session.h"
+#include "syntax/dump.h"
 #include "syntax/lexer.h"
+#include "syntax/parser.h"
 
 namespace {
 
@@ -25,7 +27,8 @@ constexpr const char* kUsage = R"(usage: loonie [options] [file.loonie [argument
 
 Without a file, starts a REPL. `build` compiles to a program for this machine.
 
-  --dump-ast        print the checked and optimized syntax tree, do not run
+  --dump-syntax     print the syntax tree, with the places in the source, do not run
+  --dump-ast        print the checked and optimized tree, do not run
   --dump-bytecode   print the bytecode, do not run
   --native          compile to machine code and run that
   --dump-ir         print the IR of the native back end after each pass, do not run
@@ -136,6 +139,7 @@ int start(int argc, char** argv) {
     if (const Command* command = findCommand(argv[1])) return command->run({argv + 2, argv + argc});
   }
   Options options;
+  bool showSyntax = false;
   bool showTree = false;
   bool showBytecode = false;
   bool gcStats = false;
@@ -146,7 +150,9 @@ int start(int argc, char** argv) {
 
   for (int i = build ? 2 : 1; i < argc; ++i) {
     std::string arg = argv[i];
-    if (arg == "--dump-ast") {
+    if (arg == "--dump-syntax") {
+      showSyntax = true;
+    } else if (arg == "--dump-ast") {
       showTree = true;
     } else if (arg == "--dump-bytecode") {
       showBytecode = true;
@@ -204,7 +210,11 @@ int start(int argc, char** argv) {
   const Source& source = session.add(file->name, file->text, file->directory);
   try {
     if (useNative) return runNative(session, source, job, options);
-    if (showTree) {
+    if (showSyntax) {
+      Diagnostics diagnostics;
+      std::cout << syntax::dump(parse(tokenize(source, diagnostics), diagnostics));
+      diagnostics.throwIfAny();
+    } else if (showTree) {
       std::cout << dumpTree(session.analyze(source));
     } else if (showBytecode) {
       session.compile(source);

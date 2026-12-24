@@ -1,0 +1,189 @@
+// The parser: tokens, errors and nodes. How each part of the language is read stands in the
+// other files of this folder, as more methods of Parser.
+//
+// Everything that reads gives None after an error that it has reported, and `?` hands that
+// on, up to the statement around it. There the parser looks for the next statement.
+import diagnostics { Diagnostic, Diagnostics };
+import diagnostics as errors;
+import source { Loc, Position, Range };
+import lexer { Tok, Token, describe };
+import tree { Expr, ExprNode, Ident, Path, Stmt, StmtNode };
+
+// Every later pass walks the tree recursively, so its depth has to be bounded.
+const MAX_NESTING = 200;
+
+struct Parser {
+  tokens: [Token],
+  place: int,
+  nesting: int,
+  imported: Set<string>,  // the names of the imports so far
+  canImport: bool,        // only at the start of the file
+  diagnostics: Diagnostics,
+  lastError: Position,
+}
+
+impl Parser {
+  fn new(tokens: [Token], diagnostics: Diagnostics) -> Parser {
+    return Parser(tokens, 0, 0, Set.new(), true, diagnostics, Position(0, 0));
+  }
+
+  // --- Tokens ---
+
+  fn peek(self, ahead: int) -> Token {
+    return self.tokens[min(self.place + ahead, len(self.tokens) - 1)];
+  }
+  fn kind(self) -> Tok { return self.peek(0).kind; }
+  fn at(self, kind: Tok) -> bool { return self.kind() == kind; }
+  fn atWord(self, word: string) -> bool {
+    return self.at(Identifier) && self.peek(0).text == word;
+  }
+
+  fn advance(self) -> Token {
+    let token = self.peek(0);
+    if token.kind != End { self.place += 1; }
+    return token;
+  }
+
+  fn accept(self, kind: Tok) -> bool {
+    let fits = self.at(kind);
+    if fits { self.advance(); }
+    return fits;
+  }
+
+  fn expect(self, kind: Tok, where: string) -> Token? {
+    if self.at(kind) { return Some(self.advance()); }
+    return self.fail(
+      errors.UNEXPECTED_TOKEN,
+      f"expected {describe(kind)} {where}, found {self.found()}",
+    );
+  }
+
+  fn identifier(self, where: string) -> Ident? {
+    let token = self.expect(Identifier, where)?;
+    return Some(Ident(token.loc, token.text));
+  }
+
+  // The name of a declaration that can be in an imported file.
+  fn path(self, where: string) -> Path? {
+    let name = self.identifier(where)?;
+    if !self.imported.has(name.text) || !self.accept(Dot) {
+      return Some(Path(name.loc, "", name.text, name.loc));
+    }
+    let inside = self.identifier(f"after '{name.text}.'")?;
+    return Some(Path(inside.loc, name.text, inside.text, name.loc));
+  }
+
+  // The ';' at the end of a statement. Gives the place behind it. A missing one is reported
+  // right after the previous token, which is where the reader has to type it, and then the
+  // next line can be read as if it was there.
+  fn semicolon(self, after: string, help: string) -> Position? {
+    if self.accept(Semicolon) { return Some(self.end()); }
+    let end = self.end();
+    let loc = Loc(end.line, end.column, 1, self.peek(0).loc.file);
+    let message = f"expected ';' after {after}, found {self.found()}";
+    self.reportAt(loc, errors.UNEXPECTED_TOKEN, message, help);
+    return if self.peek(0).loc.line == loc.line { None } else { Some(end) };
+  }
+
+  fn found(self) -> string {
+    return if self.at(Identifier) { f"'{self.peek(0).text}'" } else { describe(self.kind()) };
+  }
+
+  // --- Errors ---
+
+  // Only the first error at one place is news. Several open blocks, for example, all miss
+  // their '}' at the end of the file.
+  fn report(self, diagnostic: Diagnostic) {
+    let place = Position(diagnostic.loc.line, diagnostic.loc.column);
+    if place == self.lastError { return; }
+    self.lastError = place;
+    self.diagnostics.add(diagnostic);
+  }
+
+  fn reportAt(self, loc: Loc, code: string, message: string, help: string) {
+    self.report(Diagnostic(code, loc, message, help, []));
+  }
+
+  // The same for what has to give something back, and cannot go on.
+  fn fail<T>(self, code: string, message: string) -> T? {
+    return self.failAt(self.peek(0).loc, code, message, "");
+  }
+  fn failAt<T>(self, loc: Loc, code: string, message: string, help: string) -> T? {
+    self.reportAt(loc, code, message, help);
+    return None;
+  }
+
+  // The tree gets one level deeper. Whoever calls this puts the old `nesting` back at the
+  // end. After an error, the statement around it does.
+  fn deeper(self) -> int? {
+    self.nesting += 1;
+    if self.nesting <= MAX_NESTING { return Some(self.nesting); }
+    let loc = self.peek(0).loc;
+    self.reportAt(loc, errors.NESTED_TOO_DEEPLY, "this code is nested too deeply", "");
+    // Nobody wrote this by hand, so there is no point in reading on.
+    self.place = len(self.tokens) - 1;
+    self.lastError = self.begin();
+    return None;
+  }
+
+  // Goes on after the next ';' or the end of the next block, or stops before a keyword that
+  // starts a statement or the '}' that closes the block around it. `start` is where the
+  // failed statement began; at least one token is skipped.
+  fn skipToNextStatement(self, start: int) {
+    let depth = 0;  // of the braces that this statement has opened
+    for token in self.tokens[start..self.place] {
+      if token.kind == LeftBrace { depth += 1; }
+      if token.kind == RightBrace { depth -= 1; }
+    }
+    while !self.at(End) {
+      let kind = self.kind();
+      if kind == LeftBrace { depth += 1; }
+      if depth == 0 {
+        if kind == RightBrace || (startsStatement(kind) && self.place > start) { return; }
+        self.advance();
+        if kind == Semicolon { return; }
+        continue;
+      }
+      self.advance();
+      if kind == RightBrace {
+        depth -= 1;
+        if depth == 0 && !continuesExpression(self.kind()) { return; }
+      }
+    }
+  }
+
+  // --- Building nodes ---
+
+  // A node ends where the last token that was read ends.
+  fn begin(self) -> Position {
+    let loc = self.peek(0).loc;
+    return Position(loc.line, loc.column);
+  }
+  fn end(self) -> Position {
+    if self.place == 0 { return self.begin(); }
+    let last = self.tokens[self.place - 1];
+    let lines = last.text.split("\n");  // more than one in a string in backquotes
+    if len(lines) == 1 { return Position(last.loc.line, last.loc.column + last.loc.length); }
+    return Position(last.loc.line + len(lines) - 1, len(lines[len(lines) - 1]) + 1);
+  }
+
+  fn expr(self, begin: Position, loc: Loc, node: ExprNode) -> Expr {
+    return Expr(loc, Range(begin, self.end()), node);
+  }
+  fn stmt(self, begin: Position, loc: Loc, node: StmtNode) -> Stmt {
+    return Stmt(loc, Range(begin, self.end()), node);
+  }
+}
+
+fn startsStatement(kind: Tok) -> bool {
+  return match kind {
+    Import | Let | Const | Fn | Extern | Struct | Enum | Impl | Interface => true,
+    If | While | For | Return | Break | Continue => true,
+    _ => false,
+  };
+}
+
+// After a '}', these mean that it closed a lambda inside an expression.
+fn continuesExpression(kind: Tok) -> bool {
+  return match kind { Semicolon | Comma | RightParen | RightBracket => true, _ => false };
+}

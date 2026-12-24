@@ -1,0 +1,114 @@
+// Compile errors: how they are collected and how they are shown.
+import source { Loc, Source };
+
+// The numbers of docs/language/errors.md.
+const UNEXPECTED_CHARACTER = "E101";
+const UNCLOSED_STRING = "E102";
+const UNKNOWN_ESCAPE = "E103";
+const NUMBER_TOO_BIG = "E104";
+const UNEXPECTED_TOKEN = "E105";
+const EXPECTED_EXPRESSION = "E106";
+const EXPECTED_TYPE = "E107";
+const CANNOT_ASSIGN = "E108";
+const NOT_AT_TOP_LEVEL = "E109";
+const BAD_CHAR_LITERAL = "E110";
+const BAD_NUMBER = "E111";
+const EXPECTED_PATTERN = "E112";
+const VARIANT_NAME = "E113";
+const NESTED_TOO_DEEPLY = "E503";
+
+const MOST_SHOWN = 20;  // the first ones get fixed first
+
+// A second place that helps to understand the error, such as "first declared here".
+struct Label { loc: Loc, text: string }
+
+struct Diagnostic { code: string, loc: Loc, message: string, help: string, labels: [Label] }
+
+struct Diagnostics { all: [Diagnostic] }
+
+impl Diagnostics {
+  fn new() -> Diagnostics { return Diagnostics([]); }
+  fn add(self, diagnostic: Diagnostic) { push(self.all, diagnostic); }
+
+  // In the order of the source. What is reported twice at one place is wrong only once.
+  fn sorted(self) -> [Diagnostic] {
+    let sorted = self.all[..];
+    let key = fn(d: Diagnostic) => (d.loc.file, d.loc.line, d.loc.column);
+    sorted.sortBy(fn(a, b) => key(a).compare(key(b)));
+    let kept: [Diagnostic] = [];
+    for diagnostic in sorted {
+      if let Some(last) = kept.last() {
+        if last.message == diagnostic.message && key(last) == key(diagnostic) { continue; }
+      }
+      push(kept, diagnostic);
+    }
+    return kept;
+  }
+
+  fn show(self, sources: [Source]) -> string {
+    let all = self.sorted();
+    let shown = all[..min(len(all), MOST_SHOWN)].map(fn(d) => d.show(sources));
+    let more = len(all) - MOST_SHOWN;
+    return shown.join("\n") + if more > 0 { f"\nand {more} more errors\n" } else { "" };
+  }
+}
+
+// "^~~~" under the error itself, "----" under a label.
+struct Marker { loc: Loc, first: string, rest: string, text: string }
+
+impl Diagnostic {
+  fn show(self, sources: [Source]) -> string {
+    let own = self.loc.file;
+    let markers = [Marker(self.loc, "^", "~", "")];
+    for label in self.labels { push(markers, Marker(label.loc, "-", "-", label.text)); }
+    // By file and line, and the file with the error itself comes first.
+    let key = fn(m: Marker) => (if m.loc.file == own { -1 } else { m.loc.file }, m.loc.line);
+    markers.sortBy(fn(a, b) => key(a).compare(key(b)));
+
+    let last = markers.map(fn(m) => m.loc.line).largest().or(0);
+    let width = len(str(last));
+    let gutter = " ".repeat(width);
+    let out = f"error[{self.code}]: {self.message}\n";
+    let file = -1;
+    let line = 0;
+    for marker in markers {
+      let source = sources[marker.loc.file];
+      let number = marker.loc.line;
+      if marker.loc.file != file {
+        let isFirst = file < 0;
+        let start = if isFirst { self.loc } else { marker.loc };
+        let arrow = if isFirst { "-->" } else { ":::" };
+        out += f"{gutter}{arrow} {source.name}:{start.line}:{start.column}\n{gutter} |\n";
+        file = marker.loc.file;
+        line = 0;
+      }
+      if line != 0 && number > line + 1 { out += "...\n"; }
+      let text = source.line(number);
+      if number != line { out += f"{str(number).padLeft(width)} | {text}\n"; }
+      out += f"{gutter} | {underline(text, marker)}\n";
+      line = number;
+    }
+    if self.help != "" { out += f"{gutter} = help: {self.help}\n"; }
+    return out;
+  }
+}
+
+fn underline(line: string, marker: Marker) -> string {
+  let before = min(marker.loc.column - 1, len(line));
+  let out = "";
+  for c in line[..before] {
+    // Copy tabs, so that the marker lines up however wide a tab is.
+    if startsCharacter(c) { out += if c == '\t' { "\t" } else { " " }; }
+  }
+  let marked = line[before..min(before + marker.loc.length, len(line))];
+  let length = 0;
+  for c in marked {
+    if startsCharacter(c) { length += 1; }
+  }
+  out += marker.first + marker.rest.repeat(max(length, 1) - 1);
+  return out + if marker.text == "" { "" } else { " " + marker.text };
+}
+
+// Columns count bytes, but a character outside of ASCII is several bytes and one column on
+// the screen. Its later bytes start with the bits 10.
+fn startsCharacter(c: char) -> bool { return int(c) & 0xc0 != 0x80; }

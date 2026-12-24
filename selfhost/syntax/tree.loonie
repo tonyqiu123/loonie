@@ -1,0 +1,176 @@
+// The syntax tree: the program as it is written, before anybody looks up a name.
+import source { Loc, Range };
+
+// A name where it is declared, or the name of a field.
+struct Ident { loc: Loc, text: string }
+
+// The name of something at the top level of a file: Point, or geometry.Point if it comes from
+// a file that `import geometry;` has brought in. Without a module, that is "".
+struct Path { loc: Loc, module: string, text: string, moduleLoc: Loc }
+
+// The T: Ordered + Printable in fn largest<T: Ordered + Printable>(...)
+struct TypeParam { loc: Loc, text: string, bounds: [Path] }
+
+// A type as written, before struct names are looked up. `T?` is Option<T>.
+struct Type { loc: Loc, shape: TypeShape }
+enum TypeShape {
+  Named(Path, [Type]),
+  Array(Type),
+  Tuple([Type]),
+  Function([Type], Type?),
+}
+
+enum UnaryOp { Negate, Not, BitNot }
+enum BinaryOp {
+  Add,
+  Sub,
+  Mul,
+  Div,
+  Mod,
+  BitAnd,
+  BitOr,
+  BitXor,
+  ShiftLeft,
+  ShiftRight,
+  ShiftRightZero,
+  Eq,
+  Ne,
+  Lt,
+  Le,
+  Gt,
+  Ge,
+  And,
+  Or,
+}
+
+// --- Expressions ---
+
+// `loc` is where errors point, such as the operator of a + b, and `range` is all of it.
+struct Expr { loc: Loc, range: Range, node: ExprNode }
+enum ExprNode {
+  IntLit(int),
+  FloatLit(float),
+  BoolLit(bool),
+  CharLit(char),
+  StringLit(string),
+  // f"a {x} b": the texts before, between and after the values.
+  Interpolation([string], [Expr]),
+  Name(Path, [Type]),
+  Unary(UnaryOp, Expr),
+  Binary(BinaryOp, Expr, Expr),
+  Call(Expr, [Expr]),
+  Index(Expr, Expr),
+  Slice(Expr, Expr?, Expr?),
+  Field(Expr, Ident),
+  ArrayLit([Expr]),
+  ArrayFill(Expr, Expr),  // [value; count]
+  TupleLit([Expr]),
+  Lambda(Function),
+  If(Pattern?, Expr, ValueBlock, ValueBlock?),  // with a pattern: if let pattern = value
+  Match(Expr, [Arm]),
+  Try(Expr),  // operand?
+}
+
+// { stmts value }. There is a value if the block ends with an expression without a ';'.
+struct ValueBlock { stmts: [Stmt], value: Expr? }
+
+// `pattern if guard => value`, or `=> { ... }`.
+struct Arm { pattern: Pattern, guard: Expr?, body: ValueBlock }
+
+// What a value is compared with. A name that starts with a capital letter is a variant, a
+// struct or a constant. Any other name is a new variable that takes the value.
+struct Pattern { loc: Loc, shape: PatternShape }
+enum PatternShape {
+  Any,
+  Variable(string),
+  Literal(Expr),
+  // The module of the path is the Shape in Shape.Circle(r). None: written without ( ).
+  Variant(Path, [Pattern]?),
+  Items([Pattern]),
+  OneOf([Pattern]),
+}
+
+// --- Functions and statements ---
+
+struct Param { name: Ident, type: Type? }  // no type in a lambda, and never one for `self`
+
+struct Function {
+  name: Ident,
+  typeParams: [TypeParam],
+  params: [Param],
+  returnType: Type?,  // None means void, or unknown if there is a `result`
+  body: [Stmt],
+  result: Expr?,  // of a lambda fn(x) => result, which has no body
+  isExtern: bool,
+  hasSelf: bool,
+}
+
+// `loc` is the declared name if there is one, or else the first token.
+struct Stmt { loc: Loc, range: Range, node: StmtNode }
+enum StmtNode {
+  Import(ImportStmt),
+  Let(Ident, Type?, Expr),
+  LetPattern(Pattern, Type?, Expr, [Stmt]?),  // with the block after else
+  Const(Ident, Type?, Expr),
+  Assign(Expr, Expr, (BinaryOp, Loc)?),  // with the operator of a compound assignment
+  Do(Expr),
+  While(Expr, [Stmt]),
+  WhileLet(Pattern, Expr, [Stmt]),
+  For(Ident, Expr, Expr, [Stmt]),
+  ForEach(Ident?, Pattern, Expr, [Stmt]),  // for index, item in items
+  Return(Expr?),
+  Block([Stmt]),
+  Break,
+  Continue,
+  Fn(Function),
+  Struct(Ident, [TypeParam], [Param]),
+  Enum(Ident, [TypeParam], [EnumVariant]),
+  Impl([TypeParam], Type, [Function]),
+  Interface(Ident, [Function]),
+}
+
+struct EnumVariant { name: Ident, payload: [Type] }
+
+// import shapes.circle as c { area, Circle };
+struct ImportStmt {
+  path: [string],
+  name: Ident,  // the last part of the path, or what follows `as`
+  hasAlias: bool,
+  names: [Ident],
+}
+
+impl ImportStmt {
+  // An import with a list brings only what is in the list, unless `as` asks for more.
+  fn bringsModule(self) -> bool { return len(self.names) == 0 || self.hasAlias; }
+}
+
+impl UnaryOp {
+  fn spelling(self) -> string { return match self { Negate => "-", Not => "!", BitNot => "~" }; }
+}
+impl BinaryOp {
+  fn spelling(self) -> string {
+    return match self {
+      Add => "+",
+      Sub => "-",
+      Mul => "*",
+      Div => "/",
+      Mod => "%",
+      BitAnd => "&",
+      BitOr => "|",
+      BitXor => "^",
+      ShiftLeft => "<<",
+      ShiftRight => ">>",
+      ShiftRightZero => ">>>",
+      Eq => "==",
+      Ne => "!=",
+      Lt => "<",
+      Le => "<=",
+      Gt => ">",
+      Ge => ">=",
+      And => "&&",
+      Or => "||",
+    };
+  }
+}
+
+fn startsWithCapital(name: string) -> bool { return name[0].isUpper(); }

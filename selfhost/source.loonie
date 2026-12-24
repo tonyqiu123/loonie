@@ -1,0 +1,35 @@
+// Source text and places in it.
+
+// Where an error points. Lines and columns start at 1. `length` is how many bytes the marker
+// under the line covers.
+struct Loc { line: int, column: int, length: int, file: int }
+
+struct Position { line: int, column: int }
+
+// All the text of an expression or a statement. `end` is right after its last byte.
+struct Range { begin: Position, end: Position }
+
+struct Source { name: string, text: string, file: int }
+
+impl Position {
+  fn equals(self, other: Position) -> bool {
+    return self.line == other.line && self.column == other.column;
+  }
+}
+
+impl Loc {
+  fn show(self) -> string { return f"{self.line}:{self.column}+{self.length}"; }
+}
+
+impl Range {
+  fn show(self) -> string {
+    return f"{self.begin.line}:{self.begin.column}-{self.end.line}:{self.end.column}";
+  }
+}
+
+impl Source {
+  fn line(self, number: int) -> string { return self.text.split("\n").get(number - 1).or(""); }
+}
+
+// For what is not in any source text.
+fn noLoc() -> Loc { return Loc(0, 0, 0, 0); }
