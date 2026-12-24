@@ -39,4 +39,4 @@ def spectral_norm(n):
     return sqrt(vbv / vv)
 
 
-print(spectral_norm(700))
+print(spectral_norm(1200))

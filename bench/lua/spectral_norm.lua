@@ -37,4 +37,4 @@ local function spectralNorm(n)
   return math.sqrt(vBv / vv)
 end
 
-print(string.format("%.17g", spectralNorm(700)))
+print(string.format("%.17g", spectralNorm(1200)))

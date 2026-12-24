@@ -10,4 +10,4 @@ function countPrimes(limit) {
   return count;
 }
 
-console.log(countPrimes(10000000));
+console.log(countPrimes(20000000));

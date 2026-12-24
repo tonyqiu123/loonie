@@ -85,7 +85,7 @@ static void offsetMomentum(Body* bodies, int count) {
 }
 
 int main(int argc, char** argv) {
-  int steps = argc > 1 ? atoi(argv[1]) : 500000;
+  int steps = argc > 1 ? atoi(argv[1]) : 1500000;
   int count = sizeof bodies / sizeof bodies[0];
   offsetMomentum(bodies, count);
   printf("%.17g\n", energy(bodies, count));

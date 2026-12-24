@@ -18,5 +18,5 @@ static int64_t countPrimes(int64_t limit) {
 }
 
 int main(int argc, char** argv) {
-  printf("%" PRId64 "\n", countPrimes(argc > 1 ? atoi(argv[1]) : 10000000));
+  printf("%" PRId64 "\n", countPrimes(argc > 1 ? atoi(argv[1]) : 20000000));
 }

@@ -1,4 +1,4 @@
--- Builds a long string one character at a time, then scans it.
+-- Builds a long string one character at a time and scans it, a hundred times.
 local function build(n)
   local letters = "abcdefghij"
   local parts = {}
@@ -17,4 +17,6 @@ local function countLetter(text, letter)
   return count
 end
 
-print(countLetter(build(200000), "c"))
+local count = 0
+for i = 1, 100 do count = count + countLetter(build(1000000), "c") end
+print(count)

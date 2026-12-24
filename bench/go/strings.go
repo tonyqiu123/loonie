@@ -1,4 +1,4 @@
-// Builds a long string one character at a time, then scans it.
+// Builds a long string one character at a time and scans it, a hundred times.
 package main
 
 import (
@@ -26,5 +26,9 @@ func countLetter(text string, letter byte) int {
 }
 
 func main() {
-	fmt.Println(countLetter(build(200000), 'c'))
+	count := 0
+	for i := 0; i < 100; i++ {
+		count += countLetter(build(1000000), 'c')
+	}
+	fmt.Println(count)
 }

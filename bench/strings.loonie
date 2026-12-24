@@ -1,4 +1,4 @@
-// Builds a long string one character at a time, then scans it.
+// Builds a long string one character at a time and scans it, a hundred times.
 fn build(n: int) -> string {
   let letters = "abcdefghij";
   let text = "";
@@ -14,4 +14,6 @@ fn countLetter(text: string, letter: char) -> int {
   return count;
 }
 
-print(countLetter(build(200000), 'c'));
+let count = 0;
+for i in 0..100 { count = count + countLetter(build(1000000), 'c'); }
+print(count);

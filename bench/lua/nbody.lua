@@ -85,5 +85,5 @@ end
 local bodies = planets()
 offsetMomentum(bodies)
 print(string.format("%.17g", energy(bodies)))
-for _ = 1, 500000 do advance(bodies, 0.01) end
+for _ = 1, 1500000 do advance(bodies, 0.01) end
 print(string.format("%.17g", energy(bodies)))

@@ -1,4 +1,4 @@
-# Builds a long string one character at a time, then scans it.
+# Builds a long string one character at a time and scans it, a hundred times.
 def build(n):
     letters = "abcdefghij"
     text = ""
@@ -15,4 +15,7 @@ def count_letter(text, letter):
     return count
 
 
-print(count_letter(build(200000), "c"))
+count = 0
+for i in range(100):
+    count = count + count_letter(build(1000000), "c")
+print(count)

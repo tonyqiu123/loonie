@@ -92,5 +92,5 @@ function offsetMomentum(bodies) {
 const bodies = planets();
 offsetMomentum(bodies);
 console.log(energy(bodies));
-for (let step = 0; step < 500000; step++) advance(bodies, 0.01);
+for (let step = 0; step < 1500000; step++) advance(bodies, 0.01);
 console.log(energy(bodies));

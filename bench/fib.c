@@ -9,5 +9,5 @@ static int64_t fib(int64_t n) {
 }
 
 int main(int argc, char** argv) {
-  printf("%" PRId64 "\n", fib(argc > 1 ? atoi(argv[1]) : 35));
+  printf("%" PRId64 "\n", fib(argc > 1 ? atoi(argv[1]) : 37));
 }

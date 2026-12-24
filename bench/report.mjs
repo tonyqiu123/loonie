@@ -19,7 +19,7 @@ const kAbout = {
   fib: "function calls",
   nbody: "float arithmetic and fields",
   spectral_norm: "float loops over arrays",
-  sieve: "integer loops, 10 million flags",
+  sieve: "integer loops, 20 million flags",
   binary_trees: "allocation and garbage collection",
   strings: "building and scanning a string",
 };
@@ -42,11 +42,11 @@ export function loadReports() {
     ({ ...JSON.parse(readFileSync(join(results, file), "utf8")), arch, file }));
 }
 
-// "INTEL(R) XEON(R) PLATINUM 8573C, Linux 7.0" shouts, and arm64 Linux does not tell the
-// name of the processor at all.
+// "INTEL(R) XEON(R) PLATINUM 8573C, Linux 7.0" shouts, but AMD EPYC is a name. arm64 Linux
+// does not tell the name of the processor at all.
 export function machineOf(report) {
   const cpu = report.machine.split(",")[0].replace(/\((R|TM)\)/g, "")
-    .replace(/\b[A-Z]{3,}\b/g, (word) => word[0] + word.slice(1).toLowerCase());
+    .replace(/\b(?!AMD|EPYC)[A-Z]{3,}\b/g, (word) => word[0] + word.slice(1).toLowerCase());
   const known = cpu !== "aarch64" ? `${cpu}, ` : "";
   return `${known}${report.arch}${report.ci ? ", a shared GitHub runner" : ""}`;
 }

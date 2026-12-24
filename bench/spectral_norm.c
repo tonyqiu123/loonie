@@ -52,5 +52,5 @@ static double spectralNorm(int64_t n) {
 }
 
 int main(int argc, char** argv) {
-  printf("%.17g\n", spectralNorm(argc > 1 ? atoi(argv[1]) : 700));
+  printf("%.17g\n", spectralNorm(argc > 1 ? atoi(argv[1]) : 1200));
 }

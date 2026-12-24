@@ -194,10 +194,11 @@ foreach(program ${benchmarks})
   cmake_path(GET program STEM name)
   add_test(NAME bench.${name}.compiles COMMAND loonie --dump-bytecode ${program})
 endforeach()
-# The shortest one runs once, to see that the runner works and that all languages agree.
-if(native_modes)
+# The shortest one runs once, to see that the runner works and that all languages agree. With
+# the sanitizers it would take long and test nothing more.
+if(native_modes AND NOT LOONIE_SANITIZE)
   add_test(NAME bench.runner COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/bench/run.py
-    --loonie $<TARGET_FILE:loonie> --runs 1 --only strings)
+    --loonie $<TARGET_FILE:loonie> --runs 1 --only fib)
 endif()
 
 # The examples in the language guide are programs too.

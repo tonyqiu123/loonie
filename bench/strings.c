@@ -1,4 +1,4 @@
-// Builds a long string one character at a time, then scans it.
+// Builds a long string one character at a time and scans it, a hundred times.
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,7 +33,12 @@ static int64_t countLetter(const Text* text, char letter) {
 }
 
 int main(int argc, char** argv) {
-  Text text = build(argc > 1 ? atoi(argv[1]) : 200000);
-  printf("%" PRId64 "\n", countLetter(&text, 'c'));
-  free(text.data);
+  int rounds = argc > 1 ? atoi(argv[1]) : 100;
+  int64_t count = 0;
+  for (int i = 0; i < rounds; i++) {
+    Text text = build(1000000);
+    count += countLetter(&text, 'c');
+    free(text.data);
+  }
+  printf("%" PRId64 "\n", count);
 }

@@ -56,5 +56,5 @@ func spectralNorm(n int) float64 {
 }
 
 func main() {
-	fmt.Println(spectralNorm(700))
+	fmt.Println(spectralNorm(1200))
 }

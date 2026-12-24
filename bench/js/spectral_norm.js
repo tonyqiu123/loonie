@@ -38,4 +38,4 @@ function spectralNorm(n) {
   return Math.sqrt(vBv / vv);
 }
 
-console.log(spectralNorm(700));
+console.log(spectralNorm(1200));

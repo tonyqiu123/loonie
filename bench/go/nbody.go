@@ -92,7 +92,7 @@ func main() {
 	bodies := planets()
 	offsetMomentum(bodies)
 	fmt.Println(energy(bodies))
-	for step := 0; step < 500000; step++ {
+	for step := 0; step < 1500000; step++ {
 		advance(bodies, 0.01)
 	}
 	fmt.Println(energy(bodies))

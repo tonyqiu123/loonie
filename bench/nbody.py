@@ -89,7 +89,7 @@ def main():
     bodies = planets()
     offset_momentum(bodies)
     print(energy(bodies))
-    for _ in range(500000):
+    for _ in range(1500000):
         advance(bodies, 0.01)
     print(energy(bodies))
 

@@ -12,4 +12,4 @@ local function countPrimes(limit)
   return count
 end
 
-print(countPrimes(10000000))
+print(countPrimes(20000000))

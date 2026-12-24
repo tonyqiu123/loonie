@@ -22,5 +22,5 @@ func countPrimes(limit int) int {
 }
 
 func main() {
-	fmt.Println(countPrimes(10000000))
+	fmt.Println(countPrimes(20000000))
 }
