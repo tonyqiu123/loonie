@@ -1,0 +1,139 @@
+# Your turn
+
+Two small features are left open on purpose. The best way to be ready for questions about
+this code is to have added something to it. Both have ready tests that are switched off.
+
+Before you start, read [WALKTHROUGH.md](WALKTHROUGH.md) once, and build:
+
+```
+cmake -S . -B build
+cmake --build build -j4
+ctest --test-dir build -j4
+```
+
+Work on a branch for each feature. If you move lines around, `python3 docs/check_refs.py
+--fix` repairs the line numbers in the walkthrough.
+
+## 1. `break` and `continue`
+
+About 70 lines over nine files, but most files need only a few lines. You will touch every stage
+once, which makes it the better one to do first.
+
+Turn on the tests and watch them fail:
+
+```
+cmake -S . -B build -DLOONIE_BREAK_CONTINUE=ON
+cmake --build build -j4
+ctest --test-dir build -R "break|continue" --output-on-failure
+```
+
+They are in `tests/your_turn/`: one program that uses both in every way, and two that must
+be rejected with a clear error.
+
+### Steps
+
+1. **Lexer** (`src/lexer.h`). Add two lines to the token table. Nothing else is needed.
+2. **Tree** (`src/ast.h`, `src/ast.cpp`). Add `struct BreakStmt {};` and
+   `struct ContinueStmt {};`, and put both in the `StmtNode` variant. Now build. The
+   compiler lists every pass that does not handle them yet. That list is your to-do list.
+3. **Parser** (`src/parser.cpp`). Add two cases to `statement()`. Look at how `return`
+   handles its semicolon.
+4. **Checker** (`src/checker.h`, `src/checker.cpp`). `break` outside of a loop is an error:
+   `'break' outside of a loop`. Keep a count of the loops around the current statement.
+   *Hint:* a function inside a loop is not in that loop. What must happen to the count in
+   `functionBody`, and what afterwards?
+5. **Optimizer** (`src/optimizer.cpp`). The folder has nothing to do for them, but it needs
+   to say so.
+6. **Compiler** (`src/compiler.h`, `src/compiler.cpp`). Both are a plain `JUMP`. The
+   question is where to. Keep a stack of loops in `FunctionState`, each with a label for
+   `break` and one for `continue`.
+   *Hint 1:* a `Label` may be used before it is bound. That is what `emitJump` and `bind`
+   are for.
+   *Hint 2:* in a `for` loop, `continue` must still count up. Which instruction does it
+   have to land on?
+   *Hint 3:* in a `while` loop, `continue` must still test the condition.
+
+### Questions to answer for yourself
+
+- Why does the VM need no change at all?
+- Why is it safe to jump out of a block without freeing its registers?
+- Could dead code removal treat `break` like `return`? Where would you add that?
+
+## 2. One more peephole rule: `JUMP_LT_INT`
+
+About 30 lines in three files. It adds one instruction and makes a benchmark faster, so
+you can measure your own work.
+
+Look at the start of `fib`:
+
+```
+$ build/loonie --dump-bytecode bench/fib.loonie
+fn fib: 1 parameters, 6 registers
+    3    0  LOAD_INT      r2, 2
+         1  JUMP_LT_I     r0, r2, 0
+         2  JUMP          -> 4
+```
+
+Every call loads the constant 2 into a register, only to compare with it once. A compare
+instruction with the constant inside saves that step:
+
+```
+    3    0  JUMP_LT_INT   r0, 0, 2
+         1  JUMP          -> 3
+```
+
+Turn on the tests:
+
+```
+cmake -S . -B build -DLOONIE_COMPARE_CONSTANT=ON
+cmake --build build -j4
+ctest --test-dir build -R "compare_constant" --output-on-failure
+```
+
+`golden.compare_constants` passes already. It checks the results of comparisons around the
+limits, and it must stay green.
+
+### Steps
+
+1. **Instruction** (`src/bytecode.h`). Add one line to the opcode table, next to
+   `JUMP_LT_I`. The constant has to be a signed 8-bit number. If you make it operand `c`,
+   `Instr::sc()` already reads it. The operand string is then `"rus"`. The disassembler
+   works without any change.
+2. **VM** (`src/vm.cpp`). One line. Copy `JUMP_LT_I` and change where the right side comes
+   from.
+3. **Peephole pass** (`src/peephole.cpp`). Tell `controlsNextJump` about the new
+   instruction. What would go wrong without that? (Read `dropUnreachable`.)
+4. **The rule** (`src/peephole.cpp`). Write a function like `addSmallConstant` that turns
+   `LOAD_INT t, k; JUMP_LT_I x, t, when` into the new instruction, and add it to `kRules`.
+   *Hint:* check three things: the register is a temporary, it is the right operand and not
+   the left one, and the constant fits in 8 bits. After this step, two of the three unit
+   tests pass (`build/unit_tests your_turn`).
+5. **The other directions.** `x <= 5`, `x > 5` and `x >= 5` still use two instructions. You
+   do not need more opcodes. For whole numbers, `x <= 5` is the same as `x < 6`. And `x > 5`
+   is compiled as `5 < x`, which is the same as "not `x < 6`".
+   *Hint:* which operand flips the meaning of the jump?
+
+### Measure it
+
+Build `main` into its own folder first, then your branch into the usual one:
+
+```
+git switch main
+cmake -S . -B build-before && cmake --build build-before -j4
+git switch your-branch
+cmake -S . -B build && cmake --build build -j4
+python3 bench/run.py --column before=build-before/loonie --column after=build/loonie
+```
+
+In a trial version, fib went from 0.153 s to 0.133 s on an M4 (median of 11 runs).
+spectral_norm went from 0.258 s to 0.273 s, although its inner loops do not use the new
+instruction. The likely reason is that one more handler moves the machine code of the
+others around. Expect effects like that, and report them too.
+
+Then let the fuzzer look for mistakes: `python3 tests/fuzz/fuzz.py build/loonie --seconds 60`.
+
+### Questions to answer for yourself
+
+- Why does the rule see `JUMP_LT_I`, when the compiler emits `LT_I` and `JUMP_IF_FALSE`?
+- Why is `x <= 127` left alone?
+- Why would this trick with `x < 6` be wrong for floats?

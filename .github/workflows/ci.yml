@@ -40,5 +40,8 @@ jobs:
           cmake --build build-switch -j4
           ctest --test-dir build-switch -j4 --output-on-failure
 
+      - name: Source links in the docs
+        run: python3 docs/check_refs.py
+
       - name: Fuzz for 30 seconds
         run: python3 tests/fuzz/fuzz.py build-san/loonie --seconds 30 --seed ${{ github.run_number }}

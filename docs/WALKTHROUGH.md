@@ -1,0 +1,389 @@
+# Walkthrough
+
+One short program, followed through every stage. Every dump below is real output.
+After that come 25 questions an interviewer may ask, with short answers and links
+to the code.
+
+The program is [examples/walkthrough.loonie](../examples/walkthrough.loonie). It
+prints 5, 10 and 15.
+
+```
+ 1  fn makeCounter(step: int) -> fn() -> int {
+ 2    let count = 0;
+ 3    return fn() -> int {
+ 4      count = count + step;
+ 5      return count;
+ 6    };
+ 7  }
+ 8
+ 9  let limit = 2 + 1;
+10  let next = makeCounter(5);
+11  let i = 0;
+12  while i < limit {
+13    print(next());
+14    i = i + 1;
+15  }
+```
+
+## 1. Lexer: text to tokens
+
+[`tokenize` src/lexer.h:76](../src/lexer.h#L76) splits the text
+into tokens. Line 9 becomes `let`, `limit`, `=`, `2`, `+`, `1`, `;`. Each token
+remembers its kind, its text, and its line, column and length. The position is kept
+through all later stages, which is how an error can point at the right place.
+
+## 2. Parser: tokens to a tree
+
+Statements are read by one function per kind. Expressions use Pratt parsing in
+[`expression` src/parser.cpp:275](../src/parser.cpp#L275). This is the tree
+for lines 9 to 15 (`loonie --no-opt --dump-ast`):
+
+```
+Let limit
+  Binary + : int
+    Int 2 : int
+    Int 1 : int
+Let next
+  Call makeCounter : fn() -> int
+    Int 5 : int
+Let i
+  Int 0 : int
+While
+  Binary < : bool
+    Name i : int
+    Name limit : int
+  Do
+    Call print : void
+      Call next : int
+    Assign
+      Name i : int
+      Binary + : int
+        Name i : int
+        Int 1 : int
+```
+
+## 3. Checker: names and types
+
+The parser does not know the types after the colons. The checker fills them in. It also
+links every name to one `Symbol` and records two facts about each variable:
+
+| Variable | Captured by a closure | Assigned again | So it is |
+|---|---|---|---|
+| `step` | yes | no | copied into the closure |
+| `count` | yes | yes | kept in a heap cell that both functions share |
+| `limit` | no | no | a register, or a constant |
+| `i` | no | yes | a register |
+
+## 4. Tree optimizations
+
+Constant folding turns `2 + 1` into `3`. Since `limit` never changes, every use of it
+becomes `3` too, and dead code removal then drops the variable. The tree now has no
+`Let limit`, and the loop condition reads:
+
+```
+  Binary < : bool
+    Name i : int
+    Int 3 : int
+```
+
+## 5. Compiler: tree to bytecode
+
+Without any optimization (`loonie --no-opt --dump-bytecode`) the script becomes this.
+The columns are the source line, the instruction's index, the instruction and its
+operands.
+
+```
+fn script: 0 parameters, 5 registers
+    9    0  LOAD_INT      r1, 2
+         1  LOAD_INT      r2, 1
+         2  ADD_I         r0, r1, r2
+   10    3  LOAD_INT      r1, 5
+         4  CALL_FN       r3, f0          ; makeCounter
+         5  ARGS          r1
+   11    6  LOAD_INT      r4, 0
+   12    7  JUMP          -> 13
+   13    8  CALL          r2, r3
+         9  PRINT         r2, 0, 10       ; int
+   14   10  LOAD_INT      r2, 1
+        11  ADD_I         r1, r4, r2
+        12  MOVE          r4, r1
+   12   13  LT_I          r1, r4, r0
+        14  JUMP_IF_TRUE  r1, -> 8
+    1   15  RETURN_VOID
+```
+
+`r0` is `limit`, `r3` is `next`, `r4` is `i`. The other registers are temporaries. The
+loop test is at the bottom, at 13, so each round runs one jump and not two.
+
+## 6. Peephole pass: fewer instructions
+
+With all passes on, the same script is:
+
+```
+fn script: 0 parameters, 4 registers
+   10    0  LOAD_INT      r1, 5
+         1  CALL_FN       r0, f0          ; makeCounter
+         2  ARGS          r1
+   11    3  LOAD_INT      r2, 0
+   12    4  JUMP          -> 8
+   13    5  CALL          r3, r0
+         6  PRINT         r3, 0, 10       ; int
+   14    7  ADD_INT       r2, r2, 1
+   12    8  LOAD_INT      r3, 3
+         9  JUMP_LT_I     r2, r3, 1
+        10  JUMP          -> 5
+    1   11  RETURN_VOID
+```
+
+Three things happened to the loop. `LOAD_INT`, `ADD_I` and `MOVE` for `i = i + 1` became
+one `ADD_INT`. `LT_I` and `JUMP_IF_TRUE` became `JUMP_LT_I`, which runs together with the
+`JUMP` after it. And `limit` is gone, so its three instructions are too. One round of the
+loop is now 5 steps in this function, down from 7.
+
+The two other functions:
+
+```
+fn makeCounter: 1 parameters, 4 registers
+    2    0  LOAD_INT      r1, 0
+         1  NEW_CELL      r2, r1, 0
+    3    2  CLOSURE       r3, f2          ; <lambda>
+         3  RETURN        r3
+
+fn <lambda>: 0 parameters, 4 registers, captures r2, r0
+    4    0  GET_CAPTURE   r2, 0
+         1  GET_CELL      r1, r2
+         2  GET_CAPTURE   r3, 1
+         3  ADD_I         r0, r1, r3
+         4  GET_CAPTURE   r2, 0
+         5  SET_CELL      r2, r0
+    5    6  GET_CAPTURE   r2, 0
+         7  GET_CELL      r0, r2
+         8  RETURN        r0
+```
+
+In `makeCounter`, register 0 is `step`. `NEW_CELL` moves `count` to the heap and keeps
+the cell in `r2`. The header of the lambda says that it captures `r2` (the cell) and `r0`
+(a copy of `step`).
+
+## 7. The VM runs it
+
+The first time `next()` runs, two calls are active. The registers of all calls sit in one
+array, and each call starts right after the registers of its caller:
+
+```
+stack    0        1    2    3         4    5    6    7
+         r0       r1   r2   r3        r0   r1   r2   r3
+         next     5    i=0  (result)  the lambda's own registers
+         <------ script ----------->  <------ lambda ------>
+```
+
+The lambda reads the cell through capture 0, adds capture 1, and writes the sum back into
+the cell. `RETURN` copies the result into `r3` of the script, because the frame of the
+call remembers that register.
+
+## 8. The garbage collector
+
+This program is far too small to need it, but `--gc-stress` collects before every
+allocation. The program allocates two objects, the cell and the closure, so there are two
+collections. Ints are not objects.
+
+The second collection runs just before the closure is created. At that moment only `r2`
+of `makeCounter` points to the cell. That register is a root, so the cell survives. Later,
+while the lambda runs, the way to the cell is longer: from `r0` of the script to the
+closure, and from the closure to the cell. `step` is an int, so the collector never looks
+at it.
+
+```
+$ loonie --gc-stress --gc-stats examples/walkthrough.loonie
+5
+10
+15
+gc: 2 collections, 0 objects freed, 64 bytes in use, 64 at peak
+```
+
+# 25 questions
+
+## The big choices
+
+**1. Why a register machine and not a stack machine?**
+`c = a + b` on local variables is one instruction here and four on a stack machine: push,
+push, add, store. Fewer instructions means fewer dispatches, and dispatch is a large part
+of an interpreter's time. The price is wider instructions and a compiler that has to
+assign registers, which [`Compiler::take` src/compiler.cpp:158](../src/compiler.cpp#L158)
+does with simple free lists.
+
+**2. Why bytecode and not a tree walker or machine code?**
+Walking the tree follows a pointer and makes a C++ call for every node, while bytecode is
+a flat array that the CPU reads in order. Machine code would be much faster again, but it
+needs one code generator per processor and is much harder to debug. Bytecode is the
+middle: portable, easy to print, and here 2.4 to 5.9 times as fast as CPython on five of
+the six benchmarks.
+
+**3. How is an instruction encoded?**
+One 32-bit word: 8 bits of opcode and then three 8-bit operands, or one 8-bit and one
+16-bit operand, or a 24-bit jump distance ([`class Instr` src/bytecode.h:115](../src/bytecode.h#L115)). Every
+word can be decoded without looking at the ones before it, which keeps the disassembler
+and the peephole pass simple. The cost is a limit of 255 registers per function, and the
+compiler reports an error when a function needs more.
+
+**4. Why is the tree a `std::variant` and not classes with virtual functions?**
+The set of node types is fixed, and there are many passes over it, which is the case a
+variant fits. A pass that forgets a node type does not compile. A pass can also replace a
+node in place, and that is all constant folding has to do
+([`using ExprNode` src/ast.h:83](../src/ast.h#L83)).
+
+## Front end
+
+**5. How does a Pratt parser get precedence right?**
+`expression(p)` reads one operand and then keeps absorbing operators as long as they bind
+tighter than `p` ([`expression` src/parser.cpp:275](../src/parser.cpp#L275)). For
+the right side of an operator it calls itself with that operator's own precedence. So `*`
+grabs its operand before `+` can, and equal operators stop the inner call, which makes
+them left associative.
+
+**6. How does type inference work, and where does it stop?**
+Types flow up: a literal has a type, an operator computes its type from its operands, and
+a `let` takes the type of its initializer
+([`Checker::check(LetStmt` src/checker.cpp:247](../src/checker.cpp#L247)). It stops at
+functions, because parameters and return types must be written out. That keeps errors
+close to their cause and lets each body be checked alone, with no unification as in
+Hindley-Milner.
+
+**7. Then how do `[]` and `nil` get a type?**
+They have none of their own, so the checker passes the expected type down to them: from a
+type annotation, a parameter, a field, a return type, or the other side of `==`
+([`Checker::infer(NilLit` src/checker.cpp:362](../src/checker.cpp#L362)). If nothing is
+expected, as in `let x = nil;`, that is an error with a hint to add a type.
+
+**8. Why are there no implicit conversions?**
+`1 + 2.5` is an error that suggests `float(...)`. A silent conversion can lose precision,
+since a 64-bit int does not always fit in a double, and it would make the type of an
+expression harder to see. It also keeps the compiler simple: both sides of an operator
+always have the same type, so the type picks the instruction
+([`arithmeticOp` src/compiler.cpp:12](../src/compiler.cpp#L12)).
+
+## Values, memory and the garbage collector
+
+**9. Values carry no type at run time. How can that be safe?**
+A `Value` is 64 raw bits ([`class Value` src/value.h:12](../src/value.h#L12)). The checker has proved the
+type of every expression, so the compiler picks `ADD_I` or `ADD_F` and the VM never has
+to ask. The alternatives were a tag next to each value, which doubles its size, or NaN
+boxing, which leaves only about 50 bits for an int.
+
+**10. Without tags, how does the collector find the pointers?**
+From the static types. Each register holds one kind for the whole function, reference or
+not, and the compiler lists the reference registers
+([`refRegisters` src/bytecode.h:172](../src/bytecode.h#L172)). Struct types list their
+reference fields, and arrays, cells and captures have a flag. So the collector is precise:
+an int that happens to look like an address is never followed.
+
+**11. When does the collector run, and what are its roots?**
+Only right before memory is taken, when the heap would pass a threshold: twice what
+survived the last collection, but at least 1 MiB
+([`Heap::prepare` src/heap.cpp:95](../src/heap.cpp#L95)). The roots are the reference
+registers of all active calls, the closures they run, and the globals that hold
+references ([`VM::markRoots` src/vm.cpp:62](../src/vm.cpp#L62)).
+
+**12. Why mark-sweep and not reference counting or a copying collector?**
+Reference counting makes every copy of a reference more expensive, and it needs extra
+work for cycles, such as a list whose tail points at its head. A copying collector makes
+allocation very cheap, but it moves objects, so every pointer in the C++ code would have
+to be updated. Mark-sweep handles cycles and never moves anything; the price is a pause
+that grows with the heap ([`Heap::collect` src/heap.cpp:191](../src/heap.cpp#L191)).
+
+**13. What stops the collector from freeing an object that is still being built?**
+The order of steps. A collection can only start before the new object exists, and every
+operand of the instruction is still in a register at that moment. After that nothing can
+collect until the object is in a register itself, so no list of temporary roots is
+needed. `--gc-stress` collects at every chance and would expose a mistake here.
+
+**14. Why does marking use a work list?**
+Recursion would use one C++ stack frame per object in a chain, so a linked list with a
+million nodes could crash the VM. The work list ([`pending_` src/heap.h:122](../src/heap.h#L122))
+is on the heap and can grow. A unit test marks a chain of 300,000 cells.
+
+## Closures and calls
+
+**15. How do closures capture variables?**
+A variable that is never assigned after its declaration is copied into the closure, since
+nobody could notice the difference. A variable that is both captured and assigned lives in
+a heap cell, and the closure copies the pointer to the cell
+([`needsCell` src/ast.h:61](../src/ast.h#L61)). Lua instead leaves the variable on the stack and
+moves it to the heap when its function ends; that needs a list of open variables at run
+time, while here the checker decides everything before the program starts.
+
+**16. How can a local function call itself, when the closure does not exist yet?**
+The function gets its register before its body is compiled, and `CLOSURE` stores the new
+closure in that register before it copies the captures
+([`OP(CLOSURE)` src/vm.cpp:291](../src/vm.cpp#L291)). So the closure finds itself in the register it
+captures from.
+
+**17. What happens in a call?**
+The new frame's registers start right after the caller's. The `ARGS` words name up to
+three argument registers each, and the VM copies those values to registers 0, 1, 2 and so
+on ([`enter` src/vm.cpp:261](../src/vm.cpp#L261)). It sets the other reference registers to nil, so the
+collector never sees leftovers, and pushes a frame with the function, the return address
+and the register for the result. A call to a top-level function names it directly and
+creates no closure.
+
+**18. How are `&&` and `||` compiled?**
+As jumps. [`Compiler::jumpIf` src/compiler.cpp:370](../src/compiler.cpp#L370)
+means "go to this label if the expression equals this bool". For `a && b` that should jump
+when false, it emits two such jumps, one per side. `!` only flips the bool, so it costs
+nothing at run time.
+
+## Speed
+
+**19. What does computed goto buy?**
+Every instruction ends with its own jump through a table of label addresses
+([`#define NEXT` src/vm.cpp:115](../src/vm.cpp#L115)), so the branch predictor can learn what
+usually follows each opcode. With the `switch` build, clang produced one shared indirect
+jump with a range check; with computed goto it produced 29. Measured on an M4, the
+`switch` build took 21% longer on fib, 18% on spectral_norm, 15% on nbody, and 3% or less
+on the other three.
+
+**20. What does the peephole pass do, and why is it safe?**
+It looks at two neighbouring instructions and has three rules: add a small constant in one
+step, compare and jump in one step, and write a result straight to its final register
+([`kRules` src/peephole.cpp:58](../src/peephole.cpp#L58)). Each rule removes a write to a temporary
+register. The compiler guarantees that the instruction that uses a temporary is its last
+reader, and the pass skips pairs where a jump lands on the second instruction. It also
+drops code that nothing can reach.
+
+**21. How can it delete instructions without breaking the jumps?**
+Jumps store distances, so deleting anything between a jump and its target would break it.
+[`compact` src/peephole.cpp:89](../src/peephole.cpp#L89) first
+computes the new index of every instruction, then copies the kept ones and recomputes each
+distance. It copies the source positions in the same step, so errors still point at the
+right line.
+
+**22. Which optimizations mattered?**
+Only the peephole pass. Turning it off made fib take 1.64 times as long and sieve 1.52
+times. Turning off constant folding or dead code removal changed no benchmark by more than
+3%, which is within the noise, because these programs have few constants to fold. In an
+interpreter, removing dispatches is what pays.
+
+**23. Why does the folder leave `1 / 0` alone?**
+The program must fail when that line runs, not when it is compiled, and it may never run.
+Folding also has to give exactly the VM's answer, so both use the same functions for
+integer arithmetic ([`wrapAdd` src/value.h:37](../src/value.h#L37)). They
+wrap around on overflow through unsigned numbers, because signed overflow is undefined in
+C++.
+
+**24. Where does it lose to CPython?**
+Building a string of 200,000 characters by adding one at a time: 0.634 s against 0.021 s,
+about 30 times slower. Loonie strings never change, so each step copies the whole string
+([`concat` src/vm.cpp:90](../src/vm.cpp#L90)), which is quadratic. CPython
+notices that nobody else uses the old string and grows it in place. A builder type or
+ropes would fix it.
+
+## Trust
+
+**25. How do you know it is correct?**
+Every golden program runs three ways (default, `--no-opt`, `--gc-stress`) and must print
+the same text. All tests also run under AddressSanitizer and UBSan on Linux and macOS. A
+fuzzer writes random programs that must pass the checker, damages existing ones, and
+compares four modes; about 37,000 programs gave no failure. To test the tests, four bugs
+were put in on purpose: three were caught, and the fourth showed that one root of the
+collector is redundant today, which a comment at
+[`VM::markRoots` src/vm.cpp:62](../src/vm.cpp#L62) now says.
