@@ -216,8 +216,8 @@ does with simple free lists.
 Walking the tree follows a pointer and makes a C++ call for every node, while bytecode is
 a flat array that the CPU reads in order. Machine code would be much faster again, but it
 needs one code generator per processor and is much harder to debug. Bytecode is the
-middle: portable, easy to print, and here 2.4 to 5.9 times as fast as CPython on five of
-the six benchmarks.
+middle: portable, easy to print, and here 2.2 to 5.8 times as fast as CPython on the six
+benchmarks.
 
 **3. How is an instruction encoded?**
 One 32-bit word: 8 bits of opcode and then three 8-bit operands, or one 8-bit and one
@@ -280,7 +280,7 @@ an int that happens to look like an address is never followed.
 **11. When does the collector run, and what are its roots?**
 Only right before memory is taken, when the heap would pass a threshold: twice what
 survived the last collection, but at least 1 MiB
-([`Heap::prepare` src/heap.cpp:95](../src/heap.cpp#L95)). The roots are the reference
+([`Heap::prepare` src/heap.cpp:115](../src/heap.cpp#L115)). The roots are the reference
 registers of all active calls, the closures they run, and the globals that hold
 references ([`VM::markRoots` src/vm.cpp:62](../src/vm.cpp#L62)).
 
@@ -289,7 +289,7 @@ Reference counting makes every copy of a reference more expensive, and it needs 
 work for cycles, such as a list whose tail points at its head. A copying collector makes
 allocation very cheap, but it moves objects, so every pointer in the C++ code would have
 to be updated. Mark-sweep handles cycles and never moves anything; the price is a pause
-that grows with the heap ([`Heap::collect` src/heap.cpp:191](../src/heap.cpp#L191)).
+that grows with the heap ([`Heap::collect` src/heap.cpp:253](../src/heap.cpp#L253)).
 
 **13. What stops the collector from freeing an object that is still being built?**
 The order of steps. A collection can only start before the new object exists, and every
@@ -299,7 +299,7 @@ needed. `--gc-stress` collects at every chance and would expose a mistake here.
 
 **14. Why does marking use a work list?**
 Recursion would use one C++ stack frame per object in a chain, so a linked list with a
-million nodes could crash the VM. The work list ([`pending_` src/heap.h:122](../src/heap.h#L122))
+million nodes could crash the VM. The work list ([`pending_` src/heap.h:159](../src/heap.h#L159))
 is on the heap and can grow. A unit test marks a chain of 300,000 cells.
 
 ## Closures and calls
@@ -315,13 +315,13 @@ time, while here the checker decides everything before the program starts.
 **16. How can a local function call itself, when the closure does not exist yet?**
 The function gets its register before its body is compiled, and `CLOSURE` stores the new
 closure in that register before it copies the captures
-([`OP(CLOSURE)` src/vm.cpp:291](../src/vm.cpp#L291)). So the closure finds itself in the register it
+([`OP(CLOSURE)` src/vm.cpp:285](../src/vm.cpp#L285)). So the closure finds itself in the register it
 captures from.
 
 **17. What happens in a call?**
 The new frame's registers start right after the caller's. The `ARGS` words name up to
 three argument registers each, and the VM copies those values to registers 0, 1, 2 and so
-on ([`enter` src/vm.cpp:261](../src/vm.cpp#L261)). It sets the other reference registers to nil, so the
+on ([`enter` src/vm.cpp:255](../src/vm.cpp#L255)). It sets the other reference registers to nil, so the
 collector never sees leftovers, and pushes a frame with the function, the return address
 and the register for the result. A call to a top-level function names it directly and
 creates no closure.
@@ -336,7 +336,7 @@ nothing at run time.
 
 **19. What does computed goto buy?**
 Every instruction ends with its own jump through a table of label addresses
-([`#define NEXT` src/vm.cpp:115](../src/vm.cpp#L115)), so the branch predictor can learn what
+([`#define NEXT` src/vm.cpp:116](../src/vm.cpp#L116)), so the branch predictor can learn what
 usually follows each opcode. With the `switch` build, clang produced one shared indirect
 jump with a range check; with computed goto it produced 29. Measured on an M4, the
 `switch` build took 21% longer on fib, 18% on spectral_norm, 15% on nbody, and 3% or less
@@ -358,7 +358,7 @@ distance. It copies the source positions in the same step, so errors still point
 right line.
 
 **22. Which optimizations mattered?**
-Only the peephole pass. Turning it off made fib take 1.64 times as long and sieve 1.52
+Only the peephole pass. Turning it off made fib take 1.61 times as long and sieve 1.52
 times. Turning off constant folding or dead code removal changed no benchmark by more than
 3%, which is within the noise, because these programs have few constants to fold. In an
 interpreter, removing dispatches is what pays.
@@ -370,12 +370,16 @@ integer arithmetic ([`wrapAdd` src/value.h:37](../src/value.h#L37)). They
 wrap around on overflow through unsigned numbers, because signed overflow is undefined in
 C++.
 
-**24. Where does it lose to CPython?**
-Building a string of 200,000 characters by adding one at a time: 0.634 s against 0.021 s,
-about 30 times slower. Loonie strings never change, so each step copies the whole string
-([`concat` src/vm.cpp:90](../src/vm.cpp#L90)), which is quadratic. CPython
-notices that nobody else uses the old string and grows it in place. A builder type or
-ropes would fix it.
+**24. Strings never change. How can adding to one be fast?**
+The first version copied the whole string for every character that was added, which is
+quadratic: 30 times slower than CPython at building a string of 200,000 characters. Now a
+string is a pointer, a length and an owner, and the bytes can sit in a buffer with room at
+the end. If a string ends exactly where the used part of its buffer ends, the new bytes go
+right behind it, and the result is a new, longer view of the same buffer
+([`Heap::newConcat` src/heap.cpp:152](../src/heap.cpp#L152)). The old string still sees
+only its own part, so nobody can notice. If two strings grow from the same start, the
+second one no longer ends at the used part, and it is copied. The price is memory: a short
+string can keep a long buffer alive.
 
 ## Trust
 

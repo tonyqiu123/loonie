@@ -188,7 +188,9 @@ struct Program {
   std::vector<std::unique_ptr<Proto>> functions;
   std::vector<GlobalInfo> globals;
   std::vector<const Type*> types;  // structs to create and types to print
-  // String constants belong to the program and are never collected.
+  // String constants belong to the program and are never collected. The objects
+  // point to the texts; a deque never moves its items.
+  std::deque<std::string> texts;
   std::deque<StringObject> strings;
 };
 

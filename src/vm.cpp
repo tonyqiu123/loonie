@@ -87,12 +87,6 @@ std::string indexMessage(int64_t index, size_t length, std::string_view what) {
   return std::format("index {} is out of range for {} of length {}", index, what, length);
 }
 
-std::string concat(const std::string& left, const std::string& right) {
-  std::string joined;
-  joined.reserve(left.size() + right.size());
-  return joined.append(left).append(right);
-}
-
 double secondsNow() {
   auto now = std::chrono::steady_clock::now().time_since_epoch();
   return std::chrono::duration<double>(now).count();
@@ -221,7 +215,7 @@ next:
   OP(LT_F) : A = Value::ofBool(B.asFloat() < C.asFloat()); NEXT;
   OP(LE_F) : A = Value::ofBool(B.asFloat() <= C.asFloat()); NEXT;
   OP(EQ_F) : A = Value::ofBool(B.asFloat() == C.asFloat()); NEXT;
-  OP(EQ_S) : A = Value::ofBool(B.as<StringObject>()->text == C.as<StringObject>()->text); NEXT;
+  OP(EQ_S) : A = Value::ofBool(B.as<StringObject>()->view() == C.as<StringObject>()->view()); NEXT;
   OP(NOT) : A = Value::ofBool(!B.asBool()); NEXT;
 
   OP(INT_TO_FLOAT) : A = Value::ofFloat(static_cast<double>(B.asInt())); NEXT;
@@ -321,7 +315,7 @@ next:
     NEXT;
   }
   OP(LEN_ARRAY) : A = Value::ofInt(static_cast<int64_t>(B.as<ArrayObject>()->items.size())); NEXT;
-  OP(LEN_STRING) : A = Value::ofInt(static_cast<int64_t>(B.as<StringObject>()->text.size())); NEXT;
+  OP(LEN_STRING) : A = Value::ofInt(B.as<StringObject>()->length); NEXT;
   OP(GET_INDEX) : {
     const auto& items = B.as<ArrayObject>()->items;
     uint64_t index = C.bits();  // a negative index becomes a huge one and fails the same test
@@ -341,19 +335,17 @@ next:
     NEXT;
   }
   OP(CHAR_AT) : {
-    const std::string& text = B.as<StringObject>()->text;
+    std::string_view text = B.as<StringObject>()->view();
     uint64_t index = C.bits();
     if (index >= text.size()) [[unlikely]] {
       FAIL(indexMessage(C.asInt(), text.size(), "a string"));
     }
-    SAVE_PC();
-    A = Value::ofRef(heap_.newString(std::string(1, text[index])));
+    A = Value::ofRef(heap_.oneByte(static_cast<unsigned char>(text[index])));
     NEXT;
   }
   OP(CONCAT) : {
     SAVE_PC();
-    A = Value::ofRef(
-        heap_.newString(concat(B.as<StringObject>()->text, C.as<StringObject>()->text)));
+    A = Value::ofRef(heap_.newConcat(B.as<StringObject>(), C.as<StringObject>()));
     NEXT;
   }
   OP(TO_STRING) : {

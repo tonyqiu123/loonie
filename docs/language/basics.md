@@ -111,7 +111,8 @@ asked once
 ## Strings
 
 `len(s)` is the number of bytes, `s[i]` is a string with the byte at `i`, and `+` makes a
-new string.
+new string. A string never changes, but building one piece by piece is still fast: strings
+share their bytes where they can, so `s += piece` copies only the piece most of the time.
 
 ```loonie
 let word = "loon";

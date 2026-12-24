@@ -1,6 +1,8 @@
 #include "heap.h"
 
 #include <algorithm>
+#include <array>
+#include <cstring>
 #include <format>
 #include <new>
 
@@ -11,6 +13,23 @@ namespace loonie {
 // The fields behind a struct or closure need the object size to keep them aligned.
 static_assert(sizeof(StructObject) % alignof(Value) == 0);
 static_assert(sizeof(ClosureObject) % alignof(Value) == 0);
+
+namespace {
+
+// Every byte once, for the strings that are one byte long.
+constexpr std::array<char, 256> kBytes = [] {
+  std::array<char, 256> bytes{};
+  for (int i = 0; i < 256; ++i) bytes[i] = static_cast<char>(i);
+  return bytes;
+}();
+
+}  // namespace
+
+Heap::Heap(std::function<void()> markRoots, Options options)
+    : markRoots_(std::move(markRoots)), options_(options) {
+  oneByteStrings_.reserve(kBytes.size());
+  for (const char& byte : kBytes) oneByteStrings_.push_back(StringObject::constant({&byte, 1}));
+}
 
 Heap::~Heap() {
   while (objects_) {
@@ -42,8 +61,9 @@ void append(std::string& out, Value value, const Type* type, bool quoted, int de
     case Type::Kind::Bool: out += value.asBool() ? "true" : "false"; break;
     case Type::Kind::Function: out += "<" + type->name + ">"; break;
     case Type::Kind::String: {
-      const std::string& text = value.as<StringObject>()->text;
-      out += quoted ? "\"" + text + "\"" : text;
+      if (quoted) out += '"';
+      out += value.as<StringObject>()->view();
+      if (quoted) out += '"';
       break;
     }
     case Type::Kind::Array: {
@@ -110,13 +130,52 @@ T* Heap::create(size_t extraBytes, Args&&... args) {
   T* object = new (::operator new(bytes)) T(std::forward<Args>(args)...);
   object->next = objects_;
   objects_ = object;
-  add(sizeOf(object));
+  add(bytes);
   return object;
 }
 
-StringObject* Heap::newString(std::string text) {
+// A string with its bytes right behind it. The caller has called prepare().
+StringObject* Heap::createString(std::string_view first, std::string_view second) {
+  size_t length = first.size() + second.size();
+  auto* string = create<StringObject>(length, nullptr, static_cast<int64_t>(length), nullptr);
+  first.copy(string->ownBytes(), first.size());
+  second.copy(string->ownBytes() + first.size(), second.size());
+  string->data = string->ownBytes();
+  return string;
+}
+
+StringObject* Heap::newString(std::string_view text) {
   prepare(sizeof(StringObject) + text.size());
-  return create<StringObject>(0, std::move(text));
+  return createString(text, "");
+}
+
+StringObject* Heap::newConcat(StringObject* left, StringObject* right) {
+  if (left->length == 0) return right;
+  if (right->length == 0) return left;
+  int64_t length = left->length + right->length;
+
+  if (left->owner && left->owner->kind == Object::Kind::Buffer) {
+    auto* buffer = static_cast<BufferObject*>(left->owner);
+    bool endsAtUsed = left->data + left->length == buffer->bytes() + buffer->used;
+    if (endsAtUsed && buffer->capacity - buffer->used >= right->length) {
+      prepare(sizeof(StringObject));
+      std::memcpy(buffer->bytes() + buffer->used, right->data, right->length);
+      buffer->used += right->length;
+      return create<StringObject>(0, left->data, length, buffer);
+    }
+  }
+  if (length < kSmallestBuffer) {
+    prepare(sizeof(StringObject) + length);
+    return createString(left->view(), right->view());
+  }
+  // Twice the space that is needed now, so that n appends copy O(n) bytes in total.
+  int64_t capacity = length * 2;
+  prepare(sizeof(BufferObject) + capacity + sizeof(StringObject));
+  auto* buffer = create<BufferObject>(capacity, capacity);
+  std::memcpy(buffer->bytes(), left->data, left->length);
+  std::memcpy(buffer->bytes() + left->length, right->data, right->length);
+  buffer->used = length;
+  return create<StringObject>(0, buffer->bytes(), length, buffer);
 }
 
 ArrayObject* Heap::newArray(bool itemsAreRefs) {
@@ -163,8 +222,12 @@ void Heap::fill(ArrayObject* array, Value value, size_t count) {
 
 size_t Heap::sizeOf(Object* object) {
   switch (object->kind) {
-    case Object::Kind::String:
-      return sizeof(StringObject) + static_cast<StringObject*>(object)->text.size();
+    case Object::Kind::String: {
+      auto* string = static_cast<StringObject*>(object);
+      return sizeof(StringObject) + (string->data == string->ownBytes() ? string->length : 0);
+    }
+    case Object::Kind::Buffer:
+      return sizeof(BufferObject) + static_cast<BufferObject*>(object)->capacity;
     case Object::Kind::Array:
       return sizeof(ArrayObject) +
              static_cast<ArrayObject*>(object)->items.capacity() * sizeof(Value);
@@ -181,7 +244,6 @@ size_t Heap::sizeOf(Object* object) {
 
 // Objects have no virtual destructor, so the kind decides what to run.
 void Heap::destroy(Object* object) {
-  if (object->kind == Object::Kind::String) static_cast<StringObject*>(object)->~StringObject();
   if (object->kind == Object::Kind::Array) static_cast<ArrayObject*>(object)->~ArrayObject();
   ::operator delete(object);
 }
@@ -211,7 +273,8 @@ void Heap::mark(Object* object) {
 
 void Heap::markChildren(Object* object) {
   switch (object->kind) {
-    case Object::Kind::String: break;
+    case Object::Kind::String: mark(static_cast<StringObject*>(object)->owner); break;
+    case Object::Kind::Buffer: break;
     case Object::Kind::Array: {
       auto* array = static_cast<ArrayObject*>(object);
       if (!array->itemsAreRefs) break;

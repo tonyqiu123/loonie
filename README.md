@@ -130,25 +130,26 @@ ctest --test-dir build -j4            # run the tests
 
 | Benchmark | Loonie | Loonie `--no-opt` | CPython 3.15.2 | Speed against CPython |
 |---|---|---|---|---|
-| fib (recursive calls) | 0.150 s | 0.253 s | 0.534 s | 3.57x as fast |
-| nbody (float math, fields) | 0.257 s | 0.264 s | 1.273 s | 4.96x as fast |
-| spectral_norm (floats, arrays, calls) | 0.256 s | 0.286 s | 1.514 s | 5.91x as fast |
-| sieve (integer loops, one big array) | 0.157 s | 0.237 s | 0.708 s | 4.52x as fast |
-| binary_trees (allocation, collection) | 0.711 s | 0.794 s | 1.697 s | 2.39x as fast |
-| strings (append one character at a time) | 0.634 s | 0.637 s | 0.021 s | **0.03x as fast (30x slower)** |
+| fib (recursive calls) | 0.149 s | 0.241 s | 0.520 s | 3.48x as fast |
+| nbody (float math, fields) | 0.248 s | 0.266 s | 1.264 s | 5.09x as fast |
+| spectral_norm (floats, arrays, calls) | 0.261 s | 0.291 s | 1.516 s | 5.82x as fast |
+| sieve (integer loops, one big array) | 0.152 s | 0.232 s | 0.716 s | 4.70x as fast |
+| binary_trees (allocation, collection) | 0.643 s | 0.758 s | 1.614 s | 2.51x as fast |
+| strings (append one character at a time) | 0.009 s | 0.009 s | 0.021 s | 2.22x as fast |
 
 Method: Apple M4, macOS 15.6.1, Release build with Apple Clang 16, median of 11 runs. The
 time is CPU time (user plus system) of the whole process, including start-up and
 compilation. The columns took turns, and other programs were running on the machine; the
-medians of the wall time were within 3% of these, except for the 21 ms run (2 ms more).
+medians of the wall time were within 3% of these, except for strings (1 ms more).
 Both languages run the same algorithm, written the plain way. CPython is the Homebrew
 build with its JIT off. Run `python3 bench/run.py` to repeat it.
 
 What the numbers say:
 
-- **It loses badly on strings.** Loonie strings cannot change, so adding a character copies
-  the whole string. CPython grows the old string in place when nobody else uses it.
-- **Only the peephole pass matters here.** Without it, fib takes 1.64 times as long and
+- **Strings used to lose badly.** The first version copied the whole string for every
+  character and took 0.634 s. Now strings share buffers that can grow, and most of this short
+  run is start-up. With 10 million characters it is 0.35 s against 0.55 s, or 1.6x as fast.
+- **Only the peephole pass matters here.** Without it, fib takes 1.61 times as long and
   sieve 1.52 times. Turning off constant folding or dead code removal changed nothing
   beyond the noise (3% at most).
 - **Computed goto helps where instructions are short.** The build with a plain `switch`

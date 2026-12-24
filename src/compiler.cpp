@@ -449,7 +449,10 @@ void Compiler::compile(const BoolLit& n, const Expr& e, Reg dst) {
 
 void Compiler::compile(const StringLit& n, const Expr& e, Reg dst) {
   StringObject*& constant = strings_[n.value];
-  if (!constant) constant = &program_.strings.emplace_back(n.value);
+  if (!constant) {
+    const std::string& text = program_.texts.emplace_back(n.value);
+    constant = &program_.strings.emplace_back(StringObject::constant(text));
+  }
   loadConstant(dst, Value::ofRef(constant), e.type, e.loc);
 }
 

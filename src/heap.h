@@ -6,6 +6,7 @@
 #include <functional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "types.h"
@@ -16,7 +17,7 @@ namespace loonie {
 struct Proto;
 
 struct Object {
-  enum class Kind : uint8_t { String, Array, Struct, Closure, Cell };
+  enum class Kind : uint8_t { String, Buffer, Array, Struct, Closure, Cell };
 
   explicit Object(Kind kind) : kind(kind) {}
 
@@ -25,9 +26,38 @@ struct Object {
   bool marked = false;
 };
 
+// Text that never changes. The bytes are in one of three places: right behind the
+// object, in a buffer or another string that `owner` keeps alive, or outside the
+// heap (a constant). Compiled programs read these fields too, so they are plain.
 struct StringObject : Object {
-  explicit StringObject(std::string text) : Object(Kind::String), text(std::move(text)) {}
-  std::string text;  // never changes
+  StringObject(const char* data, int64_t length, Object* owner)
+      : Object(Kind::String), data(data), length(length), owner(owner) {}
+
+  // A constant lives outside the heap. It counts as marked from the start, so the
+  // collector never touches it.
+  static StringObject constant(std::string_view text) {
+    StringObject object(text.data(), static_cast<int64_t>(text.size()), nullptr);
+    object.marked = true;
+    return object;
+  }
+
+  std::string_view view() const { return {data, static_cast<size_t>(length)}; }
+  char* ownBytes() { return reinterpret_cast<char*>(this + 1); }
+
+  const char* data;
+  int64_t length;
+  Object* owner;
+};
+
+// Bytes that several strings share, with room at the end. Bytes are only ever
+// added after `used`, so no string sees a change. That makes building a string
+// piece by piece cheap: see Heap::newConcat.
+struct BufferObject : Object {
+  explicit BufferObject(int64_t capacity) : Object(Kind::Buffer), capacity(capacity) {}
+  char* bytes() { return reinterpret_cast<char*>(this + 1); }
+
+  int64_t capacity;
+  int64_t used = 0;
 };
 
 struct ArrayObject : Object {
@@ -84,13 +114,17 @@ class Heap {
   };
 
   // `markRoots` must call mark() on every root.
-  Heap(std::function<void()> markRoots, Options options)
-      : markRoots_(std::move(markRoots)), options_(options) {}
+  Heap(std::function<void()> markRoots, Options options);
   ~Heap();
   Heap(const Heap&) = delete;
   Heap& operator=(const Heap&) = delete;
 
-  StringObject* newString(std::string text);
+  StringObject* newString(std::string_view text);
+  // `left` + `right`. If `left` ends where the used part of its buffer ends, the
+  // new bytes go right behind it and nothing is copied but `right`.
+  StringObject* newConcat(StringObject* left, StringObject* right);
+  // The string that is just this byte. All 256 exist from the start.
+  StringObject* oneByte(unsigned char byte) { return &oneByteStrings_[byte]; }
   ArrayObject* newArray(bool itemsAreRefs);
   StructObject* newStruct(const Type* type);
   ClosureObject* newClosure(const Proto* proto);
@@ -106,9 +140,12 @@ class Heap {
 
  private:
   static constexpr size_t kFirstCollection = 1 << 20;  // 1 MiB
+  // Shorter results of newConcat are copied and get no buffer to grow in.
+  static constexpr int64_t kSmallestBuffer = 64;
 
   template <typename T, typename... Args>
   T* create(size_t extraBytes, Args&&... args);
+  StringObject* createString(std::string_view first, std::string_view second);
   void prepare(size_t bytes);
   void add(size_t bytes);
   void markChildren(Object* object);
@@ -120,6 +157,7 @@ class Heap {
   Options options_;
   Object* objects_ = nullptr;
   std::vector<Object*> pending_;  // marked, but children not visited yet
+  std::vector<StringObject> oneByteStrings_;
   size_t nextCollection_ = kFirstCollection;
   Stats stats_;
 };
