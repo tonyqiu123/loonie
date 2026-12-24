@@ -22,11 +22,13 @@ tokens, its bytecode, its SSA form after each optimization and its machine code.
 </picture>
 
 <!-- numbers, written by bench/report.mjs -->
-On x86-64, native code takes 1.01 to 1.6 times as long as C compiled with clang -O2. It stays below 1.5 times on 5 of the 6 programs, and loses most on strings and fib.
+On x86-64, native code takes 0.70 to 1.3 times as long as C compiled with clang -O2. It stays below 1.5 times on all 6 programs, and loses most on fib and strings.
 <!-- end -->
 
-The [benchmark page](https://tonyqiu123.github.io/loonie/benchmarks.html) explains
-the losses, and has the method and the numbers for arm64. `python3 bench/run.py` repeats it.
+On `binary_trees` it is faster than C, but uses about five times the memory. The
+[benchmark page](https://tonyqiu123.github.io/loonie/benchmarks.html) explains the differences,
+and has the method, the numbers for arm64 and what each optimization is worth.
+`python3 bench/run.py` repeats it.
 
 ## It compiles itself
 

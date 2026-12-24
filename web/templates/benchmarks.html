@@ -5,16 +5,18 @@
 
 {{charts}}
 
-<h2>Why it loses where it loses</h2>
+<h2>Where the differences come from</h2>
 <dl class="reasons">
-  <div><dt>nbody</dt><dd>clang computes two numbers with one vector instruction, and Loonie has no vector instructions. On an Apple M4 that is all of the difference. On one of the arm64 runners it is about half: 86 ms for C, 108 ms for C without them, 126 ms for Loonie. The other half is not explained yet.</dd></div>
-  <div><dt>strings</dt><dd>Building the 100 million characters takes 106 ms in Loonie and 76 ms in C on a runner with a Neoverse N2, and counting a letter in them 66 ms and 37 ms. Vector instructions explain only a part of the second: without them, C needs 46 ms. The rest is not explained yet. A Loonie string never changes, but a loop that only appends to one and reads its newest version now builds it in place. Up to v0.3.0 every <code>text + str(c)</code> was a call that made a new object, and the program needed 6 to 7 times as long as C.</dd></div>
+  <div><dt>nbody</dt><dd>clang computes two numbers with one vector instruction, and since v0.4.0 Loonie has learned to do the same. On a Neoverse N2 that took it from 149 to 109 ms, where C needs 97. The rest is not explained yet. Without vector instructions, C needs 119 ms.</dd></div>
+  <div><dt>binary_trees</dt><dd>Here Loonie is faster than C, and pays for it with memory. C calls <code>malloc</code> and <code>free</code> for every node. Loonie waits until there is enough garbage, and since v0.4.0 it waits longer. At its peak the program now uses 37 to 40 MB on an Apple M4. With v0.4.0 it was 28 MB, and C needs 7.5 MB.</dd></div>
+  <div><dt>strings</dt><dd>A Loonie string never changes, but a loop that only appends to one and reads its newest version builds it in place. With v0.4.0 on a Neoverse N2, that took 106 ms for the 100 million characters, and 76 ms in C. Counting a letter in them took 66 ms, and 37 ms in C, or 46 ms without vector instructions. The rest is not explained yet.</dd></div>
   <div><dt>fib</dt><dd>It is nothing but calls. clang turns the second of the two calls into a loop. Loonie copies the function into itself once, which also saves calls. How much each of the two saves depends on the processor. On the x86-64 runners so far, Loonie took between 0.99 and 1.41 times as long as C. On arm64 it was 1.21 times on a Neoverse N2, and 1.59 times on a Neoverse V3, where C gains far more from the newer processor than Loonie does.</dd></div>
   <div><dt>sieve</dt><dd>The inner loop has no checks left, and the items of a <code>[bool]</code> take one byte each, as in C. That is what decides here: up to v0.3.0 every item took 8 bytes, and the same program needed 2.5 to 3.9 times as long as C.</dd></div>
 </dl>
 
 <h2>What each optimization is worth</h2>
-<p>Every row builds the programs with one pass turned off, and says how much longer they run then. An empty cell means that the machine code is the same without the pass, and ~ that the difference is not larger than the noise. One pass often prepares the work of another, so the rows do not add up to the one without any pass. chess, lisp and raytracer are <a href="https://github.com/tonyqiu123/loonie/tree/main/examples">examples</a>, and compiler is the compiler written in Loonie, which compiles itself here. The last row turns off nothing: what it shows is the error of the measurement.</p>
+<p>Every row builds the programs with one pass turned off, and says how much longer they run then. An empty cell means that the machine code is the same without the pass, so loop-recursion changes none of these programs, and ~ that the difference is not larger than the noise. One pass often prepares the work of another, so the rows do not add up to the one without any pass. chess, lisp and raytracer are <a href="https://github.com/tonyqiu123/loonie/tree/main/examples">examples</a>, and compiler is the compiler written in Loonie, which compiles itself here. The last row turns off nothing: what it shows is the error of the measurement.</p>
+<p>On the Neoverse N2, several rows show the sieve about 15% faster. That says nothing about these passes: the same loops have 1.3 million wrongly predicted branches or up to 11 million, depending on where they are in memory.</p>
 {{passes}}
 
 <h2>How it was measured</h2>

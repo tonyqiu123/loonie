@@ -78,7 +78,7 @@ const times = (ratio) => (ratio < 10 ? ratio.toFixed(2) : ratio < 100 ? ratio.to
 // --- The chart: a panel per program, a row per language ---
 
 export const kPanel = { width: 290, top: 44, row: 19, left: 88, right: 46, bottom: 24 };
-const kLow = 0.6;
+const kLow = 0.4;
 const kHigh = 250;
 const plotWidth = kPanel.width - kPanel.left - kPanel.right;
 
@@ -172,9 +172,10 @@ export function verdict(report) {
     .map((benchmark) => ({ name: benchmark.name, ratio: rowsOf(report, benchmark).find((row) => row.id === "native").ratio }))
     .sort((a, b) => a.ratio - b.ratio);
   const close = ratios.filter(({ ratio }) => ratio < 1.5).length;
+  const programs = close === ratios.length ? `all ${close} programs` : `${close} of the ${ratios.length} programs`;
   const [second, worst] = ratios.slice(-2);
   return `On ${report.arch}, native code takes ${ratios[0].ratio.toFixed(2)} to ${worst.ratio.toFixed(1)} times as long as ` +
-    `C compiled with clang -O2. It stays below 1.5 times on ${close} of the ${ratios.length} programs, ` +
+    `C compiled with clang -O2. It stays below 1.5 times on ${programs}, ` +
     `and loses most on ${worst.name} and ${second.name}.`;
 }
 
