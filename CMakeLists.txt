@@ -27,7 +27,8 @@ add_library(loonie_core STATIC
   src/check/declarations.cpp src/check/statements.cpp src/check/expressions.cpp
   src/check/calls.cpp src/check/suggest.cpp
   src/types.cpp src/tree.cpp src/optimizer.cpp
-  src/bytecode.cpp src/compiler.cpp src/peephole.cpp
+  src/bytecode.cpp src/compile/functions.cpp src/compile/statements.cpp
+  src/compile/expressions.cpp src/peephole.cpp
   src/heap.cpp src/vm.cpp src/session.cpp)
 target_include_directories(loonie_core PUBLIC src)
 if(LOONIE_SWITCH_DISPATCH)

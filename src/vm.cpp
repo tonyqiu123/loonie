@@ -90,6 +90,11 @@ std::string indexMessage(int64_t index, size_t length, std::string_view what) {
   return std::format("index {} is out of range for {} of length {}", index, what, length);
 }
 
+std::string rangeMessage(int64_t from, int64_t to, size_t length, std::string_view what) {
+  return std::format("the slice {}..{} is out of range for {} of length {}", from, to, what,
+                     length);
+}
+
 double secondsNow() {
   auto now = std::chrono::steady_clock::now().time_since_epoch();
   return std::chrono::duration<double>(now).count();
@@ -206,6 +211,12 @@ next:
     NEXT;
   }
   OP(NEG_I) : A = Value::ofInt(wrapSub(0, B.asInt())); NEXT;
+  OP(AND_I) : A = Value::ofInt(B.asInt() & C.asInt()); NEXT;
+  OP(OR_I) : A = Value::ofInt(B.asInt() | C.asInt()); NEXT;
+  OP(XOR_I) : A = Value::ofInt(B.asInt() ^ C.asInt()); NEXT;
+  OP(SHL_I) : A = Value::ofInt(shiftLeft(B.asInt(), C.asInt())); NEXT;
+  OP(SHR_I) : A = Value::ofInt(shiftRight(B.asInt(), C.asInt())); NEXT;
+  OP(USHR_I) : A = Value::ofInt(shiftRightZero(B.asInt(), C.asInt())); NEXT;
   OP(ADD_F) : A = Value::ofFloat(B.asFloat() + C.asFloat()); NEXT;
   OP(SUB_F) : A = Value::ofFloat(B.asFloat() - C.asFloat()); NEXT;
   OP(MUL_F) : A = Value::ofFloat(B.asFloat() * C.asFloat()); NEXT;
@@ -229,6 +240,13 @@ next:
       FAIL(std::format("{} does not fit in an int", value));
     }
     A = Value::ofInt(static_cast<int64_t>(value));
+    NEXT;
+  }
+  OP(INT_TO_CHAR) : {
+    if (B.bits() > 255) [[unlikely]] {
+      FAIL(std::format("{} is not a char, which goes from 0 to 255", B.asInt()));
+    }
+    A = B;
     NEXT;
   }
   OP(SQRT) : A = Value::ofFloat(std::sqrt(B.asFloat())); NEXT;
@@ -343,7 +361,29 @@ next:
     if (index >= text.size()) [[unlikely]] {
       FAIL(indexMessage(C.asInt(), text.size(), "a string"));
     }
-    A = Value::ofRef(heap_.oneByte(static_cast<unsigned char>(text[index])));
+    A = Value::ofInt(static_cast<unsigned char>(text[index]));
+    NEXT;
+  }
+  OP(SLICE_ARRAY) : {
+    auto* array = B.as<ArrayObject>();
+    int64_t from = C.asInt();
+    int64_t to = r[pc++->a()].asInt();
+    if (from < 0 || from > to || to > static_cast<int64_t>(array->items.size())) [[unlikely]] {
+      FAIL(rangeMessage(from, to, array->items.size(), "an array"));
+    }
+    SAVE_PC();
+    A = Value::ofRef(heap_.newSlice(array, from, to));
+    NEXT;
+  }
+  OP(SLICE_STRING) : {
+    auto* string = B.as<StringObject>();
+    int64_t from = C.asInt();
+    int64_t to = r[pc++->a()].asInt();
+    if (from < 0 || from > to || to > string->length) [[unlikely]] {
+      FAIL(rangeMessage(from, to, string->length, "a string"));
+    }
+    SAVE_PC();
+    A = Value::ofRef(heap_.newSlice(string, from, to));
     NEXT;
   }
   OP(CONCAT) : {
@@ -354,6 +394,10 @@ next:
   OP(TO_STRING) : {
     SAVE_PC();
     A = Value::ofRef(heap_.newString(toString(B, program_.types[in.c()])));
+    NEXT;
+  }
+  OP(CHAR_TO_STRING) : {
+    A = Value::ofRef(heap_.oneByte(static_cast<unsigned char>(B.bits())));
     NEXT;
   }
   OP(NEW_STRUCT) : {

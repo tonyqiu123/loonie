@@ -36,9 +36,13 @@ using Block = std::vector<StmtPtr>;
   X(Str, "str")            \
   X(Int, "int")            \
   X(Float, "float")        \
+  X(Char, "char")          \
+  X(Slice, "slice")        \
   X(Sqrt, "sqrt")          \
   X(Clock, "clock")
 
+// Slice is what `a[from..to]` becomes. `to` is left out for `a[from..]`. Programs
+// cannot call it by name.
 enum class Builtin {
 #define X(name, text) name,
   LOONIE_BUILTINS(X)
@@ -47,7 +51,7 @@ enum class Builtin {
 
 std::string_view spelling(Builtin builtin);
 
-struct IntLit { int64_t value; };
+struct IntLit { int64_t value; };  // also a char, see Expr::type
 struct FloatLit { double value; };
 struct BoolLit { bool value; };
 struct StringLit { std::string value; };
@@ -56,7 +60,7 @@ struct NilLit {};
 // A declared variable or function. The checker owns the symbols and links every
 // Name to one; later passes never look names up again.
 struct Symbol {
-  enum class Kind { Variable, LoopVariable, Function };
+  enum class Kind { Variable, LoopVariable, Constant, Function };
 
   std::string name;
   const Type* type = nullptr;
@@ -67,7 +71,8 @@ struct Symbol {
   bool captured = false;   // used by a function nested inside the declaring one
   bool assigned = false;   // assigned again after its declaration
 
-  // Set by the optimizer when the variable always holds this literal.
+  // The value of a `const`, set by the checker, which also puts it in place of every
+  // use. The optimizer sets it for a variable that always holds this literal.
   std::variant<std::monostate, IntLit, FloatLit, BoolLit, StringLit> constant;
 
   // Set by the compiler: where the value lives.

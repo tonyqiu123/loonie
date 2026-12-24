@@ -50,8 +50,12 @@ class Checker {
   // Declarations (declarations.cpp)
   void declareStructs(const syntax::Block& program);
   void declareFields(const syntax::StructStmt& decl, Type& type);
+  void declareConstants(const syntax::Block& program);
+  void declareConstant(const syntax::ConstStmt& decl);
   void declareFunctions(const syntax::Block& program);
   Symbol* declare(const syntax::Ident& name, const Type* type, Symbol::Kind kind);
+  // A variable that the program does not name.
+  Symbol* newSymbol(std::string name, const Type* type, Symbol::Kind kind, Loc loc);
   Symbol* lookup(const std::string& name);
   ExprPtr undefined(const syntax::Expr& e, const std::string& name);
   const Type* resolve(const syntax::Type& syntax);
@@ -61,13 +65,16 @@ class Checker {
   std::unique_ptr<Function> function(const syntax::Function& fn, const Type* type);
   Block statements(const syntax::Block& stmts);
   Block block(const syntax::Block& stmts);
+  // The body of a `for`, which may run zero times.
   Block loopBody(const syntax::Block& stmts);
   StmtNode check(const syntax::LetStmt& n, const syntax::Stmt& s);
+  StmtNode check(const syntax::ConstStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::AssignStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::ExprStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::IfStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::WhileStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::ForStmt& n, const syntax::Stmt& s);
+  StmtNode check(const syntax::ForEachStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::ReturnStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::BlockStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::BreakStmt& n, const syntax::Stmt& s);
@@ -84,12 +91,15 @@ class Checker {
   ExprPtr infer(const syntax::IntLit& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::FloatLit& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::BoolLit& n, const syntax::Expr& e, const Type* expected);
+  ExprPtr infer(const syntax::CharLit& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::StringLit& n, const syntax::Expr& e, const Type* expected);
+  ExprPtr infer(const syntax::Interpolation& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::NilLit& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::Name& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::Unary& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::Binary& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::Index& n, const syntax::Expr& e, const Type* expected);
+  ExprPtr infer(const syntax::Slice& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::Field& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::ArrayLit& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::ArrayFill& n, const syntax::Expr& e, const Type* expected);
@@ -102,6 +112,7 @@ class Checker {
                                  const std::vector<const Type*>& params);
   ExprPtr builtinCall(const syntax::Call& call, const syntax::Expr& e, Builtin builtin);
   const Type* builtinResult(Builtin builtin, const syntax::Call& call, std::vector<ExprPtr>& args);
+  ExprPtr toInt(const syntax::Expr& e, ExprPtr value);
 
   TypeTable& types_;
   bool repl_;
@@ -112,6 +123,8 @@ class Checker {
   std::vector<const Type*> returnTypes_;  // one per function being checked
   // The top-level functions of the current program.
   std::unordered_map<const syntax::Function*, Symbol*> functions_;
+
+  bool inConstant_ = false;  // in the value of a `const`
 
   // Can control reach the current statement? A return, break or continue turns it
   // off, and the end of an `if` turns it on again if one of the branches got there.
@@ -129,6 +142,12 @@ inline bool fits(const Type* got, const Type* want) {
 
 inline ExprPtr makeExpr(const syntax::Expr& e, const Type* type, ExprNode node) {
   return std::make_unique<Expr>(Expr{e.loc, e.range, type, std::move(node)});
+}
+
+inline Call builtinCallOf(Builtin builtin, ExprPtr first) {
+  Call call{Call::Target::Builtin, nullptr, {}, builtin};
+  call.args.push_back(std::move(first));
+  return call;
 }
 
 }  // namespace loonie

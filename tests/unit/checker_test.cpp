@@ -38,7 +38,7 @@ TEST(checker_infers_let_types) {
   CHECK_EQ(c.typeOf(0), "int");
   CHECK_EQ(c.typeOf(1), "[float]");
   CHECK_EQ(c.typeOf(2), "bool");
-  CHECK_EQ(c.typeOf(3), "string");
+  CHECK_EQ(c.typeOf(3), "char");
   CHECK_EQ(c.typeOf(4), "fn(int) -> [bool]");
   CHECK_EQ(c.typeOf(5), "[bool]");
   CHECK_EQ(c.typeOf(6), "[[int]]");
@@ -48,6 +48,37 @@ TEST(checker_makes_equal_types_one_pointer) {
   Checked c("let a = [1]; let b = [2, 3]; let f = fn(x: int) { }; let g = fn(y: int) { };");
   CHECK(c.let(0).symbol->type == c.let(1).symbol->type);
   CHECK(c.let(2).symbol->type == c.let(3).symbol->type);
+}
+
+TEST(checker_rewrites_shorthand) {
+  auto tree = [](const std::string& code) { return dumpTree(Checked(code).program); };
+  CHECK_EQ(tree("const N = 2 * 3; print(N);"), "Call print : void\n  Int 6 : int\n");
+  CHECK_EQ(tree("print(f\"{1}a\", ~5, int('a'));"),
+           "Call print : void\n"
+           "  Binary + : string\n"
+           "    Call str : string\n"
+           "      Int 1 : int\n"
+           "    String \"a\" : string\n"
+           "  Binary ^ : int\n"
+           "    Int 5 : int\n"
+           "    Int -1 : int\n"
+           "  Int 97 : int\n");
+  CHECK_EQ(tree("for c in \"ab\" { print(c); }"),
+           "Block\n"
+           "  Let items\n"
+           "    String \"ab\" : string\n"
+           "  For position\n"
+           "    Int 0 : int\n"
+           "    Call len : int\n"
+           "      Name items : string\n"
+           "    Do\n"
+           "      Let c\n"
+           "        Index : char\n"
+           "          Name items : string\n"
+           "          Name position : int\n"
+           "      Block\n"
+           "        Call print : void\n"
+           "          Name c : char\n");
 }
 
 TEST(checker_passes_types_down_to_nil_and_empty_arrays) {

@@ -10,58 +10,80 @@
 namespace loonie {
 
 // Every token kind and how it is written. Keywords are the entries whose text
-// starts with a letter, so adding a keyword means adding one line here.
-#define LOONIE_TOKENS(X) \
-  X(End, "")             \
-  X(Identifier, "")      \
-  X(Int, "")             \
-  X(Float, "")           \
-  X(String, "")          \
-  X(Let, "let")          \
-  X(Fn, "fn")            \
-  X(Struct, "struct")    \
-  X(If, "if")            \
-  X(Else, "else")        \
-  X(While, "while")      \
-  X(For, "for")          \
-  X(In, "in")            \
-  X(Break, "break")      \
-  X(Continue, "continue")\
-  X(Return, "return")    \
-  X(True, "true")        \
-  X(False, "false")      \
-  X(Nil, "nil")          \
-  X(LeftParen, "(")      \
-  X(RightParen, ")")     \
-  X(LeftBracket, "[")    \
-  X(RightBracket, "]")   \
-  X(LeftBrace, "{")      \
-  X(RightBrace, "}")     \
-  X(Comma, ",")          \
-  X(Colon, ":")          \
-  X(Semicolon, ";")      \
-  X(DotDot, "..")        \
-  X(Dot, ".")            \
-  X(Arrow, "->")         \
-  X(PlusEqual, "+=")     \
-  X(MinusEqual, "-=")    \
-  X(StarEqual, "*=")     \
-  X(SlashEqual, "/=")    \
-  X(PercentEqual, "%=")  \
-  X(Plus, "+")           \
-  X(Minus, "-")          \
-  X(Star, "*")           \
-  X(Slash, "/")          \
-  X(Percent, "%")        \
-  X(AndAnd, "&&")        \
-  X(OrOr, "||")          \
-  X(EqualEqual, "==")    \
-  X(BangEqual, "!=")     \
-  X(LessEqual, "<=")     \
-  X(GreaterEqual, ">=")  \
-  X(Less, "<")           \
-  X(Greater, ">")        \
-  X(Equal, "=")          \
+// starts with a letter, so adding a keyword means adding one line here. A symbol
+// comes before every symbol that it starts with, such as "<<=" before "<<".
+//
+// f"a {x} b {y} c" is five tokens: TextStart `f"a {`, x, TextMiddle `} b {`, y and
+// TextEnd `} c"`.
+#define LOONIE_TOKENS(X)         \
+  X(End, "")                     \
+  X(Identifier, "")              \
+  X(Int, "")                     \
+  X(Float, "")                   \
+  X(String, "")                  \
+  X(Char, "")                    \
+  X(TextStart, "")               \
+  X(TextMiddle, "")              \
+  X(TextEnd, "")                 \
+  X(Let, "let")                  \
+  X(Const, "const")              \
+  X(Fn, "fn")                    \
+  X(Struct, "struct")            \
+  X(If, "if")                    \
+  X(Else, "else")                \
+  X(While, "while")              \
+  X(For, "for")                  \
+  X(In, "in")                    \
+  X(Break, "break")              \
+  X(Continue, "continue")        \
+  X(Return, "return")            \
+  X(True, "true")                \
+  X(False, "false")              \
+  X(Nil, "nil")                  \
+  X(LeftParen, "(")              \
+  X(RightParen, ")")             \
+  X(LeftBracket, "[")            \
+  X(RightBracket, "]")           \
+  X(LeftBrace, "{")              \
+  X(RightBrace, "}")             \
+  X(Comma, ",")                  \
+  X(Colon, ":")                  \
+  X(Semicolon, ";")              \
+  X(DotDot, "..")                \
+  X(Dot, ".")                    \
+  X(Arrow, "->")                 \
+  X(PlusEqual, "+=")             \
+  X(MinusEqual, "-=")            \
+  X(StarEqual, "*=")             \
+  X(SlashEqual, "/=")            \
+  X(PercentEqual, "%=")          \
+  X(ShiftLeftEqual, "<<=")       \
+  X(ShiftRightZeroEqual, ">>>=") \
+  X(ShiftRightEqual, ">>=")      \
+  X(AndAnd, "&&")                \
+  X(OrOr, "||")                  \
+  X(AndEqual, "&=")              \
+  X(OrEqual, "|=")               \
+  X(CaretEqual, "^=")            \
+  X(Plus, "+")                   \
+  X(Minus, "-")                  \
+  X(Star, "*")                   \
+  X(Slash, "/")                  \
+  X(Percent, "%")                \
+  X(EqualEqual, "==")            \
+  X(BangEqual, "!=")             \
+  X(ShiftLeft, "<<")             \
+  X(ShiftRightZero, ">>>")       \
+  X(ShiftRight, ">>")            \
+  X(LessEqual, "<=")             \
+  X(GreaterEqual, ">=")          \
+  X(Less, "<")                   \
+  X(Greater, ">")                \
+  X(And, "&")                    \
+  X(Or, "|")                     \
+  X(Caret, "^")                  \
+  X(Tilde, "~")                  \
+  X(Equal, "=")                  \
   X(Bang, "!")
 
 enum class Tok {

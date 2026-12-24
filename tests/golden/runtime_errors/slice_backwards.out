@@ -1,0 +1,8 @@
+runtime error: the slice 2..1 is out of range for an array of length 3
+ --> slice_backwards.loonie:3:8
+  |
+3 | print(a[from..1]);
+  |        ^
+stack trace, most recent call first:
+  at script (slice_backwards.loonie:3:8)
+exit code 70

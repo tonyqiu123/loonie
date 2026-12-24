@@ -52,6 +52,23 @@ print(sum);
 10
 ```
 
+`for x in items` goes through an array, or through the chars of a string. With a second
+name, the first one is the position. The length is read once, before the first round.
+
+```loonie
+let words = ["one", "two", "three"];
+for i, word in words {
+  for c in word {
+    if c == 'o' { print(f"{i}: {word} has an o"); }
+  }
+}
+```
+
+```output
+0: one has an o
+1: two has an o
+```
+
 ## break and continue
 
 `break` leaves the innermost loop. `continue` starts its next round.

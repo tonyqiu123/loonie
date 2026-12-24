@@ -1,0 +1,3 @@
+fn next(c: char) -> char { return char(int(c) + 1); }
+print(int(next('\xfe')));
+print(next('\xff'));

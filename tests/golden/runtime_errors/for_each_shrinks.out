@@ -1,0 +1,10 @@
+1
+2
+runtime error: index 2 is out of range for an array of length 1
+ --> for_each_shrinks.loonie:3:10
+  |
+3 | for x in items {
+  |          ^~~~~
+stack trace, most recent call first:
+  at script (for_each_shrinks.loonie:3:10)
+exit code 70

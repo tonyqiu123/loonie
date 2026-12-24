@@ -1,0 +1,32 @@
+error[E302]: operator '+' cannot combine string and char
+ --> char_and_string.loonie:1:15
+  |
+1 | let s = "abc" + 'd';
+  |               ^
+  = help: use str(...) to turn the char into a string
+
+error[E302]: operator '==' cannot combine char and string
+ --> char_and_string.loonie:2:13
+  |
+2 | if "abc"[0] == "a" { print("yes"); }
+  |             ^~
+  = help: 'a' is a char and "a" is a string
+
+error[E302]: operator '+' does not work on char
+ --> char_and_string.loonie:3:11
+  |
+3 | print('a' + 'b', int("5"), char('a'));
+  |           ^
+
+error[E301]: 'int' converts a float or a char, but this is string
+ --> char_and_string.loonie:3:22
+  |
+3 | print('a' + 'b', int("5"), char('a'));
+  |                      ^~~
+
+error[E301]: the argument of 'char' must be int, but this is char
+ --> char_and_string.loonie:3:33
+  |
+3 | print('a' + 'b', int("5"), char('a'));
+  |                                 ^~~
+exit code 65

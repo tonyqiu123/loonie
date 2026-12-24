@@ -53,6 +53,26 @@ std::string floatToString(double value) {
   return text;
 }
 
+// With a quote, the text is shown the way a program would write it.
+void appendText(std::string& out, std::string_view text, char quote) {
+  if (!quote) {
+    out += text;
+    return;
+  }
+  out += quote;
+  for (char c : text) {
+    if (c == '\n') {
+      out += "\\n";
+    } else if (c == '\t') {
+      out += "\\t";
+    } else {
+      if (c == quote || c == '\\') out += '\\';
+      out += c;
+    }
+  }
+  out += quote;
+}
+
 void append(std::string& out, Value value, const Type* type, bool quoted, int depth) {
   switch (type->kind) {
     case Type::Kind::Error:
@@ -61,12 +81,14 @@ void append(std::string& out, Value value, const Type* type, bool quoted, int de
     case Type::Kind::Float: out += floatToString(value.asFloat()); break;
     case Type::Kind::Bool: out += value.asBool() ? "true" : "false"; break;
     case Type::Kind::Function: out += "<" + type->name + ">"; break;
-    case Type::Kind::String: {
-      if (quoted) out += '"';
-      out += value.as<StringObject>()->view();
-      if (quoted) out += '"';
+    case Type::Kind::Char: {
+      char byte = static_cast<char>(value.bits());
+      appendText(out, {&byte, 1}, quoted ? '\'' : '\0');
       break;
     }
+    case Type::Kind::String:
+      appendText(out, value.as<StringObject>()->view(), quoted ? '"' : '\0');
+      break;
     case Type::Kind::Array: {
       if (depth == kMaxPrintDepth) {
         out += "[...]";
@@ -177,6 +199,27 @@ StringObject* Heap::newConcat(StringObject* left, StringObject* right) {
   std::memcpy(buffer->bytes() + left->length, right->data, right->length);
   buffer->used = length;
   return create<StringObject>(0, buffer->bytes(), length, buffer);
+}
+
+StringObject* Heap::newSlice(StringObject* whole, int64_t from, int64_t to) {
+  int64_t length = to - from;
+  if (length == whole->length) return whole;
+  if (length == 1) return oneByte(static_cast<unsigned char>(whole->data[from]));
+  if (length < kSmallestBuffer) return newString(whole->view().substr(from, length));
+  prepare(sizeof(StringObject));
+  // The bytes belong to the owner of `whole`, or to `whole` itself.
+  Object* owner = whole->owner ? whole->owner : whole;
+  return create<StringObject>(0, whole->data + from, length, owner);
+}
+
+ArrayObject* Heap::newSlice(ArrayObject* whole, int64_t from, int64_t to) {
+  size_t extra = static_cast<size_t>(to - from) * sizeof(Value);
+  prepare(sizeof(ArrayObject) + extra);
+  auto* slice = create<ArrayObject>(0, whole->itemsAreRefs);
+  size_t before = sizeOf(slice);
+  slice->items.assign(whole->items.begin() + from, whole->items.begin() + to);
+  add(sizeOf(slice) - before);
+  return slice;
 }
 
 ArrayObject* Heap::newArray(bool itemsAreRefs) {

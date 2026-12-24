@@ -1,0 +1,3 @@
+const LIMIT: float = 5;
+const LIMIT = 5.0;
+fn f() { const X = 1; X += 1; }

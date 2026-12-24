@@ -1,0 +1,36 @@
+error[E111]: this is not a number in base 2
+ --> number_base.loonie:1:7
+  |
+1 | print(0b12);
+  |       ^~~~
+
+error[E111]: this is not a number in base 16
+ --> number_base.loonie:2:7
+  |
+2 | print(0x);
+  |       ^~
+
+error[E111]: this is not a number in base 2
+ --> number_base.loonie:3:7
+  |
+3 | print(0b);
+  |       ^~
+
+error[E104]: this number does not fit in a 64-bit int
+ --> number_base.loonie:4:7
+  |
+4 | print(0x1ffffffffffffffff);
+  |       ^~~~~~~~~~~~~~~~~~~
+
+error[E105]: expected ')' after the arguments, found '__0'
+ --> number_base.loonie:5:8
+  |
+5 | print(1__0);
+  |        ^~~
+
+error[E104]: this number does not fit in a 64-bit int
+ --> number_base.loonie:6:8
+  |
+6 | print(-9223372036854775809);
+  |        ^~~~~~~~~~~~~~~~~~~
+exit code 65

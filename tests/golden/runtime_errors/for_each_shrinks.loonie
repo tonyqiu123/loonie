@@ -1,0 +1,6 @@
+// The length is read once, so taking items away is an error.
+let items = [1, 2, 3];
+for x in items {
+  print(x);
+  pop(items);
+}

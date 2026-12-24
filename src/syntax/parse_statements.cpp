@@ -13,6 +13,12 @@ std::optional<BinaryOp> compoundOperator(Tok kind) {
     case Tok::StarEqual: return BinaryOp::Mul;
     case Tok::SlashEqual: return BinaryOp::Div;
     case Tok::PercentEqual: return BinaryOp::Mod;
+    case Tok::AndEqual: return BinaryOp::BitAnd;
+    case Tok::OrEqual: return BinaryOp::BitOr;
+    case Tok::CaretEqual: return BinaryOp::BitXor;
+    case Tok::ShiftLeftEqual: return BinaryOp::ShiftLeft;
+    case Tok::ShiftRightEqual: return BinaryOp::ShiftRight;
+    case Tok::ShiftRightZeroEqual: return BinaryOp::ShiftRightZero;
     default: return std::nullopt;
   }
 }
@@ -20,6 +26,7 @@ std::optional<BinaryOp> compoundOperator(Tok kind) {
 bool startsStatement(Tok kind) {
   switch (kind) {
     case Tok::Let:
+    case Tok::Const:
     case Tok::Fn:
     case Tok::Struct:
     case Tok::If:
@@ -181,6 +188,7 @@ StmtPtr Parser::statement(bool topLevel) {
   Loc loc = peek().loc;
   switch (peek().kind) {
     case Tok::Let: return letStatement();
+    case Tok::Const: return constStatement();
     case Tok::If: return ifStatement();
     case Tok::While: return whileStatement();
     case Tok::For: return forStatement();
@@ -221,6 +229,18 @@ StmtPtr Parser::letStatement() {
   return makeStmt(start, loc, std::move(let));
 }
 
+StmtPtr Parser::constStatement() {
+  Position start = begin();
+  advance();
+  ConstStmt constant{.name = identifier("after 'const'")};
+  if (accept(Tok::Colon)) constant.type = type();
+  expect(Tok::Equal, "in the const statement");
+  constant.init = expression();
+  semicolon("the const statement");
+  Loc loc = constant.name.loc;
+  return makeStmt(start, loc, std::move(constant));
+}
+
 StmtPtr Parser::ifStatement() {
   Nesting nesting(*this);
   Position start = begin();
@@ -248,14 +268,27 @@ StmtPtr Parser::whileStatement() {
 StmtPtr Parser::forStatement() {
   Position start = begin();
   advance();
-  ForStmt stmt{.name = identifier("after 'for'")};
+  Ident name = identifier("after 'for'");
+  Loc loc = name.loc;
+  std::optional<Ident> second;
+  if (accept(Tok::Comma)) second = identifier("after ','");
   expect(Tok::In, "after the loop variable");
-  stmt.from = expression();
-  expect(Tok::DotDot, "between the loop bounds");
-  stmt.to = expression();
-  stmt.body = block();
-  Loc loc = stmt.name.loc;
-  return makeStmt(start, loc, std::move(stmt));
+  ExprPtr first = expression();
+  if (!second && accept(Tok::DotDot)) {
+    ForStmt range{.name = std::move(name), .from = std::move(first), .to = {}, .body = {}};
+    range.to = expression();
+    range.body = block();
+    return makeStmt(start, loc, std::move(range));
+  }
+  ForEachStmt each{.items = std::move(first)};
+  if (second) {
+    each.index = std::move(name);
+    each.item = std::move(*second);
+  } else {
+    each.item = std::move(name);
+  }
+  each.body = block();
+  return makeStmt(start, loc, std::move(each));
 }
 
 StmtPtr Parser::returnStatement() {

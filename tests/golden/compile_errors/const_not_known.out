@@ -1,0 +1,35 @@
+error[E310]: the value of 'A' has to be known at compile time
+ --> const_not_known.loonie:2:11
+  |
+2 | const A = five();
+  |           ^~~~
+  = help: it can use literals, other constants and operators; use let for the rest
+
+error[E310]: the value of 'B' has to be known at compile time
+ --> const_not_known.loonie:3:13
+  |
+3 | const B = 1 / 0;
+  |             ^
+  = help: it can use literals, other constants and operators; use let for the rest
+
+error[E201]: undefined name 'number'
+ --> const_not_known.loonie:5:11
+  |
+5 | const C = number + 1;
+  |           ^~~~~~
+  = help: a constant can only use the constants above it
+
+error[E310]: the value of 'D' has to be known at compile time
+ --> const_not_known.loonie:6:11
+  |
+6 | const D = [1];
+  |           ^
+  = help: it can use literals, other constants and operators; use let for the rest
+
+error[E201]: undefined name 'LATER'
+ --> const_not_known.loonie:7:11
+  |
+7 | const E = LATER;
+  |           ^~~~~
+  = help: a constant can only use the constants above it
+exit code 65

@@ -23,6 +23,8 @@ namespace loonie {
   X(ExpectedType, "E107")         \
   X(CannotAssign, "E108")         \
   X(NotAtTopLevel, "E109")        \
+  X(BadCharLiteral, "E110")       \
+  X(BadNumber, "E111")            \
   X(UndefinedName, "E201")        \
   X(AlreadyDeclared, "E202")      \
   X(BuiltinName, "E203")          \
@@ -38,6 +40,7 @@ namespace loonie {
   X(NoValue, "E307")              \
   X(UnexpectedNil, "E308")        \
   X(CannotChange, "E309")         \
+  X(NotConstant, "E310")          \
   X(MissingReturn, "E401")        \
   X(MisplacedReturn, "E402")      \
   X(NotInALoop, "E403")           \

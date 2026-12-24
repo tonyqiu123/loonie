@@ -22,7 +22,7 @@ struct FieldInfo {
 struct Type {
   // Error is the type of an expression that has already been reported. It fits
   // everywhere, so one mistake gives one error. It never leaves the checker.
-  enum class Kind { Error, Void, Int, Float, Bool, String, Array, Function, Struct };
+  enum class Kind { Error, Void, Int, Float, Bool, Char, String, Array, Function, Struct };
 
   Kind kind;
   std::string name;                   // as written in source: "[int]", "fn(int) -> bool"
@@ -52,6 +52,7 @@ class TypeTable {
   const Type* const intType = add({.kind = Type::Kind::Int, .name = "int"});
   const Type* const floatType = add({.kind = Type::Kind::Float, .name = "float"});
   const Type* const boolType = add({.kind = Type::Kind::Bool, .name = "bool"});
+  const Type* const charType = add({.kind = Type::Kind::Char, .name = "char"});
   const Type* const stringType = add({.kind = Type::Kind::String, .name = "string"});
 
   const Type* array(const Type* element);

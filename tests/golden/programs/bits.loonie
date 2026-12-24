@@ -1,0 +1,38 @@
+print(6 & 3, 6 | 3, 6 ^ 3, ~6, ~-1);
+print(1 << 10, -16 >> 2, -16 >>> 60, 1 << 63, -1 >>> 1);
+// Only the low 6 bits of a shift count matter.
+print(1 << 64, 1 << 65, 256 >> 72, 1 << -1);
+
+// Bit operators bind tighter than comparisons, and shifts looser than + and -.
+let x = 5;
+print(x & 1 == 1, 1 << 2 + 1, 1 | 2 ^ 2 & 3, !(x & 4 == 0));
+
+let m = 0b1100;
+m &= 0b0110; print(m);
+m |= 1; print(m);
+m ^= 0xf; print(m);
+m <<= 3; print(m);
+m >>= 1; print(m);
+m >>>= 2; print(m);
+let items = [0xff];
+items[0] &= 0x0f;
+items[0] <<= 4;
+print(items);
+
+print(0xff, 0xDEADbeef, 0b1010_1010, 1_000_000, 1_0.2_5, 1_0e1_0);
+print(0xffff_ffff_ffff_ffff, -9223372036854775808, 9223372036854775807);
+
+// A hash that needs all 64 bits.
+fn hash(text: string) -> int {
+  let h = 0xcbf29ce484222325;
+  for c in text { h = (h ^ int(c)) * 0x100000001b3; }
+  return h;
+}
+print(hash(""), hash("a"), hash("loonie"));
+
+fn popcount(n: int) -> int {
+  let count = 0;
+  while n != 0 { count += n & 1; n >>>= 1; }
+  return count;
+}
+print(popcount(255), popcount(-1), popcount(0));

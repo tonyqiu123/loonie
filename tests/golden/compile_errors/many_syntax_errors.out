@@ -63,7 +63,7 @@ error[E103]: unknown escape
    |
 18 | let e = "a\qb" + 99999999999999999999;
    |           ^~
-   = help: the escapes are \n, \t, \" and \\
+   = help: the escapes are \n, \t, \r, \0, \", \', \\ and \x41 for the byte 0x41
 
 error[E104]: this number does not fit in a 64-bit int
   --> many_syntax_errors.loonie:18:18

@@ -1,0 +1,5 @@
+print(f"a {} b");
+print(f"a {1 2} b");
+print(f"a } b");
+print(f"a {1:3}");
+let ok = f"{"fine"}";

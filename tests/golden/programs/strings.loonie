@@ -4,7 +4,7 @@ print("a" == "a", "a" == "b", "a" != "b", greeting == "hello, world", "" == "");
 print("tab\tquote\" backslash\\ done");
 print(str(1) + str(2.5) + str(true) + str("text") + str([1, 2]));
 let reversed = "";
-for i in 0..len(greeting) { reversed = greeting[i] + reversed; }
+for i in 0..len(greeting) { reversed = str(greeting[i]) + reversed; }
 print(reversed);
 print(["quoted", "inside", "arrays"]);
 print("", len(""));

@@ -31,20 +31,26 @@ struct Ident {
 struct IntLit { int64_t value; };
 struct FloatLit { double value; };
 struct BoolLit { bool value; };
+struct CharLit { unsigned char value; };
 struct StringLit { std::string value; };
+// f"a {x} b": the texts before, between and after the values, one more than there
+// are values.
+struct Interpolation { std::vector<std::string> texts; std::vector<ExprPtr> values; };
 struct NilLit {};
 struct Name { std::string name; };
 struct Unary { UnaryOp op; ExprPtr operand; };
 struct Binary { BinaryOp op; ExprPtr left, right; };
 struct Call { ExprPtr callee; std::vector<ExprPtr> args; };
 struct Index { ExprPtr object, index; };
+struct Slice { ExprPtr object, from, to; };  // object[from..to]; both may be null
 struct Field { ExprPtr object; Ident name; };
 struct ArrayLit { std::vector<ExprPtr> items; };
 struct ArrayFill { ExprPtr value, count; };  // [value; count]
 struct Lambda { std::unique_ptr<Function> function; };
 
-using ExprNode = std::variant<IntLit, FloatLit, BoolLit, StringLit, NilLit, Name, Unary, Binary,
-                              Call, Index, Field, ArrayLit, ArrayFill, Lambda>;
+using ExprNode = std::variant<IntLit, FloatLit, BoolLit, CharLit, StringLit, Interpolation, NilLit,
+                              Name, Unary, Binary, Call, Index, Slice, Field, ArrayLit, ArrayFill,
+                              Lambda>;
 
 struct Expr {
   Loc loc;      // where errors point: the operator of a + b, the name in f(x)
@@ -75,6 +81,7 @@ struct Function {
 };
 
 struct LetStmt { Ident name; std::optional<Type> type; ExprPtr init; };
+struct ConstStmt { Ident name; std::optional<Type> type; ExprPtr init; };
 // `target = value`, or `target op= value` when `compound` is set.
 struct AssignStmt {
   struct Compound { BinaryOp op; Loc loc; };
@@ -85,6 +92,8 @@ struct ExprStmt { ExprPtr expr; };
 struct IfStmt { ExprPtr condition; Block thenBlock, elseBlock; };
 struct WhileStmt { ExprPtr condition; Block body; };
 struct ForStmt { Ident name; ExprPtr from, to; Block body; };
+// for item in items, or for index, item in items
+struct ForEachStmt { std::optional<Ident> index; Ident item; ExprPtr items; Block body; };
 struct ReturnStmt { ExprPtr value; };  // value may be null
 struct BlockStmt { Block body; };
 struct BreakStmt {};
@@ -92,8 +101,9 @@ struct ContinueStmt {};
 struct FnStmt { std::unique_ptr<Function> function; };
 struct StructStmt { Ident name; std::vector<Param> fields; };
 
-using StmtNode = std::variant<LetStmt, AssignStmt, ExprStmt, IfStmt, WhileStmt, ForStmt,
-                              ReturnStmt, BlockStmt, BreakStmt, ContinueStmt, FnStmt, StructStmt>;
+using StmtNode = std::variant<LetStmt, ConstStmt, AssignStmt, ExprStmt, IfStmt, WhileStmt, ForStmt,
+                              ForEachStmt, ReturnStmt, BlockStmt, BreakStmt, ContinueStmt, FnStmt,
+                              StructStmt>;
 
 struct Stmt {
   Loc loc;  // the declared name if there is one, or else the first token

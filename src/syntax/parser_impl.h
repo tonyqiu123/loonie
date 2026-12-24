@@ -68,6 +68,7 @@ class Parser {
   Block block();
   StmtPtr statement(bool topLevel);
   StmtPtr letStatement();
+  StmtPtr constStatement();
   StmtPtr ifStatement();
   StmtPtr whileStatement();
   StmtPtr forStatement();
@@ -86,9 +87,13 @@ class Parser {
   ExprPtr prefix();
   ExprPtr infix(ExprPtr left);
   ExprPtr arrayLiteral(Position begin, Loc loc);
+  ExprPtr indexOrSlice(ExprPtr object, Loc loc);
+  ExprPtr interpolation();
   std::vector<ExprPtr> expressions(Tok close, std::string_view where);
-  int64_t intValue(const Token& token);
+  int64_t intValue(const Token& token, bool isNegative = false);
   std::string stringValue(const Token& token);
+  unsigned char charValue(const Token& token);
+  std::string unescape(const Token& token, size_t from, size_t to, bool hasHoles);
 
   const std::vector<Token>& tokens_;
   Diagnostics& diagnostics_;

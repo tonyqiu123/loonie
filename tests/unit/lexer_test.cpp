@@ -75,7 +75,30 @@ TEST(lexer_keeps_escaped_quotes_inside_strings) {
 TEST(lexer_rejects_unknown_characters) {
   CHECK_EQ(errorOf("a $ b"), "unexpected character '$'");
   CHECK_EQ(errorOf(std::string("a\0b", 3)), "unexpected byte 0x00");
-  CHECK_EQ(errorOf("a & b"), "unexpected character '&'");
+}
+
+TEST(lexer_splits_interpolated_strings) {
+  Lexed lexed(R"(f"a {x + {1}} b {"}"} c" f"none" f"{f"{y}"}")");
+  std::vector<Tok> expected = {
+      Tok::TextStart, Tok::Identifier, Tok::Plus,       Tok::LeftBrace, Tok::Int,
+      Tok::RightBrace, Tok::TextMiddle, Tok::String,    Tok::TextEnd,   Tok::String,
+      Tok::TextStart, Tok::TextStart,  Tok::Identifier, Tok::TextEnd,   Tok::TextEnd,
+      Tok::End};
+  std::vector<Tok> kinds;
+  for (const Token& token : lexed.tokens) kinds.push_back(token.kind);
+  CHECK(kinds == expected);
+  CHECK(lexed.diagnostics.empty());
+}
+
+TEST(lexer_takes_the_longest_symbol) {
+  CHECK_EQ(texts("a>>>=b>>>c>>=d>>e>=f"), "a >>>= b >>> c >>= d >> e >= f");
+  CHECK_EQ(texts("a&&b&=c&d||e|=f|g"), "a && b &= c & d || e |= f | g");
+  CHECK_EQ(texts("g^=h^i<<=j<<k"), "g ^= h ^ i <<= j << k");
+}
+
+TEST(lexer_reads_numbers) {
+  CHECK_EQ(texts("1_000 1__0 0xfF_f 0b1_0 1_0.5_0e1_0 1..2 1._5"),
+           "1_000 1 __0 0xfF_f 0b1_0 1_0.5_0e1_0 1 .. 2 1 . _5");
 }
 
 TEST(lexer_goes_on_after_an_error) {

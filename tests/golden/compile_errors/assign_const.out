@@ -1,0 +1,7 @@
+error[E309]: cannot assign to a constant
+ --> assign_const.loonie:2:1
+  |
+2 | LIMIT = 6;
+  | ^~~~~
+  = help: declare it with let
+exit code 65

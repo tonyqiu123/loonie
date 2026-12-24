@@ -10,6 +10,7 @@ names stand for the same array.
 | `[1, 2, 3]` | an array with these items |
 | `[0; n]` | `n` copies of one value |
 | `a[i]` | the item at `i`, from 0; outside of the array it is a run-time error |
+| `a[from..to]` | a new array with these items; both ends can be left out |
 | `len(a)`, `push(a, x)`, `pop(a)` | length, add at the end, take from the end |
 
 ```loonie
@@ -29,6 +30,19 @@ print(primes, len(primes));
 
 ```output
 [2, 3, 5, 7, 11, 13, 17, 19, 23, 29] 10
+```
+
+A slice is a copy, so the original does not see a change to it:
+
+```loonie
+let items = [1, 2, 3, 4];
+let middle = items[1..3];
+middle[0] = 20;
+print(items, middle, items[..1], items[3..]);
+```
+
+```output
+[1, 2, 3, 4] [20, 3] [1] [4]
 ```
 
 ```loonie

@@ -125,7 +125,11 @@ class Heap {
   StringObject* newConcat(StringObject* left, StringObject* right);
   // The string that is just this byte. All 256 exist from the start.
   StringObject* oneByte(unsigned char byte) { return &oneByteStrings_[byte]; }
+  // `whole`[from..to], which must be inside. A long slice shares the bytes.
+  StringObject* newSlice(StringObject* whole, int64_t from, int64_t to);
   ArrayObject* newArray(bool itemsAreRefs);
+  // A new array with a copy of the items whole[from..to].
+  ArrayObject* newSlice(ArrayObject* whole, int64_t from, int64_t to);
   StructObject* newStruct(const Type* type);
   ClosureObject* newClosure(const Proto* proto);
   CellObject* newCell(Value value, bool isRef);
@@ -140,7 +144,7 @@ class Heap {
 
  private:
   static constexpr size_t kFirstCollection = 1 << 20;  // 1 MiB
-  // Shorter results of newConcat are copied and get no buffer to grow in.
+  // Shorter results of newConcat and newSlice are copied and share nothing.
   static constexpr int64_t kSmallestBuffer = 64;
 
   template <typename T, typename... Args>

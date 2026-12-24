@@ -1,0 +1,22 @@
+error[E301]: the value of 'LIMIT' must be float, but this is int
+ --> const_type.loonie:1:22
+  |
+1 | const LIMIT: float = 5;
+  |                      ^
+  = help: use float(...) to convert an int
+
+error[E202]: 'LIMIT' is already declared in this scope
+ --> const_type.loonie:2:7
+  |
+1 | const LIMIT: float = 5;
+  |       ----- first declared here
+2 | const LIMIT = 5.0;
+  |       ^~~~~
+
+error[E309]: cannot assign to a constant
+ --> const_type.loonie:3:23
+  |
+3 | fn f() { const X = 1; X += 1; }
+  |                       ^
+  = help: declare it with let
+exit code 65

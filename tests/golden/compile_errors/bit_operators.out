@@ -1,0 +1,31 @@
+error[E302]: operator '&' does not work on float
+ --> bit_operators.loonie:1:11
+  |
+1 | print(1.5 & 1.0);
+  |           ^
+
+error[E302]: operator '~' does not work on float
+ --> bit_operators.loonie:2:7
+  |
+2 | print(~2.5);
+  |       ^
+
+error[E302]: operator '|' does not work on bool
+ --> bit_operators.loonie:3:12
+  |
+3 | print(true | false);
+  |            ^
+
+error[E302]: operator '<<' cannot combine int and float
+ --> bit_operators.loonie:4:9
+  |
+4 | print(1 << 2.0);
+  |         ^~
+  = help: there are no implicit conversions: use float(...) or int(...)
+
+error[E302]: operator '>>' does not work on float
+ --> bit_operators.loonie:6:3
+  |
+6 | x >>= 1.0;
+  |   ^~~
+exit code 65

@@ -1,0 +1,47 @@
+// Arrays, with and without the position.
+for word in ["a", "bb", "ccc"] { print(word, len(word)); }
+for i, word in ["x", "y"] { print(i, word); }
+
+// The characters of a string.
+for i, c in "loonie" {
+  if c == 'o' { continue; }
+  if c == 'e' { break; }
+  print(i, c);
+}
+for nothing in "" { print("never", nothing); }
+
+// The items are evaluated once, and so is the length.
+fn numbers() -> [int] { print("once"); return [1, 2, 3]; }
+let grown = numbers();
+for x in grown { push(grown, x * 10); }
+print(grown);
+
+// The array itself stays shared, so a change to a later item is seen.
+let changing = [1, 1, 1];
+for i, x in changing {
+  if i + 1 < len(changing) { changing[i + 1] = x * 2; }
+}
+print(changing);
+
+// Each round has its own variables.
+let closures: [fn() -> int] = [];
+for i, v in [10, 20, 30] { push(closures, fn() -> int { return i * v; }); }
+for f in closures { print(f()); }
+
+// Nested, over the same array, and in a function that returns from the middle.
+let grid = [[1, 2], [3, 4]];
+let total = 0;
+for row in grid { for cell in row { total += cell; } }
+for a in grid[0] { for b in grid[0] { total += a * b; } }
+print(total);
+fn find(text: string, wanted: char) -> int {
+  for i, c in text { if c == wanted { return i; } }
+  return -1;
+}
+print(find("compiler", 'p'), find("compiler", 'z'));
+
+// Structs are shared with the array.
+struct Counter { count: int }
+let counters = [Counter(1), Counter(2)];
+for c in counters { c.count += 1; }
+print(counters);

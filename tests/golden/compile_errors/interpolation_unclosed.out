@@ -1,0 +1,18 @@
+error[E102]: this string has no closing '"'
+ --> interpolation_unclosed.loonie:1:22
+  |
+1 | fn f() { print(f"a {1"); }
+  |                      ^~~~~
+
+error[E102]: this string has no closing '"'
+ --> interpolation_unclosed.loonie:2:22
+  |
+2 | fn g() { print(f"a {1} b); }
+  |                      ^~~~~~~
+
+error[E110]: this character has no closing "'"
+ --> interpolation_unclosed.loonie:3:10
+  |
+3 | print(f"{'");
+  |          ^~~~
+exit code 65

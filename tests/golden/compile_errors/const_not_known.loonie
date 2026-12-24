@@ -1,0 +1,9 @@
+fn five() -> int { return 5; }
+const A = five();
+const B = 1 / 0;
+let number = 1;
+const C = number + 1;
+const D = [1];
+const E = LATER;
+const LATER = 1;
+print(A + 1, B, C, D, E);

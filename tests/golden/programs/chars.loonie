@@ -1,0 +1,33 @@
+let c = 'a';
+print(c, ['a', '\n', '\'', '"', '\\'], ["a\"b\\\n\t"]);
+print("abc"[1], "abc"[1] == 'b', 'a' < 'b', 'b' <= 'a', 'z' > 'a', 'a' != 'a');
+print(int('a'), char(98), char(int('a') + 2), str('x') + "yz", int("\xff"[0]));
+print("tab\tand\x41\0end"[7], len("\0\r\x00"));
+
+fn isDigit(c: char) -> bool { return c >= '0' && c <= '9'; }
+fn parse(text: string) -> int {
+  let value = 0;
+  for c in text { if isDigit(c) { value = value * 10 + int(c) - int('0'); } }
+  return value;
+}
+print(parse("1_234 dollars"));
+
+fn upper(text: string) -> string {
+  let out = "";
+  for c in text { out += str(if_upper(c)); }
+  return out;
+}
+fn if_upper(c: char) -> char {
+  if c >= 'a' && c <= 'z' { return char(int(c) - 32); }
+  return c;
+}
+print(upper("loonie 2!"));
+
+// Chars in arrays, structs, closures and as arguments.
+struct Cell { mark: char, count: int }
+let cells = [Cell('x', 1), Cell(' ', 0)];
+cells[1].mark = 'o';
+let filled = ['.'; 3];
+filled[1] = '#';
+let last = fn() -> char { return cells[1].mark; };
+print(cells, filled, last());

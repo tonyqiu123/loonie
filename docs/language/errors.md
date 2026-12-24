@@ -51,7 +51,7 @@ error[E103]: unknown escape
   |
 1 | print("C:\temp\quotes");
   |               ^~
-  = help: the escapes are \n, \t, \" and \\
+  = help: the escapes are \n, \t, \r, \0, \", \', \\ and \x41 for the byte 0x41
 ```
 
 ## E104: a number that is too big
@@ -141,6 +141,37 @@ error[E109]: a struct can only be declared at the top level
   |
 1 | fn f() { struct Point { x: int } }
   |          ^~~~~~
+```
+
+## E110: a wrong character literal
+
+A char is one byte. Letters outside of ASCII take several, so they need a string.
+
+```loonie
+let c = 'ab';
+```
+
+```output
+error[E110]: a character literal holds exactly one byte
+ --> example.loonie:1:9
+  |
+1 | let c = 'ab';
+  |         ^~~~
+  = help: use a string for more than one: "..."
+```
+
+## E111: a digit that the base does not have
+
+```loonie
+let flags = 0b102;
+```
+
+```output
+error[E111]: this is not a number in base 2
+ --> example.loonie:1:13
+  |
+1 | let flags = 0b102;
+  |             ^~~~~
 ```
 
 ## E201: an undefined name
@@ -367,7 +398,7 @@ error[E308]: only structs can be nil, but int is expected here
 
 ## E309: something that cannot change
 
-Functions, loop variables and the bytes of a string are fixed.
+Constants, functions, loop variables and the bytes of a string are fixed.
 
 ```loonie
 for i in 0..3 { i += 1; }
@@ -380,6 +411,22 @@ error[E309]: cannot assign to loop variable 'i'
 1 | for i in 0..3 { i += 1; }
   |                 ^
   = help: copy it into a new variable, or use a while loop
+```
+
+## E310: a constant that is not known at compile time
+
+```loonie
+fn five() -> int { return 5; }
+const LIMIT = five();
+```
+
+```output
+error[E310]: the value of 'LIMIT' has to be known at compile time
+ --> example.loonie:2:15
+  |
+2 | const LIMIT = five();
+  |               ^~~~
+  = help: it can use literals, other constants and operators; use let for the rest
 ```
 
 ## E401: a path without a return

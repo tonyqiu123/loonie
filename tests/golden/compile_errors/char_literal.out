@@ -1,0 +1,27 @@
+error[E110]: a character literal holds exactly one byte
+ --> char_literal.loonie:1:7
+  |
+1 | print('ab');
+  |       ^~~~
+  = help: use a string for more than one: "..."
+
+error[E110]: a character literal holds exactly one byte
+ --> char_literal.loonie:2:7
+  |
+2 | print('');
+  |       ^~
+
+error[E103]: unknown escape
+ --> char_literal.loonie:3:8
+  |
+3 | print('\q');
+  |        ^~
+  = help: the escapes are \n, \t, \r, \0, \", \', \\ and \x41 for the byte 0x41
+
+error[E110]: a character literal holds exactly one byte
+ --> char_literal.loonie:4:7
+  |
+4 | print('é');
+  |       ^~~
+  = help: use a string for more than one: "..."
+exit code 65

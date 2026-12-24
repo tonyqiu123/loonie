@@ -1,0 +1,4 @@
+print('ab');
+print('');
+print('\q');
+print('é');

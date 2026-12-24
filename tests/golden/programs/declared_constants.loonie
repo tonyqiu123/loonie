@@ -1,0 +1,24 @@
+const WIDTH = 8;
+const HEIGHT = WIDTH * 2 + 1;
+const NAME: string = "loon" + "ie";
+const DEBUG = false;
+const EMPTY = ' ';
+const HALF = float(WIDTH) / 2.0;
+const BIG = WIDTH > 5 && !DEBUG;
+const CODE = int('0');
+
+print(WIDTH, HEIGHT, NAME, DEBUG, [EMPTY], HALF, BIG, CODE);
+
+// A function can use them, wherever it is, and a block can have its own.
+fn area() -> int {
+  const MARGIN = 1;
+  let inner = fn() -> int { return (WIDTH - MARGIN) * HEIGHT; };
+  return inner();
+}
+print(area());
+{
+  const WIDTH = 3;
+  print(WIDTH);
+}
+print(WIDTH, late());
+fn late() -> string { return NAME; }

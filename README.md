@@ -13,8 +13,8 @@ fn vwap() -> fn(float, int) -> float {
   let value = 0.0;
   let volume = 0;
   return fn(price: float, size: int) -> float {
-    value = value + price * float(size);
-    volume = volume + size;
+    value += price * float(size);
+    volume += size;
     return value / float(volume);
   };
 }
@@ -22,7 +22,7 @@ fn vwap() -> fn(float, int) -> float {
 fn countAbove(book: Order, price: float) -> int {
   let count = 0;
   while book != nil {
-    if book.price > price { count = count + 1; }
+    if book.price > price { count += 1; }
     book = book.next;
   }
   return count;
@@ -31,9 +31,9 @@ fn countAbove(book: Order, price: float) -> int {
 let prices = [101.5, 99.0, 100.25];  // the type is inferred: [float]
 let trade = vwap();
 let book: Order = nil;
-for i in 0..len(prices) {
-  book = Order(i, prices[i], book);
-  print("trade", i, "vwap", trade(prices[i], 10 * (i + 1)));
+for i, price in prices {
+  book = Order(i, price, book);
+  print(f"trade {i} vwap {trade(price, 10 * (i + 1))}");
 }
 print("above 100:", countAbove(book, 100.0));
 print(book);
@@ -77,7 +77,7 @@ error[E301]: argument 1 of 'half' must be float, but this is int
  Tree optimizer   optimizer.cpp   constant folding, dead code removal       (can be off)
      |
      v
- Compiler         compiler.cpp    tree to register bytecode
+ Compiler         compile/        tree to register bytecode
      |
      v
  Peephole pass    peephole.cpp    short instruction patterns to cheaper ones (can be off)
@@ -91,13 +91,15 @@ error[E301]: argument 1 of 'half' must be float, but this is int
 
 ## The language
 
-- Types: `int` (64 bits, wraps around), `float`, `bool`, `string`, arrays `[T]`, structs,
-  and functions `fn(T) -> R`. A struct variable can be `nil`.
-- `let` infers its type. Function parameters and return types are written out.
-- `if`, `while`, `for i in a..b`, `break`, `continue`, `return`, blocks, and `&&` and `||`
-  that stop early. `x += 1` works on variables, array items and fields.
+- Types: `int` (64 bits, wraps around), `float`, `bool`, `char` (one byte), `string`, arrays
+  `[T]`, structs, and functions `fn(T) -> R`. A struct variable can be `nil`.
+- `let` infers its type, and `const` is known at compile time. Function parameters and return
+  types are written out.
+- `if`, `while`, `for i in a..b`, `for x in items`, `break`, `continue`, `return`, blocks,
+  and `&&` and `||` that stop early. `x += 1` works on variables, array items and fields.
+- Text with values in it, `f"{n} items"`, and slices `s[a..b]` of strings and arrays.
 - Functions are values. They can be nested, and closures share the variables they capture.
-- Builtins: `print`, `len`, `push`, `pop`, `str`, `int`, `float`, `sqrt`, `clock`.
+- Builtins: `print`, `len`, `push`, `pop`, `str`, `int`, `float`, `char`, `sqrt`, `clock`.
 - `[0; n]` makes an array of `n` zeros. `Point(1.0, 2.0)` makes a struct.
 
 The [language guide](docs/language/README.md) has all of it, with examples that are run as

@@ -72,6 +72,7 @@ ExprPtr Checker::builtinCall(const syntax::Call& call, const syntax::Expr& e, Bu
   }
   Call result{Call::Target::Builtin, nullptr, {}, builtin};
   const Type* type = builtinResult(builtin, call, result.args);
+  if (builtin == Builtin::Int) return toInt(e, std::move(result.args[0]));
   return makeExpr(e, type, std::move(result));
 }
 
@@ -113,12 +114,28 @@ const Type* Checker::builtinResult(Builtin builtin, const syntax::Call& call,
     }
     case Builtin::Pop: return takeArray();
     case Builtin::Str: args.push_back(infer(*call.args[0])); return types_.stringType;
-    case Builtin::Int: take(types_.floatType); return types_.intType;
+    case Builtin::Int: args.push_back(infer(*call.args[0])); return types_.intType;
     case Builtin::Float: take(types_.intType); return types_.floatType;
+    case Builtin::Char: take(types_.intType); return types_.charType;
     case Builtin::Sqrt: take(types_.floatType); return types_.floatType;
     case Builtin::Clock: return types_.floatType;
+    case Builtin::Slice: break;  // has a syntax of its own
   }
   return types_.errorType;
+}
+
+// int(value). A char is stored as its number already, so only the type changes.
+ExprPtr Checker::toInt(const syntax::Expr& e, ExprPtr value) {
+  const Type* type = value->type;
+  if (type->is(Kind::Char)) {
+    value->type = types_.intType;
+    return value;
+  }
+  if (!type->is(Kind::Float) && !type->hasError) {
+    error({Code::WrongType, value->loc,
+           std::format("'int' converts a float or a char, but this is {}", type->name)});
+  }
+  return makeExpr(e, types_.intType, builtinCallOf(Builtin::Int, std::move(value)));
 }
 
 }  // namespace loonie

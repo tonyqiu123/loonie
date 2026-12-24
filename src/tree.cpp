@@ -64,7 +64,9 @@ class Dumper {
     });
   }
 
-  void dump(const IntLit& n) { line(std::format("Int {}", n.value)); }
+  void dump(const IntLit& n) {
+    line(std::format("{} {}", type_ == "char" ? "Char" : "Int", n.value));
+  }
   void dump(const FloatLit& n) { line(std::format("Float {}", n.value)); }
   void dump(const BoolLit& n) { line(std::format("Bool {}", n.value)); }
   void dump(const StringLit& n) { line(std::format("String \"{}\"", n.value)); }

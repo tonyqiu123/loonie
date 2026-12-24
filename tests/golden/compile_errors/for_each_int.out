@@ -1,0 +1,13 @@
+error[E305]: cannot loop over int
+ --> for_each_int.loonie:1:10
+  |
+1 | for i in 5 { print(i); }
+  |          ^
+  = help: write a range, as in for i in 0..n
+
+error[E305]: cannot loop over bool
+ --> for_each_int.loonie:2:13
+  |
+2 | for i, x in true { print(i, x); }
+  |             ^~~~
+exit code 65

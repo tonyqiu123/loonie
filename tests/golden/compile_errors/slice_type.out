@@ -1,0 +1,25 @@
+error[E305]: cannot take a slice of int
+ --> slice_type.loonie:1:7
+  |
+1 | print(5[1..2]);
+  |       ^
+
+error[E301]: the start of the slice must be int, but this is string
+ --> slice_type.loonie:2:13
+  |
+2 | print("abc"["a"..2.0]);
+  |             ^~~
+
+error[E301]: the end of the slice must be int, but this is float
+ --> slice_type.loonie:2:18
+  |
+2 | print("abc"["a"..2.0]);
+  |                  ^~~
+  = help: use int(...) to convert a float, which drops the fraction
+
+error[E302]: operator '==' does not work on [int]
+ --> slice_type.loonie:3:20
+  |
+3 | print([1, 2][0..1] == [1]);
+  |                    ^~
+exit code 65

@@ -1,0 +1,6 @@
+error[E110]: this character has no closing "'"
+ --> char_unclosed.loonie:1:9
+  |
+1 | let c = 'x;
+  |         ^~~
+exit code 65

@@ -13,6 +13,11 @@ struct Fixture {
               for (Object* root : roots) heap.mark(root);
             },
             {}};
+
+  // Long enough to get a buffer of its own: `length` times 'a', and then 'b'.
+  StringObject* inBuffer(size_t length) {
+    return heap.newConcat(heap.newString(std::string(length, 'a')), heap.oneByte('b'));
+  }
 };
 
 }  // namespace
@@ -109,7 +114,7 @@ TEST(heap_appends_in_place) {
 
 TEST(heap_copies_when_two_strings_grow_from_one) {
   Fixture f;
-  StringObject* base = f.heap.newConcat(f.heap.newString(std::string(100, 'a')), f.heap.oneByte('b'));
+  StringObject* base = f.inBuffer(100);
   StringObject* first = f.heap.newConcat(base, f.heap.oneByte('1'));
   StringObject* second = f.heap.newConcat(base, f.heap.oneByte('2'));
   CHECK(first->data == base->data);
@@ -121,14 +126,14 @@ TEST(heap_copies_when_two_strings_grow_from_one) {
 
 TEST(heap_appends_a_string_to_itself) {
   Fixture f;
-  StringObject* text = f.heap.newConcat(f.heap.newString(std::string(99, 'a')), f.heap.oneByte('b'));
+  StringObject* text = f.inBuffer(99);
   StringObject* twice = f.heap.newConcat(text, text);
   CHECK_EQ(twice->view(), std::string(99, 'a') + "b" + std::string(99, 'a') + "b");
 }
 
 TEST(heap_keeps_a_buffer_while_a_string_uses_it) {
   Fixture f;
-  StringObject* text = f.heap.newConcat(f.heap.newString(std::string(100, 'a')), f.heap.oneByte('b'));
+  StringObject* text = f.inBuffer(100);
   f.roots.push_back(text);
   f.heap.collect();
   CHECK_EQ(f.heap.stats().objectsFreed, 1u);  // the 100 bytes on the left
@@ -148,4 +153,59 @@ TEST(heap_builds_a_long_string_in_linear_space) {
   CHECK_EQ(static_cast<StringObject*>(f.roots[0])->length, 100000);
   // Without shared buffers this would have taken 5 GB in total.
   CHECK(f.heap.stats().peakBytes < 3000000);
+}
+
+TEST(heap_copies_a_short_slice) {
+  Fixture f;
+  StringObject* text = f.heap.newString(std::string(100, 'a') + "bcd");
+  StringObject* end = f.heap.newSlice(text, 100, 103);
+  f.roots.push_back(end);
+  f.heap.collect();
+  CHECK_EQ(f.heap.stats().objectsFreed, 1u);  // `text`, which nobody needs any more
+  CHECK_EQ(end->view(), "bcd");
+  CHECK(f.heap.newSlice(end, 0, 3) == end);
+  CHECK(f.heap.newSlice(end, 1, 2) == f.heap.oneByte('c'));
+}
+
+TEST(heap_shares_the_bytes_of_a_long_slice) {
+  Fixture f;
+  StringObject* text = f.heap.newString(std::string(100, 'a') + std::string(100, 'b'));
+  StringObject* part = f.heap.newSlice(text, 50, 150);
+  StringObject* inner = f.heap.newSlice(part, 10, 90);
+  CHECK(inner->data == text->data + 60);
+  f.roots.push_back(inner);
+  f.heap.collect();
+  // `inner` keeps the owner of the bytes, and not the slice it was made from.
+  CHECK_EQ(f.heap.stats().objectsFreed, 1u);
+  CHECK_EQ(inner->view(), std::string(40, 'a') + std::string(40, 'b'));
+  f.roots.clear();
+  f.heap.collect();
+  CHECK_EQ(f.heap.stats().bytes, 0u);
+}
+
+TEST(heap_never_appends_into_the_text_behind_a_slice) {
+  Fixture f;
+  StringObject* text = f.inBuffer(100);
+  StringObject* start = f.heap.newSlice(text, 0, 80);
+  StringObject* longer = f.heap.newConcat(start, f.heap.oneByte('c'));
+  CHECK_EQ(longer->view(), std::string(80, 'a') + "c");
+  CHECK_EQ(text->view(), std::string(100, 'a') + "b");
+  // A slice that ends where the buffer ends can go on there.
+  StringObject* end = f.heap.newSlice(text, 20, 101);
+  CHECK(f.heap.newConcat(end, f.heap.oneByte('d'))->data == end->data);
+  CHECK_EQ(text->length, 101);
+}
+
+TEST(heap_copies_a_slice_of_an_array) {
+  Fixture f;
+  ArrayObject* array = f.heap.newArray(false);
+  f.roots.push_back(array);
+  for (int i = 0; i < 10; ++i) f.heap.push(array, Value::ofInt(i));
+  ArrayObject* slice = f.heap.newSlice(array, 2, 5);
+  slice->items[0] = Value::ofInt(99);
+  CHECK_EQ(slice->items.size(), 3u);
+  CHECK_EQ(array->items[2].asInt(), 2);
+  f.roots.clear();
+  f.heap.collect();
+  CHECK_EQ(f.heap.stats().bytes, 0u);
 }

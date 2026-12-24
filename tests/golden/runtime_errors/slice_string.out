@@ -1,0 +1,9 @@
+hort
+runtime error: the slice 2..9 is out of range for a string of length 5
+ --> slice_string.loonie:3:8
+  |
+3 | print(s[2..9]);
+  |        ^
+stack trace, most recent call first:
+  at script (slice_string.loonie:3:8)
+exit code 70

@@ -1,0 +1,18 @@
+let who = "you";
+let n = 3;
+print(f"hi {who}, {n} + 1 = {n + 1}");
+print(f"plain", f"", f"{n}", f"{who}{n}");
+
+// Everything that str takes.
+struct Point { x: int, y: float }
+print(f"{1.5} {true} {'c'} {[1, 2]} {["a"]} {Point(1, 2.0)}");
+
+// Braces, escapes, and strings inside of the values.
+print(f"{{{n}}} {{}} \"{who}\"\ttab");
+print(f"{"in" + "side"} {f"{f"{n}"}!"} {len("}{")}");
+let f = fn(x: int) -> int { return x * 2; };
+print(f"{f(4)} {fn() -> int { return 5; }()}");
+
+let line = "";
+for i in 0..30 { line = f"{line}{i};"; }
+print(line);

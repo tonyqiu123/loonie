@@ -28,7 +28,7 @@ CLEAN_EXITS = (0, 65, 70)  # success, compile error, run-time error
 class Generator:
     """Builds one random, type-correct program that always ends."""
 
-    TYPES = ["int", "float", "bool", "string", "[int]", "[string]", "Pair", "fn(int) -> int"]
+    TYPES = ["int", "float", "bool", "char", "string", "[int]", "[string]", "Pair", "fn(int) -> int"]
 
     def __init__(self, rng):
         self.rng = rng
@@ -50,13 +50,16 @@ class Generator:
     def literal(self, type_):
         r = self.rng
         if type_ == "int":
-            return str(r.choice([0, 1, 2, 3, 7, 100, 127, 128, 129, 32767, 32768, 9223372036854775807, r.randrange(1000)]))
+            return str(r.choice([0, 1, 2, 3, 7, 100, 127, 128, 129, 32767, 32768, 9223372036854775807,
+                                 "0xff", "0b101", "1_000", r.randrange(1000)]))
         if type_ == "float":
             return r.choice(["0.0", "1.0", "0.5", "2.25", "1e300", "0.1", "3.0"])
         if type_ == "bool":
             return r.choice(["true", "false"])
+        if type_ == "char":
+            return r.choice(["'a'", "'0'", "'\\''", "'\\xff'"])
         if type_ == "string":
-            return r.choice(['""', '"a"', '"loonie"', '"\\n"'])
+            return r.choice(['""', '"a"', '"loonie"', '"\\n"', '"' + "0123456789" * 7 + '"'])
         if type_ == "[int]":
             return "[" + ", ".join(self.literal("int") for _ in range(r.randint(1, 4))) + "]"
         if type_ == "[string]":
@@ -97,7 +100,9 @@ class Generator:
             return r.choice([
                 lambda: f"({e('int')} {r.choice('+-*')} {e('int')})",
                 lambda: f"({e('int')} {r.choice('/%')} {divisor})",
-                lambda: f"-{e('int')}",
+                lambda: f"({e('int')} {r.choice(['&', '|', '^', '<<', '>>', '>>>'])} {e('int')})",
+                lambda: f"{r.choice('-~')}{e('int')}",
+                lambda: f"int({e('char')})",
                 lambda: f"len({e(r.choice(['string', '[int]', '[string]']))})",
                 lambda: f"{e('[int]')}[{r.choice(['0', '0', '0', '1'])}]",
                 lambda: f"{e('Pair')}.a",
@@ -112,7 +117,7 @@ class Generator:
                 lambda: f"sqrt({e('float')})",
             ])()
         if type_ == "bool":
-            t = r.choice(["int", "float"])
+            t = r.choice(["int", "float", "char"])
             return r.choice([
                 lambda: f"({e(t)} {r.choice(['<', '<=', '>', '>=', '==', '!='])} {e(t)})",
                 lambda: f"({e('bool')} {r.choice(['&&', '||', '==', '!='])} {e('bool')})",
@@ -120,9 +125,16 @@ class Generator:
                 lambda: f"({e('string')} {r.choice(['==', '!='])} {e('string')})",
                 lambda: f"({e('Pair')}.next {r.choice(['==', '!='])} nil)",
             ])()
+        if type_ == "char":
+            return r.choice([
+                lambda: f"{e('string')}[{r.choice(['0', '0', '1'])}]",
+                lambda: f"char({e('int')} & 127)",
+            ])()
         if type_ == "string":
             return r.choice([
                 lambda: f"({e('string')} + {e('string')})",
+                lambda: f'f"{r.choice(["", "x "])}{{{e(r.choice(self.TYPES))}}} y{{{e("int")}}}"',
+                lambda: self.slice("string", depth - 1),
                 lambda: f"str({e(r.choice(self.TYPES))})",
                 lambda: f"{e('Pair')}.b",
                 lambda: f"{e('[string]')}[0]",
@@ -131,12 +143,18 @@ class Generator:
             return r.choice([
                 lambda: f"[{e('int')}, {e('int')}]",
                 lambda: f"[{e('int')}; {r.randint(1, 5)}]",
+                lambda: self.slice("[int]", depth - 1),
             ])()
         if type_ == "[string]":
             return f"[{e('string')}, {e('string')}]"
         if type_ == "Pair":
             return f"Pair({e('int')}, {e('string')}, {r.choice(['nil', e('Pair')])})"
         return self.lambda_()
+
+    def slice(self, type_, depth):
+        r = self.rng
+        from_, to = r.choice([("", ""), ("0", ""), ("1", ""), ("", "1"), ("0", "1"), ("", self.expr("int", depth))])
+        return f"{self.expr(type_, depth)}[{from_}..{to}]"
 
     def declare(self, name, type_, assignable=True):
         self.scopes[-1].append((name, type_, assignable))
@@ -153,10 +171,10 @@ class Generator:
 
     def statement(self):
         r = self.rng
-        kind = r.choice(["let", "let", "assign", "assign", "compound", "if", "for", "while", "print",
-                         "push", "item", "field", "block", "local", "leave"])
+        kind = r.choice(["let", "let", "assign", "assign", "compound", "if", "for", "while", "each", "print",
+                         "const", "push", "item", "field", "block", "local", "leave"])
         depth = r.randint(1, 3)
-        if kind in ("for", "while") and self.loops >= 2:
+        if kind in ("for", "while", "each") and self.loops >= 2:
             kind = "print"
         if kind == "assign":
             type_ = r.choice(self.TYPES)
@@ -177,6 +195,23 @@ class Generator:
             body = self.block(1, 3, loop=True)
             self.scopes.pop()
             return f"for {name} in {start}..{start + r.randint(0, 4)} {{ {body} }}"
+        if kind == "each":
+            type_ = r.choice(["string", "[int]", "[string]"])
+            names = [(self.fresh("i"), "int", False)] if r.random() < 0.5 else []
+            names.append((self.fresh("x"), {"string": "char", "[int]": "int", "[string]": "string"}[type_], False))
+            items = f"{self.expr(type_, depth)}[..1]"  # short, or the loops would never end
+            self.scopes.append(names)
+            body = self.block(1, 3, loop=True)
+            self.scopes.pop()
+            return f"for {', '.join(n for n, _, _ in names)} in {items} {{ {body} }}"
+        if kind == "const":
+            type_ = r.choice(["int", "float", "bool", "char", "string"])
+            name = self.fresh("C")
+            value = self.literal(type_)
+            if type_ in ("int", "string"):
+                value = f"{value} + {self.literal(type_)}"
+            self.declare(name, type_, assignable=False)
+            return f"const {name} = {value};"
         if kind == "while":
             name = self.fresh("w")
             test = f"{name} < {r.randint(1, 4)}" + (f" && {self.expr('bool', 1)}" if r.random() < 0.3 else "")
@@ -207,7 +242,7 @@ class Generator:
         r = self.rng
         type_ = r.choice(["int", "float", "string"])
         # A string that adds to itself in a loop would explode.
-        operators = {"int": "+-*/%", "float": "+-*/", "string": "+"}[type_]
+        operators = {"int": [*"+-*/%&|^", "<<", ">>", ">>>"], "float": "+-*/", "string": "+"}[type_]
         targets = [self.pick(type_, assignable=True)] if type_ != "string" or not self.loops else []
         if type_ == "int":
             targets += [f"{name}[0]" for name in [self.pick("[int]")] if name]
@@ -251,7 +286,7 @@ def token_class(token):
 def mutate(rng, text, others):
     """Damages a program. Half of the time gently, by replacing a token with
     another of the same class, so that a good share still compiles."""
-    tokens = re.findall(r'"[^"\n]*"|\w+|\s+|&&|\|\||[<>=!]=|->|\.\.|[^\w\s]', text)
+    tokens = re.findall(r'"[^"\n]*"|\w+|\s+|&&|\|\||>>>|<<|>>|[<>=!]=|->|\.\.|[^\w\s]', text)
     gentle = rng.random() < 0.5
     for _ in range(rng.randint(1, 2 if gentle else 4)):
         i, j = rng.randrange(len(tokens)), rng.randrange(len(tokens))
@@ -268,7 +303,7 @@ def mutate(rng, text, others):
         elif action == 3:
             tokens[i] = rng.choice(re.findall(r"\w+|[^\w\s]+", rng.choice(others)))
         elif action == 4:
-            tokens[i] = rng.choice(["0", "-1", "nil", "true", "1.5", '"s"', "[]", "9223372036854775807", "fn", "{", "}"])
+            tokens[i] = rng.choice(["0", "-1", "nil", "true", "1.5", '"s"', "'c'", 'f"{', "[]", "9223372036854775807", "fn", "{", "}"])
         else:
             tokens[i] = "".join(chr(rng.randrange(1, 256)) for _ in range(3))
         if not tokens:

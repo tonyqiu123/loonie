@@ -5,8 +5,8 @@
 #include <unordered_map>
 #include <vector>
 
-#include "tree.h"
 #include "bytecode.h"
+#include "tree.h"
 
 namespace loonie {
 
@@ -62,7 +62,7 @@ class Compiler {
     size_t mark_;
   };
 
-  // Functions
+  // Functions (functions.cpp)
   int addFunction(const std::string& name);
   void functionBody(int index, const Function& fn);
   void finish(FunctionState& fn);
@@ -85,7 +85,7 @@ class Compiler {
   Reg captureIndex(FunctionState& fn, const Symbol& symbol);
   Reg cellOf(const Symbol& symbol, Loc loc);
 
-  // Statements
+  // Statements (statements.cpp)
   void block(const Block& stmts);
   void statements(const Block& stmts);
   void compile(const LetStmt& n, Loc loc);
@@ -102,11 +102,12 @@ class Compiler {
   void compile(const ContinueStmt& n, Loc loc);
   void loopBody(const Block& body, Label& breakTarget, Label& continueTarget);
 
-  // Expressions. value() returns the register that holds the result: the
+  // Expressions (expressions.cpp). value() returns the register that holds the result: the
   // variable's own register if there is one, or else a new temporary.
   Reg value(const Expr& e);
   void valueInto(const Expr& e, Reg dst);
   void jumpIf(const Expr& e, bool when, Label& target);
+  static Op arithmeticOp(BinaryOp op, const Type* type);
   void compile(const IntLit& n, const Expr& e, Reg dst);
   void compile(const FloatLit& n, const Expr& e, Reg dst);
   void compile(const BoolLit& n, const Expr& e, Reg dst);
@@ -122,6 +123,7 @@ class Compiler {
   void compile(const ArrayFill& n, const Expr& e, Reg dst);
   void compile(const Lambda& n, const Expr& e, Reg dst);
   void builtinCall(const Call& n, const Expr& e, Reg dst);
+  void slice(const Type* type, std::vector<Reg> args, Reg dst, Loc loc);
   void print(Reg value, const Type* type, char end, Loc loc);
 
   Program& program_;

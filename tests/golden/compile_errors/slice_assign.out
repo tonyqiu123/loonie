@@ -1,0 +1,6 @@
+error[E108]: the left side of '=' cannot be assigned to
+ --> slice_assign.loonie:2:9
+  |
+2 | a[0..1] = [2];
+  |         ^
+exit code 65

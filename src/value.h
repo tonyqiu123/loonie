@@ -1,5 +1,6 @@
 // A run-time value: 64 bits with no type tag. The checker has already proved
-// what every value is, so the VM never asks. Bools are 0 or 1, nil is 0.
+// what every value is, so the VM never asks. Bools are 0 or 1, nil is 0, and a char is
+// its byte, 0 to 255.
 #pragma once
 
 #include <bit>
@@ -46,5 +47,15 @@ inline int64_t wrapMul(int64_t a, int64_t b) {
 // Both need b != 0. Dividing the smallest int by -1 overflows, so -1 is special.
 inline int64_t wrapDiv(int64_t a, int64_t b) { return b == -1 ? wrapSub(0, a) : a / b; }
 inline int64_t wrapMod(int64_t a, int64_t b) { return b == -1 ? 0 : a % b; }
+
+// Only the low 6 bits of a shift count matter, as on the CPUs this runs on. Shifting
+// by 64 or more is undefined in C++.
+inline int64_t shiftLeft(int64_t a, int64_t b) {
+  return static_cast<int64_t>(static_cast<uint64_t>(a) << (b & 63));
+}
+inline int64_t shiftRight(int64_t a, int64_t b) { return a >> (b & 63); }
+inline int64_t shiftRightZero(int64_t a, int64_t b) {
+  return static_cast<int64_t>(static_cast<uint64_t>(a) >> (b & 63));
+}
 
 }  // namespace loonie

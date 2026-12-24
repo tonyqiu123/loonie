@@ -1,0 +1,19 @@
+error[E307]: this call does not return a value
+ --> interpolation_type.loonie:2:10
+  |
+2 | print(f"{nothing()} and {missing} and {1 + 2.0}");
+  |          ^~~~~~~
+
+error[E201]: undefined name 'missing'
+ --> interpolation_type.loonie:2:26
+  |
+2 | print(f"{nothing()} and {missing} and {1 + 2.0}");
+  |                          ^~~~~~~
+
+error[E302]: operator '+' cannot combine int and float
+ --> interpolation_type.loonie:2:42
+  |
+2 | print(f"{nothing()} and {missing} and {1 + 2.0}");
+  |                                          ^
+  = help: there are no implicit conversions: use float(...) or int(...)
+exit code 65

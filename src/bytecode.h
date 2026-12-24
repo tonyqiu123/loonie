@@ -47,6 +47,12 @@ namespace loonie {
   X(DIV_I, "wrr")                                                              \
   X(MOD_I, "wrr")                                                              \
   X(NEG_I, "wr")                                                               \
+  X(AND_I, "wrr")                                                              \
+  X(OR_I, "wrr")                                                               \
+  X(XOR_I, "wrr")                                                              \
+  X(SHL_I, "wrr")                                                              \
+  X(SHR_I, "wrr") /* keeps the sign */                                         \
+  X(USHR_I, "wrr") /* fills with zeros */                                      \
   X(ADD_F, "wrr")                                                              \
   X(SUB_F, "wrr")                                                              \
   X(MUL_F, "wrr")                                                              \
@@ -54,7 +60,7 @@ namespace loonie {
   X(NEG_F, "wr")                                                               \
   X(LT_I, "wrr")                                                               \
   X(LE_I, "wrr")                                                               \
-  X(EQ_I, "wrr") /* same 64 bits: ints, bools and struct references */         \
+  X(EQ_I, "wrr") /* same 64 bits: ints, bools, chars, struct references */     \
   X(LT_F, "wrr")                                                               \
   X(LE_F, "wrr")                                                               \
   X(EQ_F, "wrr")                                                               \
@@ -62,6 +68,7 @@ namespace loonie {
   X(NOT, "wr")                                                                 \
   X(INT_TO_FLOAT, "wr")                                                        \
   X(FLOAT_TO_INT, "wr")                                                        \
+  X(INT_TO_CHAR, "wr")                                                         \
   X(SQRT, "wr")                                                                \
   /* Control flow. Distances count from the next instruction */                \
   X(JUMP, "J")                                                                 \
@@ -91,8 +98,11 @@ namespace loonie {
   X(GET_INDEX, "wrr")                                                          \
   X(SET_INDEX, "rrr")                                                          \
   X(CHAR_AT, "wrr")                                                            \
+  X(SLICE_ARRAY, "wrr") /* b[c..d], where d is in the ARGS word that follows */\
+  X(SLICE_STRING, "wrr")                                                       \
   X(CONCAT, "wrr")                                                             \
   X(TO_STRING, "wrt")                                                          \
+  X(CHAR_TO_STRING, "wr")                                                      \
   X(NEW_STRUCT, "wT") /* the field values follow in ARGS words */              \
   X(GET_FIELD, "wru")                                                          \
   X(SET_FIELD, "rur") /* a.field[b] = c */                                     \

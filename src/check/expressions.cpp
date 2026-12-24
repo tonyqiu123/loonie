@@ -18,13 +18,30 @@ std::string conversionHelp(const Type* want, const Type* got) {
   return "";
 }
 
+std::string mixedHelp(BinaryOp op, const Type* left, const Type* right) {
+  if (left->isNumber() && right->isNumber()) {
+    return "there are no implicit conversions: use float(...) or int(...)";
+  }
+  bool hasChar = left->is(Kind::Char) || right->is(Kind::Char);
+  bool hasString = left->is(Kind::String) || right->is(Kind::String);
+  if (!hasChar || !hasString) return "";
+  return op == BinaryOp::Add ? "use str(...) to turn the char into a string"
+                             : "'a' is a char and \"a\" is a string";
+}
+
 bool supports(BinaryOp op, const Type* type) {
   switch (op) {
     case BinaryOp::Add: return type->isNumber() || type->is(Kind::String);
-    case BinaryOp::Mod: return type->is(Kind::Int);
+    case BinaryOp::Sub:
+    case BinaryOp::Mul:
+    case BinaryOp::Div: return type->isNumber();
     case BinaryOp::Eq:
     case BinaryOp::Ne: return !type->is(Kind::Array) && !type->is(Kind::Function);
-    default: return type->isNumber();
+    case BinaryOp::Lt:
+    case BinaryOp::Le:
+    case BinaryOp::Gt:
+    case BinaryOp::Ge: return type->isNumber() || type->is(Kind::Char);
+    default: return type->is(Kind::Int);
   }
 }
 
@@ -69,8 +86,36 @@ ExprPtr Checker::infer(const syntax::BoolLit& n, const syntax::Expr& e, const Ty
   return makeExpr(e, types_.boolType, BoolLit{n.value});
 }
 
+ExprPtr Checker::infer(const syntax::CharLit& n, const syntax::Expr& e, const Type*) {
+  return makeExpr(e, types_.charType, IntLit{n.value});
+}
+
 ExprPtr Checker::infer(const syntax::StringLit& n, const syntax::Expr& e, const Type*) {
   return makeExpr(e, types_.stringType, StringLit{n.value});
+}
+
+// f"a {x} b" becomes "a " + str(x) + " b".
+ExprPtr Checker::infer(const syntax::Interpolation& n, const syntax::Expr& e, const Type*) {
+  ExprPtr result;
+  auto add = [&](ExprPtr piece) {
+    if (!result) {
+      result = std::move(piece);
+      return;
+    }
+    Binary both{BinaryOp::Add, std::move(result), std::move(piece)};
+    result = makeExpr(e, types_.stringType, std::move(both));
+  };
+  for (size_t i = 0; i < n.texts.size(); ++i) {
+    if (!n.texts[i].empty()) add(makeExpr(e, types_.stringType, StringLit{n.texts[i]}));
+    if (i == n.values.size()) break;
+    const syntax::Expr& hole = *n.values[i];
+    ExprPtr value = infer(hole);
+    if (!value->type->is(Kind::String)) {
+      value = makeExpr(hole, types_.stringType, builtinCallOf(Builtin::Str, std::move(value)));
+    }
+    add(std::move(value));
+  }
+  return result;
 }
 
 ExprPtr Checker::infer(const syntax::NilLit&, const syntax::Expr& e, const Type* expected) {
@@ -89,7 +134,14 @@ ExprPtr Checker::infer(const syntax::NilLit&, const syntax::Expr& e, const Type*
 ExprPtr Checker::infer(const syntax::Name& n, const syntax::Expr& e, const Type*) {
   Symbol* symbol = lookup(n.name);
   if (!symbol) return undefined(e, n.name);
-  return makeExpr(e, symbol->type, Name{symbol});
+  if (symbol->kind != Symbol::Kind::Constant) return makeExpr(e, symbol->type, Name{symbol});
+  ExprPtr value = makeExpr(e, symbol->type, NilLit{});
+  std::visit(
+      [&](const auto& literal) {
+        if constexpr (std::is_assignable_v<ExprNode&, decltype(literal)>) value->node = literal;
+      },
+      symbol->constant);
+  return value;
 }
 
 ExprPtr Checker::infer(const syntax::Unary& n, const syntax::Expr& e, const Type*) {
@@ -99,9 +151,14 @@ ExprPtr Checker::infer(const syntax::Unary& n, const syntax::Expr& e, const Type
   }
   ExprPtr operand = infer(*n.operand);
   const Type* type = operand->type;
-  if (!type->isNumber() && !type->hasError) {
+  bool works = n.op == UnaryOp::Negate ? type->isNumber() : type->is(Kind::Int);
+  if (!works && !type->hasError) {
     return fail(e, {Code::OperatorType, e.loc,
-                    std::format("operator '-' does not work on {}", type->name)});
+                    std::format("operator '{}' does not work on {}", spelling(n.op), type->name)});
+  }
+  if (n.op == UnaryOp::BitNot) {  // ~x is x ^ -1
+    ExprPtr allOnes = makeExpr(e, type, IntLit{-1});
+    return makeExpr(e, type, Binary{BinaryOp::BitXor, std::move(operand), std::move(allOnes)});
   }
   return makeExpr(e, type, Unary{n.op, std::move(operand)});
 }
@@ -132,11 +189,10 @@ const Type* Checker::binaryType(BinaryOp op, const Type* left, const Type* right
   const Type* failed = isComparison(op) ? types_.boolType : types_.errorType;
   if (left->hasError || right->hasError) return failed;
   if (left != right) {
-    bool mixed = left->isNumber() && right->isNumber();
     error({Code::OperatorType, loc,
            std::format("operator '{}' cannot combine {} and {}", spelling(op), left->name,
                        right->name),
-           mixed ? "there are no implicit conversions: use float(...) or int(...)" : ""});
+           mixedHelp(op, left, right)});
     return failed;
   }
   if (!supports(op, left)) {
@@ -153,11 +209,27 @@ ExprPtr Checker::infer(const syntax::Index& n, const syntax::Expr& e, const Type
   const Type* type = object->type;
   if (type->is(Kind::Array)) {
     type = type->element;
-  } else if (!type->is(Kind::String) && !type->hasError) {
+  } else if (type->is(Kind::String)) {
+    type = types_.charType;
+  } else if (!type->hasError) {
     return fail(e, {Code::NotIndexable, object->loc,
                     std::format("cannot index into {}", type->name)});
   }
   return makeExpr(e, type, Index{std::move(object), std::move(index)});
+}
+
+ExprPtr Checker::infer(const syntax::Slice& n, const syntax::Expr& e, const Type*) {
+  ExprPtr object = infer(*n.object);
+  const Type* type = object->type;
+  if (!type->is(Kind::Array) && !type->is(Kind::String) && !type->hasError) {
+    error({Code::NotIndexable, object->loc, std::format("cannot take a slice of {}", type->name)});
+    type = types_.errorType;
+  }
+  Call slice = builtinCallOf(Builtin::Slice, std::move(object));
+  slice.args.push_back(n.from ? expect(*n.from, types_.intType, "the start of the slice")
+                              : makeExpr(e, types_.intType, IntLit{0}));
+  if (n.to) slice.args.push_back(expect(*n.to, types_.intType, "the end of the slice"));
+  return makeExpr(e, type, std::move(slice));
 }
 
 ExprPtr Checker::infer(const syntax::Field& n, const syntax::Expr& e, const Type*) {

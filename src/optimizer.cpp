@@ -16,6 +16,12 @@ std::optional<ExprNode> foldInt(BinaryOp op, int64_t a, int64_t b) {
     case BinaryOp::Mod:
       if (b == 0) return std::nullopt;  // left for the VM, which reports the error
       return IntLit{op == BinaryOp::Div ? wrapDiv(a, b) : wrapMod(a, b)};
+    case BinaryOp::BitAnd: return IntLit{a & b};
+    case BinaryOp::BitOr: return IntLit{a | b};
+    case BinaryOp::BitXor: return IntLit{a ^ b};
+    case BinaryOp::ShiftLeft: return IntLit{shiftLeft(a, b)};
+    case BinaryOp::ShiftRight: return IntLit{shiftRight(a, b)};
+    case BinaryOp::ShiftRightZero: return IntLit{shiftRightZero(a, b)};
     case BinaryOp::Eq: return BoolLit{a == b};
     case BinaryOp::Ne: return BoolLit{a != b};
     case BinaryOp::Lt: return BoolLit{a < b};
@@ -56,20 +62,16 @@ class Folder {
     }
   }
 
- private:
-  static bool isLiteral(const Expr& e) {
-    return std::holds_alternative<IntLit>(e.node) || std::holds_alternative<FloatLit>(e.node) ||
-           std::holds_alternative<BoolLit>(e.node) || std::holds_alternative<StringLit>(e.node);
-  }
-
-  void block(Block& stmts) {
-    for (auto& stmt : stmts) std::visit([&](auto& node) { fold(node); }, stmt->node);
-  }
-
   // Works from the leaves up. Literals and nil have nothing to fold.
   void fold(Expr& e) {
     std::visit([&](auto& node) { fold(node, e); }, e.node);
   }
+
+ private:
+  void block(Block& stmts) {
+    for (auto& stmt : stmts) std::visit([&](auto& node) { fold(node); }, stmt->node);
+  }
+
   void fold(IntLit&, Expr&) {}
   void fold(FloatLit&, Expr&) {}
   void fold(BoolLit&, Expr&) {}
@@ -124,9 +126,13 @@ class Folder {
     return {std::get_if<Literal>(&n.left->node), std::get_if<Literal>(&n.right->node)};
   }
 
-  void fold(Call& n, Expr&) {
+  void fold(Call& n, Expr& e) {
     if (n.target == Call::Target::Value) fold(*n.callee);
     for (auto& arg : n.args) fold(*arg);
+    if (n.target != Call::Target::Builtin || n.builtin != Builtin::Float) return;
+    if (const auto* i = std::get_if<IntLit>(&n.args[0]->node)) {
+      e.node = FloatLit{static_cast<double>(i->value)};
+    }
   }
   void fold(Index& n, Expr&) {
     fold(*n.object);
@@ -227,7 +233,14 @@ bool isNeeded(Stmt& stmt) {
 
 }  // namespace
 
+bool isLiteral(const Expr& e) {
+  return std::holds_alternative<IntLit>(e.node) || std::holds_alternative<FloatLit>(e.node) ||
+         std::holds_alternative<BoolLit>(e.node) || std::holds_alternative<StringLit>(e.node);
+}
+
 void foldConstants(Block& program, bool repl) { Folder(repl).program(program); }
+
+void foldConstants(Expr& e) { Folder(false).fold(e); }
 
 void removeDeadCode(Block& block) {
   Block kept;

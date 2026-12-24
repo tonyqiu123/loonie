@@ -2,6 +2,7 @@
 #include <utility>
 
 #include "check/checker.h"
+#include "optimizer.h"
 
 namespace loonie {
 namespace {
@@ -36,8 +37,10 @@ std::unique_ptr<Function> Checker::function(const syntax::Function& fn, const Ty
 Block Checker::statements(const syntax::Block& stmts) {
   Block result;
   for (const auto& stmt : stmts) {
-    if (std::holds_alternative<syntax::StructStmt>(stmt->node)) continue;  // see declareStructs
     StmtNode node = std::visit([&](const auto& n) { return check(n, *stmt); }, stmt->node);
+    // Structs and constants leave nothing to run.
+    if (std::holds_alternative<syntax::StructStmt>(stmt->node)) continue;
+    if (std::holds_alternative<syntax::ConstStmt>(stmt->node)) continue;
     result.push_back(std::make_unique<Stmt>(Stmt{stmt->loc, stmt->range, std::move(node)}));
   }
   return result;
@@ -64,8 +67,17 @@ StmtNode Checker::check(const syntax::LetStmt& n, const syntax::Stmt&) {
   return let;
 }
 
+StmtNode Checker::check(const syntax::ConstStmt& n, const syntax::Stmt&) {
+  if (scopes_.size() > 1) declareConstant(n);  // the others exist already
+  return BlockStmt{};
+}
+
 // Reports a target that has a place but may not change.
 bool Checker::canAssign(const Expr& target, Loc loc) {
+  if (isLiteral(target)) {  // the checker has put the value in place of the name
+    error({Code::CannotChange, loc, "cannot assign to a constant", "declare it with let"});
+    return false;
+  }
   if (const auto* name = std::get_if<Name>(&target.node)) {
     Symbol& symbol = *name->symbol;
     if (symbol.kind == Symbol::Kind::Function) {
@@ -148,15 +160,65 @@ StmtNode Checker::check(const syntax::ForStmt& n, const syntax::Stmt&) {
                .to = expect(*n.to, types_.intType, "the end of the range"),
                .body = {},
                .symbol = nullptr};
-  bool before = reachable_;
   scopes_.emplace_back();
   loop.symbol = declare(n.name, types_.intType, Symbol::Kind::LoopVariable);
-  loops_.push_back(false);
-  loop.body = block(n.body);
-  loops_.pop_back();
+  loop.body = loopBody(n.body);
   scopes_.pop_back();
-  reachable_ = before;
   return loop;
+}
+
+Block Checker::loopBody(const syntax::Block& stmts) {
+  bool before = reachable_;
+  loops_.push_back(false);
+  Block body = block(stmts);
+  loops_.pop_back();
+  reachable_ = before;
+  return body;
+}
+
+// `for i, x in items { ... }` becomes a loop over the positions:
+//
+//   { let items = items; for i in 0..len(items) { let x = items[i]; { ... } } }
+//
+// So the length is read once, before the first round. In a string x is a char.
+StmtNode Checker::check(const syntax::ForEachStmt& n, const syntax::Stmt&) {
+  const syntax::Expr& e = *n.items;
+  ExprPtr items = infer(e);
+  const Type* type = items->type;
+  const Type* element = types_.errorType;
+  if (type->is(Kind::Array)) {
+    element = type->element;
+  } else if (type->is(Kind::String)) {
+    element = types_.charType;
+  } else if (!type->hasError) {
+    error({Code::NotIndexable, e.loc, std::format("cannot loop over {}", type->name),
+           type->is(Kind::Int) ? "write a range, as in for i in 0..n" : ""});
+  }
+
+  scopes_.emplace_back();
+  Symbol* all = newSymbol("items", type, Symbol::Kind::Variable, e.loc);
+  Symbol* position =
+      n.index ? declare(*n.index, types_.intType, Symbol::Kind::LoopVariable)
+              : newSymbol("position", types_.intType, Symbol::Kind::LoopVariable, e.loc);
+  Symbol* item = declare(n.item, element, Symbol::Kind::LoopVariable);
+  auto nameOf = [&](Symbol* symbol) { return makeExpr(e, symbol->type, Name{symbol}); };
+  auto statement = [&](Loc loc, StmtNode node) {
+    return std::make_unique<Stmt>(Stmt{loc, e.range, std::move(node)});
+  };
+
+  ForStmt loop{.from = makeExpr(e, types_.intType, IntLit{0}),
+               .to = makeExpr(e, types_.intType, builtinCallOf(Builtin::Len, nameOf(all))),
+               .body = {},
+               .symbol = position};
+  ExprPtr current = makeExpr(e, element, Index{nameOf(all), nameOf(position)});
+  loop.body.push_back(statement(n.item.loc, LetStmt{std::move(current), item}));
+  loop.body.push_back(statement(n.item.loc, BlockStmt{loopBody(n.body)}));
+  scopes_.pop_back();
+
+  BlockStmt result;
+  result.body.push_back(statement(e.loc, LetStmt{std::move(items), all}));
+  result.body.push_back(statement(n.item.loc, std::move(loop)));
+  return result;
 }
 
 StmtNode Checker::check(const syntax::ReturnStmt& n, const syntax::Stmt& s) {
@@ -212,6 +274,7 @@ StmtNode Checker::check(const syntax::FnStmt& n, const syntax::Stmt&) {
   return FnStmt{function(fn, symbol->type), symbol};
 }
 
+// See declareStructs.
 StmtNode Checker::check(const syntax::StructStmt&, const syntax::Stmt&) { return BlockStmt{}; }
 
 }  // namespace loonie

@@ -6,7 +6,7 @@
 #include <string>
 
 #include "check/checker.h"
-#include "compiler.h"
+#include "compile/compiler.h"
 #include "vm.h"
 
 namespace loonie {

@@ -2,7 +2,7 @@
 
 There are two trees. The parser builds the syntax tree (`src/syntax/syntax.h`), the program
 as written. The checker (`src/check/`) reads it and builds the typed tree (`src/tree.h`). Two
-back ends read the typed tree: the bytecode compiler (`src/compiler.cpp`) and the native back
+back ends read the typed tree: the bytecode compiler (`src/compile/`) and the native back
 end (`src/ir/lower.cpp`). This file says what they may rely on. Whoever changes the typed tree
 changes this file in the same commit.
 
@@ -28,6 +28,11 @@ wrap around, float operations are never fused or reordered, and a run-time error
 same text, position and stack trace. One difference is allowed: how deep recursion can go
 before "stack overflow".
 
+A `char` (`Type::Kind::Char`) is an int from 0 to 255, and its literal is an `IntLit`. A
+shift uses the low 6 bits of its count. `>>` keeps the sign and `>>>` fills with zeros.
+`Builtin::Slice` has two or three arguments; without the third it goes to the end. The slice
+of an array is a copy.
+
 ## Prefer rewriting to new nodes
 
 A feature that can be written with existing nodes should be turned into them by the checker
@@ -38,10 +43,12 @@ or by a pass right after it. Then both back ends support it at once.
 | `x += e` on a variable | `AssignStmt` with a `Binary` |
 | `a[i] += e`, `p.x += e` | `AssignStmt` with `compound` set, since `a`, `i` and `p` may be evaluated only once. The order is: the parts of the target, the old value, `e`, the operator, the store |
 | Method call `a.f(b)` | `Call` of a top-level function with `a` as the first argument |
-| `for x in items` | `ForStmt` over a hidden index, and a `LetStmt` for `x` |
-| String interpolation | calls of `str` and one builtin that joins many strings |
+| `for x in items` | `BlockStmt { let items; ForStmt over the positions { let x = items[position]; body } }` |
+| `f"a {x}"` | `"a " + str(x)`, strings joined from left to right |
+| `const` | nothing: the checker puts the literal in place of every use |
+| `~x` | `x ^ -1` |
+| `int(c)` of a char | the same expression with the type int |
 | Map, set, heap, sort | ordinary generic Loonie code in `std/` on arrays and structs, plus a `hash` builtin |
-| Constants | literals, by the constant folder |
 
 Features that need nodes of their own, with the shape the native back end expects:
 

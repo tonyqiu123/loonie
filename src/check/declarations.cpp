@@ -4,6 +4,7 @@
 #include "check/builtins.h"
 #include "check/checker.h"
 #include "check/suggest.h"
+#include "optimizer.h"
 
 namespace loonie {
 namespace {
@@ -20,6 +21,7 @@ Block Checker::check(const syntax::Block& program, Diagnostics& diagnostics) {
   reachable_ = true;
   declareStructs(program);
   declareFunctions(program);
+  declareConstants(program);
   return statements(program);
 }
 
@@ -74,6 +76,37 @@ void Checker::declareFields(const syntax::StructStmt& decl, Type& type) {
   }
 }
 
+// In the order of the source, so a constant can use the ones above it.
+void Checker::declareConstants(const syntax::Block& program) {
+  for (const auto& stmt : program) {
+    if (const auto* decl = std::get_if<syntax::ConstStmt>(&stmt->node)) declareConstant(*decl);
+  }
+}
+
+void Checker::declareConstant(const syntax::ConstStmt& decl) {
+  const std::string& name = decl.name.text;
+  const Type* want = decl.type ? resolve(*decl.type) : nullptr;
+  inConstant_ = true;
+  ExprPtr value = want ? expect(*decl.init, want, std::format("the value of '{}'", name))
+                       : infer(*decl.init);
+  inConstant_ = false;
+  foldConstants(*value);
+  if (!isLiteral(*value) && !value->type->hasError) {
+    error({Code::NotConstant, value->loc,
+           std::format("the value of '{}' has to be known at compile time", name),
+           "it can use literals, other constants and operators; use let for the rest"});
+    value->type = types_.errorType;
+  }
+  Symbol* symbol = declare(decl.name, value->type, Symbol::Kind::Constant);
+  std::visit(
+      [&](auto& literal) {
+        if constexpr (std::is_assignable_v<decltype(symbol->constant)&, decltype(literal)>) {
+          symbol->constant = literal;
+        }
+      },
+      value->node);
+}
+
 // Top-level functions are declared before any body is checked, so they can call
 // each other in any order.
 void Checker::declareFunctions(const syntax::Block& program) {
@@ -98,20 +131,26 @@ Symbol* Checker::declare(const syntax::Ident& name, const Type* type, Symbol::Ki
            std::format("'{}' is already declared in this scope", name.text), "",
            {{found->second->loc, "first declared here"}}});
   }
-  symbols_.push_back({.name = name.text,
+  Symbol* symbol = newSymbol(name.text, type, kind, name.loc);
+  symbol->topLevel = topLevel;
+  return scope[name.text] = symbol;
+}
+
+Symbol* Checker::newSymbol(std::string name, const Type* type, Symbol::Kind kind, Loc loc) {
+  symbols_.push_back({.name = std::move(name),
                       .type = type,
                       .kind = kind,
-                      .loc = name.loc,
-                      .depth = static_cast<int>(returnTypes_.size()),
-                      .topLevel = topLevel});
-  return scope[name.text] = &symbols_.back();
+                      .loc = loc,
+                      .depth = static_cast<int>(returnTypes_.size())});
+  return &symbols_.back();
 }
 
 Symbol* Checker::lookup(const std::string& name) {
   for (auto scope = scopes_.rbegin(); scope != scopes_.rend(); ++scope) {
     if (auto found = scope->find(name); found != scope->end()) {
       Symbol* symbol = found->second;
-      if (symbol->depth < static_cast<int>(returnTypes_.size())) symbol->captured = true;
+      bool isOutside = symbol->depth < static_cast<int>(returnTypes_.size());
+      if (isOutside && symbol->kind != Symbol::Kind::Constant) symbol->captured = true;
       return symbol;
     }
   }
@@ -135,8 +174,9 @@ ExprPtr Checker::undefined(const syntax::Expr& e, const std::string& name) {
   // From here on the name exists, with the error type, so it is reported once.
   symbols_.push_back({.name = name, .type = types_.errorType, .loc = e.loc, .topLevel = true});
   scopes_.front()[name] = &symbols_.back();
-  return fail(e, {Code::UndefinedName, e.loc, std::format("undefined name '{}'", name),
-                  suggest(name, known)});
+  std::string help = suggest(name, known);
+  if (inConstant_ && help.empty()) help = "a constant can only use the constants above it";
+  return fail(e, {Code::UndefinedName, e.loc, std::format("undefined name '{}'", name), help});
 }
 
 const Type* Checker::resolve(const syntax::Type& syntax) {
@@ -150,11 +190,12 @@ const Type* Checker::resolve(const syntax::Type& syntax) {
     }
     case syntax::Type::Kind::Named: break;
   }
-  for (const Type* type : {types_.intType, types_.floatType, types_.boolType, types_.stringType}) {
+  for (const Type* type : {types_.intType, types_.floatType, types_.boolType, types_.charType,
+                           types_.stringType}) {
     if (type->name == syntax.name) return type;
   }
   if (auto found = structs_.find(syntax.name); found != structs_.end()) return found->second;
-  std::set<std::string> known = {"int", "float", "bool", "string"};
+  std::set<std::string> known = {"int", "float", "bool", "char", "string"};
   for (const auto& [name, type] : structs_) known.insert(name);
   error({Code::UnknownType, syntax.loc, std::format("unknown type '{}'", syntax.name),
          suggest(syntax.name, known)});

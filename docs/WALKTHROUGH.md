@@ -27,7 +27,7 @@ prints 5, 10 and 15.
 
 ## 1. Lexer: text to tokens
 
-[`tokenize` src/syntax/lexer.h:85](../src/syntax/lexer.h#L85) splits the text
+[`tokenize` src/syntax/lexer.h:107](../src/syntax/lexer.h#L107) splits the text
 into tokens. Line 9 becomes `let`, `limit`, `=`, `2`, `+`, `1`, `;`. Each token
 remembers its kind, its text, and its line, column and length. The position is kept
 through all later stages, which is how an error can point at the right place.
@@ -35,19 +35,19 @@ through all later stages, which is how an error can point at the right place.
 ## 2. Parser: tokens to a tree
 
 Statements are read by one function per kind. Expressions use Pratt parsing in
-[`Parser::expression(int` src/syntax/parse_expressions.cpp:49](../src/syntax/parse_expressions.cpp#L49). The result is the
+[`Parser::expression(int` src/syntax/parse_expressions.cpp:63](../src/syntax/parse_expressions.cpp#L63). The result is the
 syntax tree ([`namespace loonie::syntax` src/syntax/syntax.h:16](../src/syntax/syntax.h#L16)): the
 program as it was written, where `makeCounter` is only a name and nobody knows a type yet.
 Nothing changes it after this stage.
 
 After an error the parser skips to the place where the next statement starts and goes on
-([`Parser::skipToNextStatement` src/syntax/parse_statements.cpp:115](../src/syntax/parse_statements.cpp#L115)),
+([`Parser::skipToNextStatement` src/syntax/parse_statements.cpp:122](../src/syntax/parse_statements.cpp#L122)),
 so one run reports every mistake.
 
 ## 3. Checker: a second tree, with names and types
 
 The checker reads the syntax tree and builds the typed tree
-([`struct Symbol` src/tree.h:58](../src/tree.h#L58)). This is the part for lines 9 to 15
+([`struct Symbol` src/tree.h:62](../src/tree.h#L62)). This is the part for lines 9 to 15
 (`loonie --no-opt --dump-ast`):
 
 ```
@@ -219,7 +219,7 @@ gc: 2 collections, 0 objects freed, 64 bytes in use, 64 at peak
 `c = a + b` on local variables is one instruction here and four on a stack machine: push,
 push, add, store. Fewer instructions means fewer dispatches, and dispatch is a large part
 of an interpreter's time. The price is wider instructions and a compiler that has to
-assign registers, which [`Compiler::take` src/compiler.cpp:164](../src/compiler.cpp#L164)
+assign registers, which [`Compiler::take` src/compile/functions.cpp:142](../src/compile/functions.cpp#L142)
 does with simple free lists.
 
 **2. Why bytecode and not a tree walker or machine code?**
@@ -231,7 +231,7 @@ benchmarks.
 
 **3. How is an instruction encoded?**
 One 32-bit word: 8 bits of opcode and then three 8-bit operands, or one 8-bit and one
-16-bit operand, or a 24-bit jump distance ([`class Instr` src/bytecode.h:115](../src/bytecode.h#L115)). Every
+16-bit operand, or a 24-bit jump distance ([`class Instr` src/bytecode.h:125](../src/bytecode.h#L125)). Every
 word can be decoded without looking at the ones before it, which keeps the disassembler
 and the peephole pass simple. The cost is a limit of 255 registers per function, and the
 compiler reports an error when a function needs more.
@@ -247,13 +247,13 @@ different set of types each time.
 The set of node types is fixed, and there are many passes over it, which is the case a
 variant fits. A pass that forgets a node type does not compile. A pass can also replace a
 node in place, and that is all constant folding has to do
-([`using ExprNode` src/tree.h:103](../src/tree.h#L103)).
+([`using ExprNode` src/tree.h:108](../src/tree.h#L108)).
 
 ## Front end
 
 **6. How does a Pratt parser get precedence right?**
 `expression(p)` reads one operand and then keeps absorbing operators as long as they bind
-tighter than `p` ([`Parser::expression(int` src/syntax/parse_expressions.cpp:49](../src/syntax/parse_expressions.cpp#L49)). For
+tighter than `p` ([`Parser::expression(int` src/syntax/parse_expressions.cpp:63](../src/syntax/parse_expressions.cpp#L63)). For
 the right side of an operator it calls itself with that operator's own precedence. So `*`
 grabs its operand before `+` can, and equal operators stop the inner call, which makes
 them left associative.
@@ -261,7 +261,7 @@ them left associative.
 **7. How does type inference work, and where does it stop?**
 Types flow up: a literal has a type, an operator computes its type from its operands, and
 a `let` takes the type of its initializer
-([`Checker::check(const syntax::LetStmt` src/check/statements.cpp:53](../src/check/statements.cpp#L53)). It stops at
+([`Checker::check(const syntax::LetStmt` src/check/statements.cpp:56](../src/check/statements.cpp#L56)). It stops at
 functions, because parameters and return types must be written out. That keeps errors
 close to their cause and lets each body be checked alone, with no unification as in
 Hindley-Milner.
@@ -269,7 +269,7 @@ Hindley-Milner.
 **8. Then how do `[]` and `nil` get a type?**
 They have none of their own, so the checker passes the expected type down to them: from a
 type annotation, a parameter, a field, a return type, or the other side of `==`
-([`Checker::infer(const syntax::NilLit` src/check/expressions.cpp:76](../src/check/expressions.cpp#L76)). If nothing is
+([`Checker::infer(const syntax::NilLit` src/check/expressions.cpp:121](../src/check/expressions.cpp#L121)). If nothing is
 expected, as in `let x = nil;`, that is an error with a hint to add a type.
 
 **9. Why are there no implicit conversions?**
@@ -277,7 +277,7 @@ expected, as in `let x = nil;`, that is an error with a hint to add a type.
 since a 64-bit int does not always fit in a double, and it would make the type of an
 expression harder to see. It also keeps the compiler simple: both sides of an operator
 always have the same type, so the type picks the instruction
-([`arithmeticOp` src/compiler.cpp:14](../src/compiler.cpp#L14)).
+([`Compiler::arithmeticOp` src/compile/expressions.cpp:9](../src/compile/expressions.cpp#L9)).
 
 ## Values, memory and the garbage collector
 
@@ -289,7 +289,7 @@ unknown parameter counts as wrong as a whole. The stages also run one after the 
 syntax has errors, the checker does not start.
 
 **11. Values carry no type at run time. How can that be safe?**
-A `Value` is 64 raw bits ([`class Value` src/value.h:12](../src/value.h#L12)). The checker has proved the
+A `Value` is 64 raw bits ([`class Value` src/value.h:13](../src/value.h#L13)). The checker has proved the
 type of every expression, so the compiler picks `ADD_I` or `ADD_F` and the VM never has
 to ask. The alternatives were a tag next to each value, which doubles its size, or NaN
 boxing, which leaves only about 50 bits for an int.
@@ -297,14 +297,14 @@ boxing, which leaves only about 50 bits for an int.
 **12. Without tags, how does the collector find the pointers?**
 From the static types. Each register holds one kind for the whole function, reference or
 not, and the compiler lists the reference registers
-([`refRegisters` src/bytecode.h:172](../src/bytecode.h#L172)). Struct types list their
+([`refRegisters` src/bytecode.h:182](../src/bytecode.h#L182)). Struct types list their
 reference fields, and arrays, cells and captures have a flag. So the collector is precise:
 an int that happens to look like an address is never followed.
 
 **13. When does the collector run, and what are its roots?**
 Only right before memory is taken, when the heap would pass a threshold: twice what
 survived the last collection, but at least 1 MiB
-([`Heap::prepare` src/heap.cpp:116](../src/heap.cpp#L116)). The roots are the reference
+([`Heap::prepare` src/heap.cpp:138](../src/heap.cpp#L138)). The roots are the reference
 registers of all active calls, the closures they run, and the globals that hold
 references ([`VM::markRoots` src/vm.cpp:65](../src/vm.cpp#L65)).
 
@@ -313,7 +313,7 @@ Reference counting makes every copy of a reference more expensive, and it needs 
 work for cycles, such as a list whose tail points at its head. A copying collector makes
 allocation very cheap, but it moves objects, so every pointer in the C++ code would have
 to be updated. Mark-sweep handles cycles and never moves anything; the price is a pause
-that grows with the heap ([`Heap::collect` src/heap.cpp:254](../src/heap.cpp#L254)).
+that grows with the heap ([`Heap::collect` src/heap.cpp:297](../src/heap.cpp#L297)).
 
 **15. What stops the collector from freeing an object that is still being built?**
 The order of steps. A collection can only start before the new object exists, and every
@@ -323,7 +323,7 @@ needed. `--gc-stress` collects at every chance and would expose a mistake here.
 
 **16. Why does marking use a work list?**
 Recursion would use one C++ stack frame per object in a chain, so a linked list with a
-million nodes could crash the VM. The work list ([`pending_` src/heap.h:159](../src/heap.h#L159))
+million nodes could crash the VM. The work list ([`pending_` src/heap.h:163](../src/heap.h#L163))
 is on the heap and can grow. A unit test marks a chain of 300,000 cells.
 
 ## Closures and calls
@@ -332,26 +332,26 @@ is on the heap and can grow. A unit test marks a chain of 300,000 cells.
 A variable that is never assigned after its declaration is copied into the closure, since
 nobody could notice the difference. A variable that is both captured and assigned lives in
 a heap cell, and the closure copies the pointer to the cell
-([`needsCell` src/tree.h:80](../src/tree.h#L80)). Lua instead leaves the variable on the stack and
+([`needsCell` src/tree.h:85](../src/tree.h#L85)). Lua instead leaves the variable on the stack and
 moves it to the heap when its function ends; that needs a list of open variables at run
 time, while here the checker decides everything before the program starts.
 
 **18. How can a local function call itself, when the closure does not exist yet?**
 The function gets its register before its body is compiled, and `CLOSURE` stores the new
 closure in that register before it copies the captures
-([`OP(CLOSURE)` src/vm.cpp:288](../src/vm.cpp#L288)). So the closure finds itself in the register it
+([`OP(CLOSURE)` src/vm.cpp:306](../src/vm.cpp#L306)). So the closure finds itself in the register it
 captures from.
 
 **19. What happens in a call?**
 The new frame's registers start right after the caller's. The `ARGS` words name up to
 three argument registers each, and the VM copies those values to registers 0, 1, 2 and so
-on ([`enter : {` src/vm.cpp:258](../src/vm.cpp#L258)). It sets the other reference registers to nil, so the
+on ([`enter : {` src/vm.cpp:276](../src/vm.cpp#L276)). It sets the other reference registers to nil, so the
 collector never sees leftovers, and pushes a frame with the function, the return address
 and the register for the result. A call to a top-level function names it directly and
 creates no closure.
 
 **20. How are `&&` and `||` compiled?**
-As jumps. [`Compiler::jumpIf` src/compiler.cpp:412](../src/compiler.cpp#L412)
+As jumps. [`Compiler::jumpIf` src/compile/expressions.cpp:47](../src/compile/expressions.cpp#L47)
 means "go to this label if the expression equals this bool". For `a && b` that should jump
 when false, it emits two such jumps, one per side. `!` only flips the bool, so it costs
 nothing at run time.
@@ -360,7 +360,7 @@ nothing at run time.
 
 **21. What does computed goto buy?**
 Every instruction ends with its own jump through a table of label addresses
-([`#define NEXT` src/vm.cpp:119](../src/vm.cpp#L119)), so the branch predictor can learn what
+([`#define NEXT` src/vm.cpp:117](../src/vm.cpp#L117)), so the branch predictor can learn what
 usually follows each opcode. With the `switch` build, clang produced one shared indirect
 jump with a range check; with computed goto it produced 29. Measured on an M4, the
 `switch` build took 21% longer on fib, 18% on spectral_norm, 15% on nbody, and 3% or less
@@ -390,7 +390,7 @@ interpreter, removing dispatches is what pays.
 **25. Why does the folder leave `1 / 0` alone?**
 The program must fail when that line runs, not when it is compiled, and it may never run.
 Folding also has to give exactly the VM's answer, so both use the same functions for
-integer arithmetic ([`wrapAdd` src/value.h:37](../src/value.h#L37)). They
+integer arithmetic ([`wrapAdd` src/value.h:38](../src/value.h#L38)). They
 wrap around on overflow through unsigned numbers, because signed overflow is undefined in
 C++.
 
@@ -400,7 +400,7 @@ quadratic: 30 times slower than CPython at building a string of 200,000 characte
 string is a pointer, a length and an owner, and the bytes can sit in a buffer with room at
 the end. If a string ends exactly where the used part of its buffer ends, the new bytes go
 right behind it, and the result is a new, longer view of the same buffer
-([`Heap::newConcat` src/heap.cpp:153](../src/heap.cpp#L153)). The old string still sees
+([`Heap::newConcat` src/heap.cpp:175](../src/heap.cpp#L175)). The old string still sees
 only its own part, so nobody can notice. If two strings grow from the same start, the
 second one no longer ends at the used part, and it is copied. The price is memory: a short
 string can keep a long buffer alive.

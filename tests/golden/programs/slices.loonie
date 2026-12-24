@@ -1,0 +1,26 @@
+let s = "hello, world";
+print(s[0..5], s[7..], s[..5], s[..]);
+print(s[3..3] == "", s[len(s)..] == "", s[1..2], len(s[2..4]));
+
+// A slice of an array is a new array.
+let a = [1, 2, 3, 4, 5];
+let b = a[1..4];
+b[0] = 99;
+push(b, 6);
+print(a, b, a[..2], a[3..], a[2..2]);
+let words = ["a", "b", "c"];
+print(words[1..], [[1], [2], [3]][1..][0]);
+
+// Long slices share the bytes, and stay valid when the original is gone.
+let long = "";
+for i in 0..60 { long += str(i % 10); }
+long += long;
+let part = long[5..85];
+let left = long[..100];
+long = "";
+for i in 0..100 { long += "garbage"; }
+print(part, len(part));
+// Appending to a slice must not write over the text behind it.
+let grown = left + "!!";
+print(left[90..], grown[90..], len(grown));
+print(part[10..75][5..], part == part[..], part[0..64] == part[0..64]);

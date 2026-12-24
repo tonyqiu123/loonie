@@ -39,7 +39,7 @@ that must be rejected with a clear error.
    remember which kind of range it is. Why are there two?
 3. **Parser** (`src/syntax/parse_statements.cpp`). `forStatement()` accepts either token.
 4. **Checker** (`src/check/statements.cpp`). It only has to copy your new field.
-5. **Compiler** (`src/compiler.cpp`). Look at the bytecode of a loop first:
+5. **Compiler** (`src/compile/statements.cpp`). Look at the bytecode of a loop first:
    `build/loonie --no-opt --dump-bytecode` on a file with `for i in 0..3 { print(i); }`. There
    are two tests, one before the first round and one after each round. Both must change.
    *Hint 1:* `FOR_LOOP` adds 1 and then asks `i < limit`. Which round gets lost?

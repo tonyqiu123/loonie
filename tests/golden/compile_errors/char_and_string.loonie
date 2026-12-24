@@ -1,0 +1,3 @@
+let s = "abc" + 'd';
+if "abc"[0] == "a" { print("yes"); }
+print('a' + 'b', int("5"), char('a'));

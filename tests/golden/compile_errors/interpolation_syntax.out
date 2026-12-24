@@ -1,0 +1,25 @@
+error[E106]: expected an expression, found a string
+ --> interpolation_syntax.loonie:1:12
+  |
+1 | print(f"a {} b");
+  |            ^~~~
+
+error[E105]: expected '}' after the value, found a number
+ --> interpolation_syntax.loonie:2:14
+  |
+2 | print(f"a {1 2} b");
+  |              ^
+
+error[E101]: a single '}' in f"..."
+ --> interpolation_syntax.loonie:3:11
+  |
+3 | print(f"a } b");
+  |           ^
+  = help: write }} for a brace
+
+error[E105]: expected '}' after the value, found ':'
+ --> interpolation_syntax.loonie:4:13
+  |
+4 | print(f"a {1:3}");
+  |             ^
+exit code 65

@@ -3,5 +3,5 @@ error[E103]: unknown escape
   |
 1 | print("a\qb");
   |         ^~
-  = help: the escapes are \n, \t, \" and \\
+  = help: the escapes are \n, \t, \r, \0, \", \', \\ and \x41 for the byte 0x41
 exit code 65

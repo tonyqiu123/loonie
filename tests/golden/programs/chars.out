@@ -1,0 +1,7 @@
+a ['a', '\n', '\'', '"', '\\'] ["a\"b\\\n\t"]
+b true true false true false
+97 b c xyz 255
+A 3
+1234
+LOONIE 2!
+[Cell(mark: 'x', count: 1), Cell(mark: 'o', count: 0)] ['.', '#', '.'] o
