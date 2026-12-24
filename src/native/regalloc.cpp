@@ -121,12 +121,7 @@ class Allocator {
     }
   }
 
-  Interval* add(Interval interval) {
-    auto& list = pieces_[index(interval.reg)];
-    list.push_back(std::make_unique<Interval>(std::move(interval)));
-    unhandled_.push(list.back().get());
-    return list.back().get();
-  }
+  void add(Interval interval) { unhandled_.push(keep(std::move(interval))); }
 
   void retire(int position) {
     std::erase_if(active_, [&](Interval* i) { return i->end() <= position; });
@@ -219,12 +214,28 @@ class Allocator {
       if (rest.start() > start) {
         add(std::move(rest));  // it was not needed here anyway
       } else {
-        auto& pieces = pieces_[index(rest.reg)];
-        pieces.push_back(std::make_unique<Interval>(std::move(rest)));
-        spill(pieces.back().get());
+        leaveEarly(other);
+        spill(keep(std::move(rest)));
       }
     }
     retire(start);
+  }
+
+  // `piece` has to give up its register at its end. If that is in a loop that does not use
+  // it, the value would come back to the register at the end of every round. Its slot is
+  // up to date all the time, so it can just as well leave in front of the loop.
+  void leaveEarly(Interval* piece) {
+    auto next = std::ranges::lower_bound(piece->uses, piece->end());
+    int lastUse = next == piece->uses.begin() ? piece->start() : *std::prev(next);
+    int at = splitPosition(lastUse, piece->end());
+    if (at > lastUse && at < piece->end()) keep(split(piece, at));
+  }
+
+  // Adds a piece that has been dealt with already.
+  Interval* keep(Interval piece) {
+    auto& pieces = pieces_[index(piece.reg)];
+    pieces.push_back(std::make_unique<Interval>(std::move(piece)));
+    return pieces.back().get();
   }
 
   // `piece` stays in its slot. A read right at its start takes the value from there,
