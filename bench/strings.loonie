@@ -2,11 +2,11 @@
 fn build(n: int) -> string {
   let letters = "abcdefghij";
   let text = "";
-  for i in 0..n { text = text + letters[i % 10]; }
+  for i in 0..n { text = text + str(letters[i % 10]); }
   return text;
 }
 
-fn countLetter(text: string, letter: string) -> int {
+fn countLetter(text: string, letter: char) -> int {
   let count = 0;
   for i in 0..len(text) {
     if text[i] == letter { count = count + 1; }
@@ -14,4 +14,4 @@ fn countLetter(text: string, letter: string) -> int {
   return count;
 }
 
-print(countLetter(build(200000), "c"));
+print(countLetter(build(200000), 'c'));

@@ -78,6 +78,13 @@ foreach(program ${rejected})
   add_golden_test(${program} default)
 endforeach()
 
+# The benchmarks take too long to run here, but they have to compile.
+file(GLOB benchmarks CONFIGURE_DEPENDS bench/*.loonie)
+foreach(program ${benchmarks})
+  cmake_path(GET program STEM name)
+  add_test(NAME bench.${name}.compiles COMMAND loonie --dump-bytecode ${program})
+endforeach()
+
 # The examples in the language guide are programs too.
 file(GLOB guides CONFIGURE_DEPENDS docs/language/*.md)
 list(FILTER guides EXCLUDE REGEX "README.md$")
