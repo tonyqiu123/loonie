@@ -10,6 +10,7 @@ constexpr int64_t kWord = 8;
 
 constexpr int64_t kStringData = 8;
 constexpr int64_t kStringLength = 16;
+constexpr int64_t kStringSize = 32;  // without its bytes
 
 constexpr int64_t kArrayItems = 8;
 constexpr int64_t kArraySize = 16;

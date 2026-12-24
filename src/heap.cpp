@@ -23,7 +23,15 @@ constexpr std::array<char, 256> kBytes = [] {
   return bytes;
 }();
 
+template <size_t... I>
+constexpr std::array<StringObject, 256> stringsOf(std::index_sequence<I...>) {
+  return {StringObject::constant({&kBytes[I], 1})...};
+}
+
 }  // namespace
+
+constinit std::array<StringObject, 256> loonie_byte_strings =
+    stringsOf(std::make_index_sequence<256>());
 
 Heap::Heap(std::function<void()> markRoots, Options options)
     : markRoots_(std::move(markRoots)), options_(options), runs_(options.runs) {
@@ -33,8 +41,6 @@ Heap::Heap(std::function<void()> markRoots, Options options)
     runs_ = ownRuns_.data();
   }
   nextCollection_ = limitFor(0);
-  oneByteStrings_.reserve(kBytes.size());
-  for (const char& byte : kBytes) oneByteStrings_.push_back(StringObject::constant({&byte, 1}));
 }
 
 Heap::~Heap() {
@@ -143,8 +149,11 @@ static constexpr uint64_t kTooManyItems = uint64_t{1} << 48;
 static size_t spaceFor(size_t bytes) { return (bytes - 1) / kCellStep; }
 
 // Called before memory is taken: the only place where a collection starts.
-void Heap::prepare(uint64_t bytes) {
-  if (!options_.stress && used_.bytes + bytes <= nextCollection_) return;
+inline void Heap::prepare(uint64_t bytes) {
+  if (options_.stress || used_.bytes + bytes > nextCollection_) makeRoom(bytes);
+}
+
+void Heap::makeRoom(uint64_t bytes) {
   collect();
   if (used_.bytes + bytes > options_.maxBytes) {
     throw OutOfMemory(std::format("out of memory (the limit is {} MB)", options_.maxBytes >> 20));
