@@ -1,0 +1,24 @@
+// The most common words of a text. Map, sorting and the methods of strings come from the
+// standard library, which is written in Loonie too.
+let text = `
+If you can look into the seeds of time,
+And say which grain will grow and which will not,
+Speak then to me, who neither beg nor fear
+Your favours nor your hate.
+`;
+
+let words = text.lower().replace(",", "").replace(".", "").words();
+let counts: Map<string, int> = Map.new();
+for word in words { counts[word] = counts.get(word).or(0) + 1; }
+print(f"{len(words)} words, {counts.size()} different ones");
+
+// The sort keeps the order of words that are equally common.
+let ranking = counts.keys();
+ranking.sortBy(fn(a, b) => counts[b] - counts[a]);
+for word in ranking[0..5] { print(word.padRight(6) + "#".repeat(counts[word])); }
+
+// What may be missing is an Option, so nobody can forget to look.
+match counts.get("loonie") {
+  Some(count) => print("loonie:", count),
+  None => print("There is no loonie in Macbeth"),
+}

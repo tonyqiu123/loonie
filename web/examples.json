@@ -1,6 +1,7 @@
 [
   { "id": "tour", "title": "A tour of the language", "file": "examples/tour.loonie" },
   { "id": "order-book", "title": "A small exchange", "file": "web/examples/order_book.loonie" },
+  { "id": "words", "title": "Counting words with a map", "file": "web/examples/words.loonie", "stage": "bytecode" },
   { "id": "counter", "title": "Closures and a loop", "file": "examples/walkthrough.loonie" },
   { "id": "quicksort", "title": "Quicksort", "file": "tests/golden/programs/quicksort.loonie" },
   { "id": "sieve", "title": "Prime numbers", "file": "web/examples/primes.loonie" },
