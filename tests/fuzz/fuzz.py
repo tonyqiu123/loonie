@@ -397,7 +397,13 @@ def main():
             for extra in ([], rng.choice(NATIVE_MODES)):
                 flags = ["--native", "--verify-ir", *extra]
                 runs.append((flags, run(flags)))
-        counts["timeout"] += any(result is None for _, result in runs)
+        late = [" ".join(flags) or "default" for flags, result in runs if result is None]
+        if late:
+            # Often an endless loop in the program itself, but only a look at it can tell.
+            counts["timeout"] += 1
+            slow = pathlib.Path(f"fuzz-slow-{args.seed}-{case}.loonie")
+            slow.write_bytes(path.read_bytes())
+            print(f"{slow}: timed out with {', '.join(late)}")
         runs = [(flags, result) for flags, result in runs if result]
         problem = None
         for flags, result in runs:
