@@ -1,0 +1,152 @@
+// Functions in impls: methods such as stack.push(1), and functions such as Stack.new() that
+// belong to a type but take no object.
+import checker { Callee, Checker, Declaration, exprFor, placeOf };
+import diagnostics { Diagnostic, Label };
+import diagnostics as errors;
+import privacy { isVisible };
+import suggest { suggest };
+import syntax.tree { Ident };
+import syntax.tree as syntax;
+import tree { Expr };
+import types { Kind, Type };
+
+impl Checker {
+  fn declareMethods(self, params: [syntax.TypeParam], type: syntax.Type, all: [syntax.Function]) {
+    // Each function has type parameters of its own, so the type is read again for each.
+    for function in all {
+      let name = function.name;
+      let typeParams = params.concat(function.typeParams);
+      let number = self.newDeclaration(name, typeParams, OfFunction(function));
+      let decl = self.declarations[number];
+      decl.selfParams = len(params);
+      self.typeParams = decl.typeParams;
+      self.typeArgs = decl.params;
+      let owner = self.resolve(type);
+      decl.owner = Some(owner);
+      let isWrong = owner.hasError;
+      for i, param in params {
+        if isWrong || owner.mentions(decl.params[i]) { continue; }
+        let message = f"'{param.text}' is not part of {owner.name}";
+        self.error(errors.WRONG_IMPL, param.loc, message, "so a call could not tell what it is");
+        isWrong = true;
+      }
+      self.declareSignature(decl, function);
+      if isWrong || !self.canDeclareMethod(name, owner) { continue; }
+      self.declared[placeOf(name.loc)] = number;
+      let others = self.names.methods.get(name.text).or([]);
+      self.names.methods[name.text] = others.concat([number]);
+      self.snapshot = None;
+    }
+  }
+
+  // Reports a name that this type uses already.
+  fn canDeclareMethod(self, name: Ident, owner: Type) -> bool {
+    let already = fn(message: string, label: Label) -> bool {
+      self.report(Diagnostic(errors.ALREADY_DECLARED, name.loc, message, "", [label]));
+      return false;
+    };
+    if let Some(field) = owner.field(name.text) {
+      let label = Label(field.loc, "declared here");
+      return already(f"{owner.name} already has a field '{name.text}'", label);
+    }
+    for number in self.names.methods.get(name.text).or([]) {
+      let other = self.declarations[number];
+      // A program can have its own version of what the prelude has.
+      if self.isPrelude(other.loc) || !_overlap(other.owner.unwrap(), owner) { continue; }
+      let label = Label(other.loc, "first declared here");
+      return already(f"{owner.name} already has a function '{name.text}'", label);
+    }
+    return true;
+  }
+
+  // The number of the method. A type parameter has the methods of its interfaces, and among
+  // those in impls the newest one comes first.
+  fn methodOf(self, type: Type, name: string) -> int? {
+    if type.hasError { return None; }
+    for interfaceNumber in self.bounds.get(type).or([]) {
+      for number in self.interfaces[interfaceNumber].functions {
+        if self.declarations[number].name == name { return Some(number); }
+      }
+    }
+    // A copy sees the methods that its declaration could see. A type argument can come from
+    // further down or from another file, and then its methods do too.
+    let found = self.methodIn(self.visible().methods, type, name);
+    if found.isSome() || self.older.isNone() { return found; }
+    return self.methodIn(self.names.methods, type, name);
+  }
+  fn methodIn(self, methods: Map<string, [int]>, type: Type, name: string) -> int? {
+    for number in methods.get(name)?.reversed() {
+      let decl = self.declarations[number];
+      let args: [Type?] = [None; len(decl.params)];
+      if !decl.hasSelf() || !self.matchType(decl.owner.unwrap(), type, decl, args) { continue; }
+      if self.fitsBounds(decl, args) { return Some(number); }
+    }
+    return None;
+  }
+
+  // The method that an operator, a loop or an interface can use. It has no type parameters of
+  // its own, because there is no place to say what they are.
+  fn plainMethodOf(self, type: Type, name: string) -> int? {
+    let number = self.methodOf(type, name)?;
+    let decl = self.declarations[number];
+    return if len(decl.params) == decl.selfParams { Some(number) } else { None };
+  }
+
+  // A call that the program does not write out. The object is the first argument.
+  fn callMethod(self, number: int, args: [Expr], e: syntax.Expr) -> Expr {
+    let decl = self.declarations[number];
+    let types: [Type?] = [None; len(decl.params)];
+    self.matchType(decl.owner.unwrap(), args[0].type, decl, types);
+    let known = types.map(fn(type) => type.unwrap());
+    let Some(copy) = self.functionCopy(number, known, e.loc) else { return self.wrong(e); };
+    return exprFor(e, copy.type.gives(), Call(TopLevel(copy), args));
+  }
+
+  // The function in Stack.new(), if `type` is a type.
+  fn functionOf(self, type: syntax.Path, name: Ident) -> Callee? {
+    let declared = self.namesIn(type.module).types.get(type.text);
+    let isOwner = fn(owner: Type) -> bool {
+      if owner.declaration >= 0 { return declared == Some(owner.declaration); }
+      return owner.name == type.text && type.module == "";
+    };
+    let known: [string] = [];
+    let isMethod = false;
+    for (other, numbers) in self.visible().methods {
+      for number in numbers.reversed() {
+        let decl = self.declarations[number];
+        if !isOwner(decl.owner.unwrap()) { continue; }
+        if decl.hasSelf() {
+          if other == name.text { isMethod = true; }
+          continue;
+        }
+        if other == name.text {
+          let isFine = self.mayUse(name, decl.loc, type.text);
+          return Some(if isFine { Callee(number, 0) } else { Callee.wrong() });
+        }
+        if isVisible(other, decl.loc, name.loc) { push(known, other); }
+      }
+    }
+    if declared.isNone() { return None; }
+    if isMethod {
+      let message = f"'{name.text}' is a method, so it needs an object";
+      let help = f"call it as value.{name.text}(...)";
+      self.error(errors.NOT_A_VALUE, name.loc, message, help);
+    } else {
+      let message = f"'{type.text}' has no function '{name.text}'";
+      self.error(errors.UNKNOWN_FIELD, name.loc, message, suggest(name.text, known));
+    }
+    return Some(Callee.wrong());
+  }
+}
+
+// Whether some type is both an `a` and a `b`, as [int] is a [T] and a [int].
+fn _overlap(a: Type, b: Type) -> bool {
+  if a == b || a.kind == Parameter || b.kind == Parameter { return true; }
+  if a.kind != b.kind || a.declaration != b.declaration { return false; }
+  if a.args.isEmpty() && a.kind != Kind.Function { return false; }
+  if len(a.args) != len(b.args) { return false; }
+  for i, part in a.args {
+    if !_overlap(part, b.args[i]) { return false; }
+  }
+  return a.kind != Kind.Function || _overlap(a.gives(), b.gives());
+}

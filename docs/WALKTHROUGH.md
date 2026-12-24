@@ -335,6 +335,25 @@ them one register, and the phi became nothing at all. The count is copied to `x0
 that is where `print_int` wants its argument. The labels `Lsite` mark where each call
 returns to. The tables for stack traces and for the garbage collector refer to them.
 
+## 12. The front end once more, in Loonie
+
+[selfhost/](../selfhost) has the lexer, the parser and the checker a second time, written in
+Loonie. The back end only exists in C++, so Loonie does not compile itself yet.
+
+```
+loonie selfhost/main.loonie dump-ast examples/walkthrough.loonie
+```
+
+prints the typed tree of section 3, the same as `loonie --dump-ast --no-opt`. The files follow
+the C++ ones, so both versions of a stage can be read side by side. What looks different is
+mostly memory: the C++ tree has one owner for every node, and here nodes are plain structs that
+the garbage collector keeps.
+
+[tests/selfhost.py](../tests/selfhost.py) runs both versions on every Loonie file of the
+repository and on damaged copies of them. The trees, the errors with their places and help
+lines, and the exit codes have to be equal. The port also runs in every mode, so it doubles as
+the largest test program for the VM and for machine code.
+
 # Questions
 
 ## The big choices

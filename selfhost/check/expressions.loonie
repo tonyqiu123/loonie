@@ -1,0 +1,236 @@
+import branches { Wish };
+import checker { Callee, Checker, count, exprFor, fits };
+import diagnostics as errors;
+import privacy { isVisible };
+import source { Loc };
+import suggest { suggest };
+import syntax.tree { Ident };
+import syntax.tree as syntax;
+import tree { Expr, ExprNode, SymbolKind, builtinNamed };
+import types { Kind, Type };
+
+// The help line for a value of type `got` where `want` is needed, or "".
+fn conversionHelp(want: Type, got: Type) -> string {
+  return match (want.kind, got.kind) {
+    (Float, Int) => "use float(...) to convert an int",
+    (Int, Float) => "use int(...) to convert a float, which drops the fraction",
+    (String, _) => "use str(...) to turn a value into a string",
+    _ => "",
+  };
+}
+
+impl Checker {
+  // `expected` is the type that the surroundings ask for. It is a hint: the caller compares the
+  // types.
+  fn infer(self, e: syntax.Expr, expected: Type?) -> Expr {
+    let result = self.inferAllowVoid(e, expected);
+    if result.type.kind != Void { return result; }
+    let message = match e.node {
+      Match(_, _) => "this match does not give a value",
+      If(_, _, _, _) => "this 'if' does not give a value",
+      _ => "this call does not return a value",
+    };
+    return self.fail(e, errors.NO_VALUE, e.loc, message, "");
+  }
+
+  fn expect(self, e: syntax.Expr, want: Type, what: string) -> Expr {
+    let result = self.infer(e, Some(want));
+    if !fits(result.type, want) {
+      let message = f"{what} must be {want.name}, but this is {result.type.name}";
+      self.error(errors.WRONG_TYPE, e.loc, message, conversionHelp(want, result.type));
+    }
+    return result;
+  }
+
+  fn inferAllowVoid(self, e: syntax.Expr, expected: Type?) -> Expr {
+    let types = self.types;
+    return match e.node {
+      IntLit(value) => exprFor(e, types.int, IntLit(value)),
+      FloatLit(value) => exprFor(e, types.float, FloatLit(value)),
+      BoolLit(value) => exprFor(e, types.bool, BoolLit(value)),
+      CharLit(value) => exprFor(e, types.char, IntLit(int(value))),
+      StringLit(value) => exprFor(e, types.string, StringLit(value)),
+      Interpolation(texts, values) => self.interpolation(e, texts, values),
+      Name(path, typeArgs) => self.inferName(e, path, typeArgs, expected),
+      Unary(op, operand) => self.unary(e, op, operand),
+      Binary(op, left, right) => self.binary(e, op, left, right),
+      Call(callee, args) => self.call(e, callee, args, expected),
+      Index(object, index) => self.itemOf(self.infer(object, None), index, e),
+      Slice(object, from, to) => self.slice(e, object, from, to),
+      Field(object, name) => self.inferField(e, object, name, expected),
+      ArrayLit(items) => self.arrayLiteral(e, items, expected),
+      ArrayFill(value, count) => {
+        let array = expected.map(fn(type) => if type.kind == Array { type.args } else { [] });
+        let item = self.infer(value, array.or([]).first());
+        let length = self.expect(count, types.int, "the array length");
+        exprFor(e, types.array(item.type), ArrayFill(item, length))
+      }
+      TupleLit(items) => {
+        let callee = Callee(self.tupleOf(len(items), e.loc), 0);
+        self.callOf(callee, e, items, e, expected, None)
+      }
+      Lambda(function) => self.lambda(e, function, expected),
+      If(pattern, condition, yes, no) => {
+        self.ifValue(e, pattern, condition, yes, no, Wish(expected, false))
+      }
+      Match(subject, arms) => self.matchValue(e, subject, arms, Wish(expected, false)),
+      Try(operand) => self.inferTry(operand, e),
+    };
+  }
+
+  // f"a {x} b" becomes "a " + str(x) + " b".
+  fn interpolation(self, e: syntax.Expr, texts: [string], values: [syntax.Expr]) -> Expr {
+    let string = self.types.string;
+    let pieces: [Expr] = [];
+    for i, text in texts {
+      if text != "" { push(pieces, exprFor(e, string, StringLit(text))); }
+      if i == len(values) { break; }
+      let value = self.infer(values[i], None);
+      if value.type.kind != String {
+        value = exprFor(values[i], string, Call(Own(Str), [value]));
+      }
+      push(pieces, value);
+    }
+    return pieces[1..].reduce(
+      pieces[0],
+      fn(left, right) => exprFor(e, string, Binary(Add, left, right)),
+    );
+  }
+
+  fn inferName(
+    self,
+    e: syntax.Expr,
+    path: syntax.Path,
+    typeArgs: [syntax.Type],
+    expected: Type?,
+  ) -> Expr {
+    if let Some(callee) = self.calleeOf(e, expected) { return self.valueOf(callee, e, expected); }
+    let name = path.text;
+    let found = self.lookupPath(path);
+    let isBuiltin = found.isNone() && path.module == "" && builtinNamed(name).isSome();
+    let isKnown = found.map(fn(symbol) => !symbol.type.hasError).or(isBuiltin);
+    if isKnown && !typeArgs.isEmpty() {
+      let message = f"'{name}' takes no type arguments";
+      return self.fail(e, errors.TYPE_ARGUMENTS, e.loc, message, "");
+    }
+    let Some(symbol) = found else { return self.undefined(e, path); };
+    if symbol.kind == Library {
+      let help = "put the call into a function, as in fn(x) => ...";
+      return self.fail(e, errors.NOT_A_VALUE, e.loc, f"'{name}' can only be called", help);
+    }
+    if symbol.kind != Constant { return exprFor(e, symbol.type, Name(symbol)); }
+    return exprFor(e, symbol.type, symbol.constant.or(BlockExpr([], None)));
+  }
+
+  fn inferField(self, e: syntax.Expr, object: syntax.Expr, name: Ident, expected: Type?) -> Expr {
+    if let Some(callee) = self.calleeOf(e, expected) { return self.valueOf(callee, e, expected); }
+    return self.fieldOf(self.infer(object, None), name, e, false);
+  }
+
+  fn fieldOf(self, object: Expr, name: Ident, e: syntax.Expr, isCall: bool) -> Expr {
+    let type = object.type;
+    if type.hasError { return self.wrong(e); }
+    let known: [string] = [];
+    for i, field in type.fields {
+      if field.name == name.text {
+        if !self.mayUse(name, field.loc, type.name) { return self.wrong(e); }
+        return exprFor(e, field.type, Field(object, field.name, i));
+      }
+      if isVisible(field.name, field.loc, e.loc) { push(known, field.name); }
+    }
+    if self.methodOf(type, name.text).isSome() {
+      let message = f"'{name.text}' is a method, so it can only be called";
+      let help = f"a function that calls it is fn(x) => x.{name.text}(...)";
+      return self.fail(e, errors.NOT_A_VALUE, e.loc, message, help);
+    }
+    for method in self.visible().methods.keys() {
+      let number = self.methodOf(type, method).or(-1);
+      if number >= 0 && isVisible(method, self.declarations[number].loc, e.loc) {
+        push(known, method);
+      }
+    }
+    let isOfType = fn(number: int) -> bool {
+      return type.declaration >= 0
+        && self.declarations[number].owner.unwrap().declaration == type.declaration;
+    };
+    let help = if self.visible().methods.get(name.text).or([]).any(isOfType) {
+      let owner = self.declarations[type.declaration].name;
+      f"it has no self, so call it as {owner}.{name.text}(...)"
+    } else {
+      suggest(name.text, known)
+    };
+    let what = if isCall { "method" } else { "field" };
+    let message = f"{type.name} has no {what} '{name.text}'";
+    return self.fail(e, errors.UNKNOWN_FIELD, e.loc, message, help);
+  }
+
+  fn arrayLiteral(self, e: syntax.Expr, sources: [syntax.Expr], expected: Type?) -> Expr {
+    let hint: Type? = None;
+    if let Some(type) = expected {
+      if type.kind == Array { hint = Some(type.element()); }
+      if type.kind == Error { hint = Some(type); }
+    }
+    // If only a part of the type is known, the first item decides.
+    let element = hint;
+    if hint.map(fn(type) => type.hasUnknown).or(false) { element = None; }
+    if element.isNone() && sources.isEmpty() {
+      let help = "write the type, as in let items: [int] = [];";
+      let message = "cannot tell the element type of this empty array";
+      return self.fail(e, errors.UNCLEAR_TYPE, e.loc, message, help);
+    }
+    let items: [Expr] = [];
+    for source in sources {
+      let item = match element {
+        Some(type) => self.expect(source, type, "every array item"),
+        None => self.infer(source, hint),
+      };
+      push(items, item);
+      if element.isNone() { element = Some(item.type); }
+    }
+    return exprFor(e, self.types.array(element.unwrap()), ArrayLit(items));
+  }
+
+  fn lambda(self, e: syntax.Expr, function: syntax.Function, expected: Type?) -> Expr {
+    let size = len(function.params);
+    let wanted: Type? = None;
+    let isReported = false;  // that nobody can tell the types of the parameters
+    if let Some(type) = expected {
+      isReported = type.hasError;
+      if type.kind == Kind.Function {
+        if len(type.args) == size {
+          wanted = Some(type);
+        } else {
+          let own = f"this function takes {count(size, "parameter")}";
+          let message = f"{own}, but one that takes {len(type.args)} is needed here";
+          self.error(errors.WRONG_TYPE, e.loc, message, "");
+          isReported = true;
+        }
+      }
+    }
+    let known = fn(type: Type) => if type.hasUnknown { None } else { Some(type) };
+    let params: [Type] = [];
+    for i, param in function.params {
+      let name = param.name;
+      let type = match param.type {
+        Some(type) => Some(self.resolve(type)),
+        None => wanted.andThen(fn(type) => known(type.args[i])),
+      };
+      if type.isNone() && !isReported {
+        let message = f"cannot tell the type of parameter '{name.text}'";
+        let help = f"write it, as in fn({name.text}: int)";
+        self.error(errors.UNCLEAR_TYPE, name.loc, message, help);
+      }
+      push(params, type.or(self.types.error));
+    }
+    let returnType = match function.returnType {
+      Some(type) => Some(self.resolve(type)),
+      None => if function.result.isSome() {
+        wanted.andThen(fn(type) => known(type.gives()))
+      } else {
+        Some(self.types.void)
+      },
+    };
+    let lambda = self.function(function, params, returnType);
+    return exprFor(e, lambda.type, Lambda(lambda));
+  }
+}

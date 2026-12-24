@@ -1,0 +1,225 @@
+// Types: what a written type means, and the copies of structs and enums.
+import checker { Checker, Declaration, Shape, count, firstDeclared };
+import diagnostics { Diagnostic };
+import diagnostics as errors;
+import source { Loc };
+import suggest { suggest };
+import syntax.tree { Ident };
+import syntax.tree as syntax;
+import types { FieldInfo, Kind, Type, Variant, withArguments };
+
+// A field is an 8-bit operand in the bytecode, and an enum needs one for its variant.
+const _MOST_FIELDS = 255;
+const _MOST_VALUES = _MOST_FIELDS - 1;
+const _MOST_VARIANTS = 255;
+
+impl Checker {
+  // The struct or enum with this name.
+  fn typeNamed(self, name: string, module: string) -> Declaration? {
+    return self.namesIn(module).types.get(name).map(fn(number) => self.declarations[number]);
+  }
+
+  fn resolve(self, type: syntax.Type) -> Type {
+    return match type.shape {
+      Array(item) => self.types.array(self.resolve(item)),
+      Tuple(parts) => {
+        let items = self.resolveAll(parts);
+        if items.any(fn(item) => item.hasError) {
+          self.types.error
+        } else {
+          self.typeCopy(self.tupleOf(len(items), type.loc), items, type.loc)
+        }
+      }
+      Function(params, result) => {
+        let takes = self.resolveAll(params);
+        self.types.function(takes, self.resolveResult(result))
+      }
+      Named(path, args) => self.resolveNamed(path, args),
+    };
+  }
+  fn resolveAll(self, types: [syntax.Type]) -> [Type] {
+    return types.map(fn(type) => self.resolve(type));
+  }
+  fn resolveResult(self, type: syntax.Type?) -> Type {
+    return type.map(fn(type) => self.resolve(type)).or(self.types.void);
+  }
+
+  fn resolveNamed(self, path: syntax.Path, args: [syntax.Type]) -> Type {
+    let name = if path.module == "" { path.text } else { path.module + "." + path.text };
+    let fail = fn(code: string, message: string, help: string) -> Type {
+      self.error(code, path.loc, message, help);
+      return self.types.error;
+    };
+    if let Some(simple) = self.simpleType(name) {
+      if args.isEmpty() { return simple; }
+      return fail(errors.TYPE_ARGUMENTS, f"'{name}' takes no type arguments", "");
+    }
+    let names = self.namesIn(path.module);
+    let Some(number) = names.types.get(path.text) else {
+      if names.interfaces.has(path.text) {
+        let help = f"use a type parameter, as in fn f<T: {name}>(x: T)";
+        return fail(errors.UNKNOWN_TYPE, f"'{name}' is an interface, not a type", help);
+      }
+      if path.module != "" {
+        self.unknownInModule(path.loc, path.module, names, path.text);
+        return self.types.error;
+      }
+      let known = ["int", "float", "bool", "char", "string"];
+      known.extend(self.typeParams.map(fn(param) => param.text));
+      known.extend(names.types.keys());
+      return fail(errors.UNKNOWN_TYPE, f"unknown type '{name}'", suggest(name, known));
+    };
+    let decl = self.declarations[number];
+    let types = self.resolveAll(args);
+    if len(types) == len(decl.params) {
+      if !self.checkBounds(decl, types, path.loc) { return self.types.error; }
+      return self.typeCopy(number, types, path.loc);
+    }
+    if decl.params.isEmpty() {
+      return fail(errors.TYPE_ARGUMENTS, f"'{name}' takes no type arguments", "");
+    }
+    let takes = count(len(decl.params), "type argument");
+    let help = f"it is declared as {withArguments(name, decl.params)}";
+    return fail(errors.TYPE_ARGUMENTS, f"'{name}' takes {takes}, but got {len(types)}", help);
+  }
+
+  // int and the like, or a type parameter. The ones of a method come behind those of the impl
+  // and go first.
+  fn simpleType(self, name: string) -> Type? {
+    let found: Type? = None;
+    let types = self.types;
+    for type in [types.int, types.float, types.bool, types.char, types.string] {
+      if type.name == name { found = Some(type); }
+    }
+    for i, param in self.typeParams {
+      if param.text == name { found = Some(self.typeArgs[i]); }
+    }
+    return found;
+  }
+
+  // The type of a function as it is written. `owner` is the type of self.
+  fn signature(self, function: syntax.Function, owner: Type?) -> Type {
+    let params = function.params.map(fn(param) => match param.type {
+      Some(type) => self.resolve(type),
+      None => owner.unwrap(),
+    });
+    return self.types.function(params, self.resolveResult(function.returnType));
+  }
+
+  // --- Structs and enums ---
+
+  // What a call takes and gives, when the types inside are known.
+  fn completeType(self, decl: Declaration, number: int) {
+    decl.gives = self.typeCopy(number, decl.params, decl.loc);
+    if decl.fields().isSome() { push(decl.takes, decl.gives.fields.map(fn(field) => field.type)); }
+    for variant in decl.gives.variants { push(decl.takes, variant.payload); }
+  }
+
+  // Whether a program can make a value of this type without having one already. `asking` has the
+  // types that lead to this question.
+  fn canExist(self, type: Type, asking: [Type]) -> bool {
+    if asking.contains(type) { return false; }
+    let all = fn(parts: [Type]) => parts.all(fn(p) => self.canExist(p, asking.concat([type])));
+    return match type.kind {
+      Struct => all(type.fields.map(fn(field) => field.type)),
+      Enum => type.variants.isEmpty() || type.variants.any(fn(variant) => all(variant.payload)),
+      _ => true,
+    };
+  }
+
+  // The declaration of (T0, T1), as if somebody had written struct <T0, T1> { 0: T0, 1: T1 }.
+  // So nothing else has to know how a tuple is made, copied, printed or matched.
+  fn tupleOf(self, size: int, loc: Loc) -> int {
+    if let Some(known) = self.tuples.get(size) { return known; }
+    let params: [syntax.TypeParam] = [];
+    let fields: [syntax.Param] = [];
+    for i in 0..size {
+      let name = f"T{i}";
+      push(params, syntax.TypeParam(loc, name, []));
+      let type = syntax.Type(loc, Named(syntax.Path(loc, "", name), []));
+      push(fields, syntax.Param(Ident(loc, str(i)), Some(type)));
+    }
+    let number = self.newDeclaration(Ident(loc, ""), params, OfStruct(fields));
+    self.tuples[size] = number;
+    let decl = self.declarations[number];
+    decl.names = Some(self.namesSoFar());
+    self.completeType(decl, number);
+    return number;
+  }
+
+  fn typeCopy(self, number: int, args: [Type], loc: Loc) -> Type {
+    let decl = self.declarations[number];
+    if let Some(known) = decl.types.get(args) { return known; }
+    if !self.acceptsTypeArguments(decl, args, loc) { return self.types.error; }
+    let kind = if decl.fields().isSome() { Kind.Struct } else { Kind.Enum };
+    let name = withArguments(decl.name, args);
+    let copy = self.types.declared(kind, name, decl.loc, number, args);
+    decl.types[args] = copy;  // before what is inside, which can use the type itself
+
+    // The first copy is the declaration itself, with its own parameters as arguments. Only that
+    // one reports what is wrong with the types inside.
+    let outerQuiet = self.isQuiet;
+    self.isQuiet = args != decl.params;
+    self.withTypeArguments(decl, args, fn() {
+      match decl.shape {
+        OfStruct(fields) => self.declareFields(fields, copy),
+        OfEnum(variants) => self.declareVariants(variants, copy),
+        OfFunction(_) => {}
+      }
+    });
+    self.isQuiet = outerQuiet;
+    return copy;
+  }
+
+  // Runs `visit` while the type parameters of the declaration stand for these types, and the
+  // names are the ones that the declaration can see.
+  fn withTypeArguments(self, decl: Declaration, args: [Type], visit: fn()) {
+    let outerParams = self.typeParams;
+    let outerArgs = self.typeArgs;
+    let outerNames = self.older;
+    self.typeParams = decl.typeParams;
+    self.typeArgs = args;
+    self.older = decl.names;
+    visit();
+    self.typeParams = outerParams;
+    self.typeArgs = outerArgs;
+    self.older = outerNames;
+  }
+
+  fn declareFields(self, fields: [syntax.Param], type: Type) {
+    for field in fields {
+      let name = field.name;
+      if let Some(other) = type.field(name.text) {
+        self.alreadyInside("field", name, other.loc);
+        continue;
+      }
+      if len(type.fields) == _MOST_FIELDS {
+        let message = f"a struct can have at most {_MOST_FIELDS} fields";
+        self.error(errors.PROGRAM_TOO_LARGE, name.loc, message, "");
+        return;
+      }
+      push(type.fields, FieldInfo(name.text, self.resolve(field.type.unwrap()), name.loc));
+    }
+  }
+
+  fn declareVariants(self, variants: [syntax.EnumVariant], type: Type) {
+    for variant in variants {
+      let name = variant.name;
+      if let Some(other) = type.variant(name.text) {
+        self.alreadyInside("variant", name, type.variants[other].loc);
+      }
+      if len(type.variants) == _MOST_VARIANTS || len(variant.payload) > _MOST_VALUES {
+        let most = f"{_MOST_VARIANTS} variants with {_MOST_VALUES} values each";
+        self.error(errors.PROGRAM_TOO_LARGE, name.loc, f"an enum can have at most {most}", "");
+        return;
+      }
+      push(type.variants, Variant(name.text, self.resolveAll(variant.payload), name.loc));
+    }
+  }
+
+  fn alreadyInside(self, what: string, name: Ident, first: Loc) {
+    let message = f"{what} '{name.text}' is already declared";
+    let labels = firstDeclared(first);
+    self.report(Diagnostic(errors.ALREADY_DECLARED, name.loc, message, "", labels));
+  }
+}

@@ -1,0 +1,230 @@
+import checker { Checker, Declaration, firstDeclared, exprFor, fits, placeOf };
+import diagnostics as errors;
+import patterns;
+import source { Loc };
+import syntax.tree { Ident };
+import syntax.tree as syntax;
+import tree { Expr, ExprNode, Function, Stmt, StmtNode, Symbol, SymbolKind };
+import types { Type };
+
+impl Checker {
+  // `returnType` is None in a lambda whose result says what it is.
+  fn function(self, source: syntax.Function, params: [Type], returnType: Type?) -> Function {
+    push(self.returnTypes, returnType);
+    push(self.scopes, Map.new());
+    let outerReachable = self.reachable;
+    let outerLoops = self.loops;
+    self.reachable = true;
+    self.loops = [];  // break cannot leave a function
+    let name = source.name;
+    let symbols: [Symbol] = [];
+    for i, param in source.params { push(symbols, self.declare(param.name, params[i], Variable)); }
+    let body: [Stmt] = [];
+    let gives = returnType.or(self.types.void);
+    if let Some(result) = source.result {
+      let value = self.resultOf(result, returnType);
+      gives = returnType.or(value.type);
+      let node = if gives.kind == Void { Do(value) } else { StmtNode.Return(Some(value)) };
+      push(body, Stmt(result.loc, result.range, node));
+    } else {
+      body = self.statements(source.body, None);
+      if self.reachable && gives.kind != Void {
+        let message = f"'{name.text}' can reach its end without returning {gives.name}";
+        self.error(errors.MISSING_RETURN, name.loc, message, "");
+      }
+    }
+    self.loops = outerLoops;
+    self.reachable = outerReachable;
+    pop(self.scopes);
+    pop(self.returnTypes);
+    return Function(name.loc, name.text, symbols, self.types.function(params, gives), body);
+  }
+
+  // The e of `fn(x) => e`. If nobody expects a certain type, it decides.
+  fn resultOf(self, e: syntax.Expr, returnType: Type?) -> Expr {
+    let Some(want) = returnType else { return self.inferAllowVoid(e, None); };
+    if want.kind == Void { return self.inferAllowVoid(e, None); }
+    return self.expect(e, want, "the result");
+  }
+
+  // `last` adds something that comes behind the statements and can see their variables.
+  fn statements(self, stmts: [syntax.Stmt], last: (fn() -> [Stmt])?) -> [Stmt] {
+    let result: [Stmt] = [];
+    for i, stmt in stmts {
+      if let LetPattern(pattern, type, value, otherwise) = stmt.node {
+        // The statements behind it become a part of what this gives.
+        let rest = fn() => self.statements(stmts[i + 1..], last);
+        let value = match type {
+          Some(type) => self.expect(value, self.resolve(type), "the value"),
+          None => self.infer(value, None),
+        };
+        let other = otherwise.map(fn(stmts) => self.elseBlock(stmts, stmt.loc));
+        result.extend(self.takeApart(pattern, value, other, Variable, rest));
+        return result;
+      }
+      // Declarations of types and constants and generic functions leave nothing to run.
+      if let Some(node) = self.statement(stmt) { push(result, Stmt(stmt.loc, stmt.range, node)); }
+    }
+    if let Some(last) = last { result.extend(last()); }
+    return result;
+  }
+
+  fn block(self, stmts: [syntax.Stmt]) -> [Stmt] {
+    push(self.scopes, Map.new());
+    let result = self.statements(stmts, None);
+    pop(self.scopes);
+    return result;
+  }
+
+  // The block in let pattern = value else { ... };
+  fn elseBlock(self, stmts: [syntax.Stmt], loc: Loc) -> [Stmt] {
+    let before = self.reachable;
+    let result = self.block(stmts);
+    if self.reachable && before {
+      let help = "end it with return, break or continue";
+      self.error(errors.ARM_WITHOUT_VALUE, loc, "the block after else has to leave", help);
+    }
+    self.reachable = before;
+    return result;
+  }
+
+  fn statement(self, stmt: syntax.Stmt) -> StmtNode? {
+    return match stmt.node {
+      Let(name, type, value) => Some(self.letStatement(name, type, value)),
+      Assign(target, value, compound) => Some(self.assign(stmt, target, value, compound)),
+      Do(e) => Some(self.asStatement(e)),
+      While(condition, body) => Some(self.whileLoop(condition, body)),
+      WhileLet(pattern, value, body) => Some(self.whileLet(stmt, pattern, value, body)),
+      For(name, from, to, body) => Some(self.forLoop(name, from, to, body)),
+      ForEach(index, item, items, body) => Some(self.forEach(index, item, items, body)),
+      Return(value) => Some(Return(self.returned(value, stmt.loc))),
+      Block(body) => Some(Block(self.block(body), false)),
+      Break => {
+        if self.loops.isEmpty() {
+          self.error(errors.NOT_IN_A_LOOP, stmt.loc, "'break' outside of a loop", "");
+        } else if self.reachable {
+          self.loops[len(self.loops) - 1] = true;
+        }
+        self.reachable = false;
+        Some(Break)
+      }
+      Continue => {
+        if self.loops.isEmpty() {
+          self.error(errors.NOT_IN_A_LOOP, stmt.loc, "'continue' outside of a loop", "");
+        }
+        self.reachable = false;
+        Some(Continue)
+      }
+      Fn(function) => self.functionStatement(function),
+      Impl(_, _, functions) => {
+        for function in functions {
+          // One that could not be declared has no number.
+          if let Some(number) = self.declared.get(placeOf(function.name.loc)) {
+            self.checkBody(self.declarations[number]);
+          }
+        }
+        None
+      }
+      Const(name, type, value) => {
+        // The others exist already.
+        if !self.scopes.isEmpty() { self.declareConstant(name, type, value); }
+        None
+      }
+      // See declareImports, declareTypes and declareInterfaces.
+      Import(_) | Struct(_, _, _) | Enum(_, _, _) | Interface(_, _) => None,
+      LetPattern(_, _, _, _) => None,  // see statements()
+    };
+  }
+
+  fn letStatement(self, name: Ident, type: syntax.Type?, source: syntax.Expr) -> StmtNode {
+    let want = type.map(fn(type) => self.resolve(type));
+    let value = match want {
+      Some(want) => self.expect(source, want, f"the value of '{name.text}'"),
+      None => self.infer(source, None),
+    };
+    return Let(self.declare(name, want.or(value.type), Variable), Some(value));
+  }
+
+  fn whileLoop(self, source: syntax.Expr, stmts: [syntax.Stmt]) -> StmtNode {
+    let condition = self.expect(source, self.types.bool, "the condition");
+    // Nothing comes after `while true` unless a break leaves it.
+    let ends = if let BoolLit(true) = condition.node { false } else { true };
+    let before = self.reachable;
+    push(self.loops, false);
+    let body = self.block(stmts);
+    let hasBreak = pop(self.loops);
+    self.reachable = before && (ends || hasBreak);
+    return While(condition, body);
+  }
+
+  fn forLoop(
+    self,
+    name: Ident,
+    start: syntax.Expr,
+    end: syntax.Expr,
+    stmts: [syntax.Stmt],
+  ) -> StmtNode {
+    let from = self.expect(start, self.types.int, "the start of the range");
+    let to = self.expect(end, self.types.int, "the end of the range");
+    push(self.scopes, Map.new());
+    let symbol = self.declare(name, self.types.int, LoopVariable);
+    let body = self.loopBody(stmts);
+    pop(self.scopes);
+    return For(symbol, from, to, body);
+  }
+
+  // The body of a `for`, which may run zero times.
+  fn loopBody(self, stmts: [syntax.Stmt]) -> [Stmt] {
+    let before = self.reachable;
+    push(self.loops, false);
+    let body = self.block(stmts);
+    pop(self.loops);
+    self.reachable = before;
+    return body;
+  }
+
+  // What a `return` gives.
+  fn returned(self, value: syntax.Expr?, loc: Loc) -> Expr? {
+    self.reachable = false;
+    let Some(returnType) = self.returnTypes.last() else {
+      self.error(errors.MISPLACED_RETURN, loc, "return outside of a function", "");
+      return None;
+    };
+    if returnType.isNone() {
+      let help = "write the type, as in fn(x: int) -> int => ...";
+      let message = "this function says nowhere what it returns";
+      self.error(errors.MISPLACED_RETURN, loc, message, help);
+    }
+    let want = returnType.or(self.types.error);
+    let Some(source) = value else {
+      if want.kind != Void {
+        self.error(errors.MISPLACED_RETURN, loc, f"this function must return {want.name}", "");
+      }
+      return None;
+    };
+    if want.kind == Void {
+      let help = "add a return type, as in fn name() -> int";
+      let message = "this function does not return a value";
+      self.error(errors.MISPLACED_RETURN, source.loc, message, help);
+      want = self.types.error;
+    }
+    return Some(self.expect(source, want, "the return value"));
+  }
+
+  fn functionStatement(self, function: syntax.Function) -> StmtNode? {
+    if function.isExtern { return None; }
+    let place = placeOf(function.name.loc);
+    if let Some(number) = self.declared.get(place) {
+      self.checkBody(self.declarations[number]);
+      return None;
+    }
+    // Top-level functions already have a symbol. A nested one is declared before its body so it
+    // can call itself.
+    let symbol = match self.functions.get(place) {
+      Some(symbol) => symbol,
+      None => self.declare(function.name, self.signature(function, None), SymbolKind.Function),
+    };
+    let type = symbol.type;
+    return Some(Fn(self.function(function, type.args, Some(type.gives())), symbol));
+  }
+}

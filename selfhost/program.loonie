@@ -1,0 +1,152 @@
+// Reads and checks a program: the prelude, the main file, and what they import.
+import check.check;
+import check.checker { Checker };
+import diagnostics { Diagnostics };
+import diagnostics as errors;
+import source { Source };
+import std.io;
+import suggest { suggest };
+import syntax.lexer { tokenize };
+import syntax.parse { parse };
+import syntax.tree { ImportStmt };
+import syntax.tree as syntax;
+import tree { Stmt };
+
+// What every program starts with. A file can use the ones in front of it. The standard library
+// is looked for in the folder std/ where this program is started.
+fn _prelude() -> [string] {
+  let names = ["core", "numbers", "options", "arrays", "strings", "tuples", "maps"];
+  return names.map(fn(name) => f"std/prelude/{name}.loonie");
+}
+fn _standardFiles() -> [string] { return ["heap", "io", "json", "math", "random", "time"]; }
+const _STANDARD = "std/";
+
+// Instead of the number of a module.
+const _LOADING = -1;
+const _FAILED = -2;
+
+struct Program {
+  sources: [Source],
+  diagnostics: Diagnostics,
+  _checker: Checker,
+  _loaded: Map<string, int>,  // the numbers of the modules, by path
+}
+
+impl Program {
+  fn new() -> Program {
+    let diagnostics = Diagnostics.new();
+    return Program([], diagnostics, Checker.new(diagnostics), Map.new());
+  }
+
+  fn add(self, name: string, text: string, folder: string) -> Source {
+    let source = Source(name, text, len(self.sources), folder);
+    push(self.sources, source);
+    return source;
+  }
+
+  // The typed tree of the program in this file. It is of no use if there are errors.
+  fn check(self, name: string, text: string, folder: string) -> [Stmt] {
+    let prelude: [[syntax.Stmt]] = [];
+    for path in _prelude() {
+      let text = io.readFile(path).unwrap();
+      push(prelude, self._parsed(self.add(path, text, "")));
+    }
+    self._checker.addPrelude(prelude);
+
+    let source = self.add(name, text, folder);
+    let tokens = tokenize(source, self.diagnostics);
+    if self._hasErrors() { return []; }
+    let program = parse(tokens, self.diagnostics);
+    let imports = self._loadAll(program, source);
+    // Without the methods of a file that is missing, the others would seem to be wrong too.
+    if _areUsable(imports) { self._checker.checkModules(); }
+    return if self._hasErrors() { [] } else { self._checker.check(program, imports) };
+  }
+
+  fn _hasErrors(self) -> bool { return !self.diagnostics.all.isEmpty(); }
+  fn _parsed(self, source: Source) -> [syntax.Stmt] {
+    return parse(tokenize(source, self.diagnostics), self.diagnostics);
+  }
+
+  // --- Imports ---
+
+  fn _loadAll(self, program: [syntax.Stmt], from: Source) -> [int] {
+    let numbers: [int] = [];
+    for stmt in program {
+      if let Import(one) = stmt.node { push(numbers, self._load(one, from)); }
+    }
+    return numbers;
+  }
+
+  fn _load(self, one: ImportStmt, from: Source) -> int {
+    let Some(source) = _find(one, from) else {
+      self._reportMissing(one);
+      return _FAILED;
+    };
+    let path = source.folder + one.path.last().unwrap();
+    if let Some(number) = self._loaded.get(path) {
+      if number == _LOADING {
+        self._checker.error(
+          errors.IMPORT_CYCLE,
+          one.name.loc,
+          f"'{one.path.join("/")}' imports itself, maybe through other files",
+          "move what both need into a file of its own",
+        );
+      }
+      return number;  // its errors are reported for the first import only
+    }
+    self._loaded[path] = _LOADING;
+    source = self.add(source.name, source.text, source.folder);
+    let before = len(self.diagnostics.all);
+    let program = self._parsed(source);
+    let isReadable = len(self.diagnostics.all) == before;
+    let imports = self._loadAll(program, source);
+    let number = _FAILED;
+    if isReadable && _areUsable(imports) {
+      number = self._checker.addModule(program, imports, source.name.startsWith(_STANDARD));
+    }
+    self._loaded[path] = number;
+    return number;
+  }
+
+  fn _reportMissing(self, one: ImportStmt) {
+    let path = one.path.join("/");
+    let message = f"there is no file '{path}.loonie'";
+    let help = "it is looked for next to this file and in the folders above";
+    if path.startsWith(_STANDARD) {
+      let name = "std." + path[len(_STANDARD)..];
+      message = f"the standard library has no '{name}'";
+      help = suggest(name, _standardFiles().map(fn(file) => "std." + file));
+    }
+    self._checker.error(errors.NO_SUCH_FILE, one.name.loc, message, help);
+  }
+}
+
+fn _areUsable(numbers: [int]) -> bool { return numbers.all(fn(number) => number >= 0); }
+
+// "a/b/" for "a/b/c", and "" for "c"
+fn _folderOf(path: string) -> string {
+  return path[..len(path) - len(path.split("/").last().unwrap())];
+}
+
+// Next to the file with the import, or in one of the folders above it, up to the one with the
+// main file. The number of the source is still missing.
+fn _find(one: ImportStmt, from: Source) -> Source? {
+  let path = one.path.join("/");
+  if path.startsWith(_STANDARD) {
+    if !_standardFiles().contains(path[len(_STANDARD)..]) { return None; }
+    let name = path + ".loonie";
+    return Some(Source(name, io.readFile(name).unwrap(), -1, _folderOf(path)));
+  }
+  // The names of imported files start at the folder of the main file, as in shapes/circle.
+  let folder = _folderOf(from.name);
+  let root = from.folder[..len(from.folder) - len(folder)];
+  while true {
+    let name = folder + path + ".loonie";
+    if let Ok(text) = io.readFile(root + name) {
+      return Some(Source(name, text, -1, _folderOf(root + name)));
+    }
+    if folder == "" { return None; }
+    folder = _folderOf(folder[..len(folder) - 1]);
+  }
+}

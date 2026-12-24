@@ -1,0 +1,170 @@
+// Static types. Each distinct type exists once, and has a number of its own.
+import source { Loc, noLoc };
+
+// The first three never leave the checker. Error is the type of an expression that has already
+// been reported. It fits everywhere, so one mistake gives one error. Parameter is the T of a
+// generic declaration. Unknown is a part of an expected type that is still to be inferred.
+enum Kind {
+  Error,
+  Parameter,
+  Unknown,
+  Void,
+  Int,
+  Float,
+  Bool,
+  Char,
+  String,
+  Array,
+  Function,
+  Struct,
+  Enum,
+}
+
+struct FieldInfo { name: string, type: Type, loc: Loc }
+struct Variant { name: string, payload: [Type], loc: Loc }
+
+struct Type {
+  id: int,
+  kind: Kind,
+  name: string,  // as written in source: "[int]", "Pair<int, bool>", "(int, string)"
+  // Array: the element. Function: the parameters. Struct and Enum: the type arguments.
+  args: [Type],
+  returnType: Type?,  // Function
+  fields: [FieldInfo],
+  variants: [Variant],
+  // Struct and Enum: where it is declared, and its number in the checker, or else -1.
+  loc: Loc,
+  declaration: int,
+  // Whether this type or a part of it is one of the first three kinds.
+  hasError: bool,
+  hasParameter: bool,
+  hasUnknown: bool,
+}
+
+impl Type {
+  fn equals(self, other: Type) -> bool { return self.id == other.id; }
+  fn hash(self) -> int { return self.id.hash(); }
+
+  fn isNumber(self) -> bool { return self.kind == Int || self.kind == Float; }
+  // (int, string) is a struct with the fields 0 and 1, which nobody has to declare.
+  fn isTuple(self) -> bool { return self.kind == Struct && self.name[0] == '('; }
+  // Whether the program declares it, so that it can have methods.
+  fn isDeclared(self) -> bool { return self.kind == Struct || self.kind == Enum; }
+  fn hasPayload(self) -> bool { return self.variants.any(fn(v) => len(v.payload) > 0); }
+
+  fn element(self) -> Type { return self.args[0]; }
+  fn gives(self) -> Type { return self.returnType.unwrap(); }
+
+  fn field(self, name: string) -> FieldInfo? {
+    return self.fields.find(fn(field) => field.name == name);
+  }
+  // The number of the variant.
+  fn variant(self, name: string) -> int? {
+    return self.variants.position(fn(variant) => variant.name == name);
+  }
+
+  // Whether `param` occurs in it, as T in [T].
+  fn mentions(self, param: Type) -> bool {
+    if self == param { return true; }
+    if let Some(type) = self.returnType {
+      if type.mentions(param) { return true; }
+    }
+    return self.args.any(fn(part) => part.mentions(param));
+  }
+}
+
+struct TypeTable {
+  count: int,
+  error: Type,
+  unknown: Type,
+  void: Type,
+  int: Type,
+  float: Type,
+  bool: Type,
+  char: Type,
+  string: Type,
+  _arrays: Map<Type, Type>,       // by element
+  _functions: Map<[Type], Type>,  // by the parameters and then the result
+}
+
+fn _type(id: int, kind: Kind, name: string, args: [Type], returnType: Type?) -> Type {
+  let parts = args[..];
+  if let Some(type) = returnType { push(parts, type); }
+  return Type(
+    id,
+    kind,
+    name,
+    args,
+    returnType,
+    [],
+    [],
+    noLoc(),
+    -1,
+    kind == Error || parts.any(fn(part) => part.hasError),
+    kind == Parameter || parts.any(fn(part) => part.hasParameter),
+    kind == Unknown || parts.any(fn(part) => part.hasUnknown),
+  );
+}
+
+impl TypeTable {
+  fn new() -> TypeTable {
+    let simple = fn(id: int, kind: Kind, name: string) => _type(id, kind, name, [], None);
+    return TypeTable(
+      8,
+      simple(0, Error, "?"),
+      simple(1, Unknown, "_"),
+      simple(2, Void, "void"),
+      simple(3, Int, "int"),
+      simple(4, Float, "float"),
+      simple(5, Bool, "bool"),
+      simple(6, Char, "char"),
+      simple(7, String, "string"),
+      Map.new(),
+      Map.new(),
+    );
+  }
+
+  fn _add(self, kind: Kind, name: string, args: [Type], returnType: Type?) -> Type {
+    self.count += 1;
+    return _type(self.count - 1, kind, name, args, returnType);
+  }
+
+  fn array(self, element: Type) -> Type {
+    if let Some(known) = self._arrays.get(element) { return known; }
+    let type = self._add(Array, f"[{element.name}]", [element], None);
+    self._arrays[element] = type;
+    return type;
+  }
+
+  fn function(self, params: [Type], returnType: Type) -> Type {
+    let key = params.concat([returnType]);
+    if let Some(known) = self._functions.get(key) { return known; }
+    let name = f"fn({namesOf(params)})";
+    if returnType.kind != Void { name += " -> " + returnType.name; }
+    let type = self._add(Function, name, params, Some(returnType));
+    self._functions[key] = type;
+    return type;
+  }
+
+  // Structs and enums are equal by declaration, not by shape, so this always adds a new type.
+  // The caller fills in the fields or variants once all the names are known.
+  fn declared(self, kind: Kind, name: string, loc: Loc, declaration: int, args: [Type]) -> Type {
+    let type = self._add(kind, name, args, None);
+    type.loc = loc;
+    type.declaration = declaration;
+    return type;
+  }
+
+  // Each type parameter is a type of its own, even if another one has the same name.
+  fn newParameter(self, name: string) -> Type { return self._add(Parameter, name, [], None); }
+}
+
+// "int, [bool]"
+fn namesOf(types: [Type]) -> string { return types.map(fn(type) => type.name).join(", "); }
+
+// "Pair<int, bool>", or just the name if there are no arguments. Without a name it is the
+// tuple "(int, bool)".
+fn withArguments(name: string, args: [Type]) -> string {
+  if args.isEmpty() { return name; }
+  return if name == "" { f"({namesOf(args)})" } else { f"{name}<{namesOf(args)}>" };
+}

@@ -3,6 +3,7 @@
 #include <format>
 
 #include "library.h"
+#include "value.h"
 
 namespace loonie {
 
@@ -71,7 +72,7 @@ class Dumper {
   void dump(const IntLit& n) {
     line(std::format("{} {}", type_->is(Type::Kind::Char) ? "Char" : "Int", n.value));
   }
-  void dump(const FloatLit& n) { line(std::format("Float {}", n.value)); }
+  void dump(const FloatLit& n) { line("Float " + floatToString(n.value)); }
   void dump(const BoolLit& n) { line(std::format("Bool {}", n.value)); }
   void dump(const StringLit& n) { line(std::format("String \"{}\"", n.value)); }
   void dump(const EnumLit& n) { list("Variant " + type_->variants[n.variant].name, n.args); }

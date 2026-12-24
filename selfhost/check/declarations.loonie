@@ -1,0 +1,293 @@
+// Names: declaring them and looking them up.
+import checker {
+  Callee,
+  Checker,
+  Declaration,
+  Names,
+  Shape,
+  firstDeclared,
+  isPrivateName,
+  placeOf,
+};
+import diagnostics { Diagnostic, Label };
+import diagnostics as errors;
+import fold { foldConstants };
+import source { Loc };
+import suggest { suggest };
+import syntax.tree { Ident };
+import syntax.tree as syntax;
+import tree { Expr, Stmt, Symbol, SymbolKind, builtinNamed, builtins };
+import types { Type };
+
+fn _kindOf(decl: Declaration) -> string {
+  return if decl.variants().isSome() { "an enum" } else { "a struct" };
+}
+
+impl Checker {
+  fn check(self, program: [syntax.Stmt], imports: [int]) -> [Stmt] {
+    self.functions.clear();
+    self.declared.clear();
+    self.newCopies = [];
+    self.wanted.clear();
+    self.reachable = true;
+    self.declareNames(program, imports);
+    let script = self.statements(program, None);
+    if self.isModule { return []; }
+    let result = self.copies();
+    result.extend(script);
+    // A copy stands where its function is declared, so that every `let` it can see comes before
+    // it. Copies of functions from other files stand before the whole script.
+    let own = program.first().map(fn(stmt) => stmt.loc.file).or(-1);
+    let place = fn(stmt: Stmt) => ((stmt.loc.file == own).toInt(), stmt.loc.line, stmt.loc.column);
+    result.sortBy(fn(a, b) => place(a).compare(place(b)));
+    return result;
+  }
+
+  fn declareNames(self, program: [syntax.Stmt], imports: [int]) {
+    self.declareImports(program, imports);
+    self.declareInterfaces(program);
+    self.declareTypes(program);
+    self.declareInterfaceFunctions();
+    self.declareFunctions(program);
+    self.declareConstants(program);
+  }
+
+  // The names as they are now, for a copy that is made later.
+  fn namesSoFar(self) -> Names {
+    if let Some(names) = self.snapshot { return names; }
+    let names = self.names.copy();
+    self.snapshot = Some(names);
+    return names;
+  }
+
+  // Declares what every program can use, and what it can replace.
+  fn addPrelude(self, files: [[syntax.Stmt]]) {
+    self.isModule = true;
+    self.isStandard = true;
+    for file in files {
+      self.lastPreludeFile = file[0].loc.file;
+      self.check(file, []);
+      // The first file declares these, and the others write T? already.
+      self.option = self.names.types["Option"];
+      self.result = self.names.types["Result"];
+      self.compared = self.names.functions["_compared"];
+    }
+    self.isModule = false;
+    self.isStandard = false;
+    for name in self.names.variables.keys() {
+      if !isPrivateName(name) { continue; }
+      self.names.variables.remove(name);
+      self.names.functions.remove(name);
+    }
+    self.snapshot = None;
+    self.prelude = self.names.copy();
+  }
+
+  // The names of structs and enums first and what is inside second, so that they can refer to
+  // each other.
+  fn declareTypes(self, program: [syntax.Stmt]) {
+    let found: [int] = [];
+    for stmt in program {
+      let number = match stmt.node {
+        Struct(name, params, fields) => self.declareType(name, params, OfStruct(fields)),
+        Enum(name, params, variants) => self.declareType(name, params, OfEnum(variants)),
+        _ => None,
+      };
+      if let Some(number) = number { push(found, number); }
+    }
+    self.snapshot = None;
+    for number in found { self.declarations[number].names = Some(self.namesSoFar()); }
+    for number in found { self.completeType(self.declarations[number], number); }
+    for number in found {
+      let decl = self.declarations[number];
+      if self.canExist(decl.gives, []) { continue; }
+      let name = decl.name;
+      self.error(
+        errors.CANNOT_EXIST,
+        decl.loc,
+        f"every {name} would need another {name} first, so there can never be one",
+        "write ? behind the type of a part that may be missing, as in next: Node?",
+      );
+    }
+  }
+
+  fn declareType(self, ident: Ident, params: [syntax.TypeParam], shape: Shape) -> int? {
+    let name = ident.text;
+    if builtinNamed(name).isSome() || name == "string" || name == "bool" {
+      self.error(errors.BUILTIN_NAME, ident.loc, f"'{name}' is a builtin name", "");
+      return None;
+    }
+    if let Some(other) = self.ownType(name) {
+      let kind = if let OfStruct(_) = shape { "struct" } else { "enum" };
+      let message = f"{kind} '{name}' is already declared";
+      let labels = firstDeclared(other.loc);
+      self.report(Diagnostic(errors.ALREADY_DECLARED, ident.loc, message, "", labels));
+      return None;
+    }
+    let number = self.newDeclaration(ident, params, shape);
+    self.names.types[name] = number;
+    if let OfEnum(variants) = shape {
+      for i, variant in variants {
+        let others = self.names.variants.get(variant.name.text).or([]);
+        self.names.variants[variant.name.text] = others.concat([Callee(number, i)]);
+      }
+    }
+    return Some(number);
+  }
+
+  // A program can declare the names of the prelude again.
+  fn isPrelude(self, loc: Loc) -> bool { return loc.file <= self.lastPreludeFile; }
+  // The struct or enum with this name, if it is not from the prelude.
+  fn ownType(self, name: string) -> Declaration? {
+    let decl = self.typeNamed(name, "")?;
+    return if self.isPrelude(decl.loc) { None } else { Some(decl) };
+  }
+
+  // In the order of the source, so a constant can use the ones above it.
+  fn declareConstants(self, program: [syntax.Stmt]) {
+    for stmt in program {
+      if let Const(name, type, value) = stmt.node { self.declareConstant(name, type, value); }
+    }
+  }
+
+  fn declareConstant(self, name: Ident, type: syntax.Type?, source: syntax.Expr) {
+    let want = type.map(fn(type) => self.resolve(type));
+    self.inConstant = true;
+    let value = match want {
+      Some(want) => self.expect(source, want, f"the value of '{name.text}'"),
+      None => self.infer(source, None),
+    };
+    self.inConstant = false;
+    foldConstants(value);
+    if !value.node.isLiteral() && !value.type.hasError {
+      self.error(
+        errors.NOT_CONSTANT,
+        value.loc,
+        f"the value of '{name.text}' has to be known at compile time",
+        "it can use literals, other constants and operators; use let for the rest",
+      );
+      value.type = self.types.error;
+    }
+    let symbol = self.declare(name, value.type, Constant);
+    if value.node.isLiteral() { symbol.constant = Some(value.node); }
+  }
+
+  // Top-level functions are declared before any body is checked, so they can call each other in
+  // any order.
+  fn declareFunctions(self, program: [syntax.Stmt]) {
+    for stmt in program {
+      match stmt.node {
+        Fn(function) => {
+          if function.isExtern {
+            self.declareExtern(function);
+          } else if function.typeParams.isEmpty() && !self.isModule {
+            let type = self.signature(function, None);
+            let symbol = self.declare(function.name, type, SymbolKind.Function);
+            self.functions[placeOf(function.name.loc)] = symbol;
+          } else {
+            self.declareGenericFunction(function);
+          }
+        }
+        Impl(typeParams, type, functions) => self.declareMethods(typeParams, type, functions),
+        _ => {}
+      }
+    }
+  }
+
+  fn declareExtern(self, function: syntax.Function) {
+    if !self.isStandard {
+      self.error(
+        errors.NOT_EXTERNAL,
+        function.name.loc,
+        "only the standard library can declare external functions",
+        "the compiler has to know what is behind them",
+      );
+      return;
+    }
+    self.declare(function.name, self.signature(function, None), Library);
+  }
+
+  fn declare(self, name: Ident, type: Type, kind: SymbolKind) -> Symbol {
+    let topLevel = self.scopes.isEmpty();
+    let scope = self.scopes.last().or(self.names.variables);
+    if topLevel { self.snapshot = None; }
+    let text = name.text;
+    let already = fn(message: string, help: string, labels: [Label]) {
+      self.report(Diagnostic(errors.ALREADY_DECLARED, name.loc, message, help, labels));
+    };
+    if self.names.imports.has(text) {
+      let help = f"give the import another name, as in import {text} as other;";
+      already(f"'{text}' is already the name of an import", help, []);
+    } else if let Some(other) = self.ownType(text) {
+      let message = f"'{text}' is already the name of {_kindOf(other)}";
+      already(message, "", [Label(other.loc, "declared here")]);
+    } else if let Some(found) = scope.get(text) {
+      if !found.type.hasError && !self.isPrelude(found.loc) {
+        already(f"'{text}' is already declared in this scope", "", firstDeclared(found.loc));
+      }
+    }
+    let symbol = self.newSymbol(text, type, kind, name.loc);
+    symbol.topLevel = topLevel;
+    scope[text] = symbol;
+    return symbol;
+  }
+
+  // A variable that the program does not name.
+  fn newSymbol(self, name: string, type: Type, kind: SymbolKind, loc: Loc) -> Symbol {
+    self.symbolCount += 1;
+    let depth = len(self.returnTypes);
+    return Symbol(self.symbolCount, name, type, kind, loc, depth, false, false, false, None);
+  }
+
+  fn lookup(self, name: string) -> Symbol? {
+    let found: Symbol? = None;
+    for i in 0..len(self.scopes) {
+      found = self.scopes[len(self.scopes) - 1 - i].get(name);
+      if found.isSome() { break; }
+    }
+    if found.isNone() { found = self.visible().variables.get(name); }
+    let symbol = found?;
+    let isOutside = symbol.depth < len(self.returnTypes);
+    if isOutside && symbol.kind != Constant { symbol.captured = true; }
+    return found;
+  }
+
+  fn lookupPath(self, path: syntax.Path) -> Symbol? {
+    if path.module == "" { return self.lookup(path.text); }
+    return self.namesIn(path.module).variables.get(path.text);
+  }
+
+  fn undefined(self, e: syntax.Expr, path: syntax.Path) -> Expr {
+    let name = if path.module == "" { path.text } else { path.module + "." + path.text };
+    if let Some(decl) = self.typeNamed(path.text, path.module) {
+      let help = match decl.shape {
+        OfEnum(variants) => f"name a variant, as in {name}.{variants[0].name.text}",
+        _ => f"create one with {name}(...)",
+      };
+      let message = f"'{name}' is {_kindOf(decl)}, not a value";
+      return self.fail(e, errors.NOT_A_VALUE, e.loc, message, help);
+    }
+    if path.module != "" {
+      self.unknownInModule(e.loc, path.module, self.namesIn(path.module), path.text);
+      return self.wrong(e);
+    }
+    if builtinNamed(name).isSome() {
+      return self.fail(e, errors.NOT_A_VALUE, e.loc, f"builtin '{name}' can only be called", "");
+    }
+    let known = builtins().map(fn(builtin) => builtin.spelling());
+    for scope in self.scopes { known.extend(scope.keys()); }
+    known.extend(self.names.variables.keys());
+    known.extend(self.names.types.keys());
+    known.extend(self.names.variants.keys());
+    // From here on the name exists, with the error type, so it is reported once.
+    let symbol = self.newSymbol(name, self.types.error, Variable, e.loc);
+    symbol.topLevel = true;
+    self.names.variables[name] = symbol;
+    let help = suggest(name, known);
+    if self.inConstant && help == "" { help = "a constant can only use the constants above it"; }
+    if name == "nil" || name == "null" {
+      help = "a value that may be missing has a type such as int?, and is Some(x) or None";
+    }
+    return self.fail(e, errors.UNDEFINED_NAME, e.loc, f"undefined name '{name}'", help);
+  }
+}

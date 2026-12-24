@@ -1,0 +1,208 @@
+// Declarations with type parameters, and the copies for each set of type arguments.
+import checker { Checker, Copy, Declaration, Shape, firstDeclared, placeOf };
+import diagnostics { Diagnostic };
+import diagnostics as errors;
+import source { Loc, Position, Range };
+import syntax.tree { Ident };
+import syntax.tree as syntax;
+import tree { Stmt, Symbol, SymbolKind };
+import types { Kind, Type, withArguments };
+
+// A function that calls itself with [T] in place of T would need copies without end. The names
+// of its type arguments get longer each time, which is easy to notice.
+const _LONGEST_NAME = 1000;
+
+impl Checker {
+  // --- Declarations ---
+
+  fn newDeclaration(self, name: Ident, typeParams: [syntax.TypeParam], shape: Shape) -> int {
+    let params: [Type] = [];
+    for i, param in typeParams {
+      for other in typeParams[..i] {
+        if other.text != param.text { continue; }
+        let message = f"type parameter '{param.text}' is already declared";
+        let labels = firstDeclared(other.loc);
+        self.report(Diagnostic(errors.ALREADY_DECLARED, param.loc, message, "", labels));
+      }
+      let type = self.types.newParameter(param.text);
+      push(params, type);
+      self.declareBounds(param, type);
+    }
+    let decl = Declaration(
+      name.text,
+      name.loc,
+      typeParams,
+      params,
+      shape,
+      None,
+      0,
+      [],
+      self.types.error,
+      None,
+      Map.new(),
+      Map.new(),
+      false,
+    );
+    push(self.declarations, decl);
+    return len(self.declarations) - 1;
+  }
+
+  // What a function takes and gives, in the words of its own type parameters.
+  fn declareSignature(self, decl: Declaration, function: syntax.Function) -> Type {
+    self.typeParams = decl.typeParams;
+    self.typeArgs = decl.params;
+    let type = self.signature(function, decl.owner);
+    self.typeParams = [];
+    self.typeArgs = [];
+    decl.takes = [type.args];
+    decl.gives = type.gives();
+    return type;
+  }
+
+  fn declareGenericFunction(self, function: syntax.Function) {
+    let number = self.newDeclaration(function.name, function.typeParams, OfFunction(function));
+    self.names.functions[function.name.text] = number;
+    self.declared[placeOf(function.name.loc)] = number;
+    let type = self.declareSignature(self.declarations[number], function);
+    self.declare(function.name, type, Generic);
+  }
+
+  // Finds the errors that do not depend on the type arguments. The standard library has none,
+  // so programs do not wait for this part of it.
+  fn checkBody(self, decl: Declaration) {
+    decl.names = Some(self.namesSoFar());
+    if self.isStandard { return; }
+    self.typeParams = decl.typeParams;
+    self.typeArgs = decl.params;
+    self.function(decl.function().unwrap(), decl.takes[0], Some(decl.gives));
+    self.typeParams = [];
+    self.typeArgs = [];
+  }
+
+  // --- Copies ---
+
+  fn acceptsTypeArguments(self, decl: Declaration, args: [Type], loc: Loc) -> bool {
+    if decl.isEndless || args.any(fn(arg) => arg.hasError) { return false; }
+    let length = args.map(fn(arg) => len(arg.name)).sum();
+    // The prelude only wraps what the program gives it, as in Option<Endless<[T]>>, so the type
+    // of the program should reach its limit first.
+    let most = if self.isPrelude(decl.loc) { 2 * _LONGEST_NAME } else { _LONGEST_NAME };
+    if length <= most { return true; }
+    decl.isEndless = true;
+    self.isQuiet = false;
+    self.error(
+      errors.ENDLESS_TYPES,
+      loc,
+      f"the type arguments of '{decl.name}' never stop growing",
+      "a generic function or type uses itself with a larger type each time",
+    );
+    return false;
+  }
+
+  fn functionCopy(self, number: int, args: [Type], loc: Loc) -> Symbol? {
+    let decl = self.declarations[number];
+    if let Some(known) = decl.functions.get(args) {
+      self.wantCopy(number, args, known);
+      return Some(known);
+    }
+    if !self.acceptsTypeArguments(decl, args, loc) { return None; }
+    let params = decl.takes[0].map(fn(type) => self.substitute(type, decl, known(args)));
+    let type = self.types.function(params, self.substitute(decl.gives, decl, known(args)));
+    // Such as map<int, string>, or Stack<int>.push for a method.
+    let owner = match decl.owner {
+      Some(owner) => self.substitute(owner, decl, known(args)).name + ".",
+      None => "",
+    };
+    let name = owner + withArguments(decl.name, args[decl.selfParams..]);
+    let copy = self.newSymbol(name, type, SymbolKind.Function, decl.loc);
+    copy.depth = 0;
+    copy.topLevel = true;
+    decl.functions[args] = copy;
+    self.wantCopy(number, args, copy);
+    return Some(copy);
+  }
+
+  // In a generic function the arguments can still be parameters. That copy is never made.
+  fn wantCopy(self, number: int, args: [Type], symbol: Symbol) {
+    if args.any(fn(arg) => arg.hasParameter) { return; }
+    if self.wanted.add(symbol) { push(self.newCopies, Copy(number, args, symbol)); }
+  }
+
+  // The functions that calls have asked for. Checking one can ask for more.
+  fn copies(self) -> [Stmt] {
+    let result: [Stmt] = [];
+    let next = 0;
+    while next < len(self.newCopies) && self.diagnostics.all.isEmpty() {
+      let copy = self.newCopies[next];
+      next += 1;
+      let decl = self.declarations[copy.number];
+      let source = decl.function().unwrap();
+      self.withTypeArguments(decl, copy.args, fn() {
+        let type = copy.symbol.type;
+        let function = self.function(source, type.args, Some(type.gives()));
+        function.name = copy.symbol.name;
+        let nowhere = Position(0, 0);
+        let range = Range(nowhere, nowhere);
+        push(result, Stmt(source.name.loc, range, Fn(function, copy.symbol)));
+      });
+    }
+    return result;
+  }
+
+  // --- Types with parameters ---
+
+  // `type` with the generic's parameters replaced. A missing argument is still unknown.
+  fn substitute(self, type: Type, decl: Declaration, args: [Type?]) -> Type {
+    if !type.hasParameter { return type; }
+    let parts = fn() => type.args.map(fn(part) => self.substitute(part, decl, args));
+    return match type.kind {
+      Parameter => match decl.params.indexOf(type) {
+        Some(i) => args[i].or(self.types.unknown),
+        None => type,
+      },
+      Array => self.types.array(parts()[0]),
+      Function => self.types.function(parts(), self.substitute(type.gives(), decl, args)),
+      Struct | Enum => self.typeCopy(type.declaration, parts(), type.loc),
+      _ => type,
+    };
+  }
+
+  // Compares `type` with `pattern`, which can contain the generic's parameters, and fills in
+  // the ones in `args` that are not known yet. False if they do not fit. A hint can also be a
+  // type of which only a part is known, such as Pair<int, _>.
+  fn matchType(self, pattern: Type, type: Type, decl: Declaration, args: [Type?]) -> bool {
+    return self.matchParts(pattern, type, decl, args, false);
+  }
+  fn matchHint(self, pattern: Type, type: Type, decl: Declaration, args: [Type?]) -> bool {
+    return self.matchParts(pattern, type, decl, args, true);
+  }
+  fn matchParts(
+    self,
+    pattern: Type,
+    type: Type,
+    decl: Declaration,
+    args: [Type?],
+    isHint: bool,
+  ) -> bool {
+    if type.hasError || pattern.hasError || type.kind == Unknown { return true; }
+    if !pattern.hasParameter && !type.hasUnknown { return type == pattern; }
+    if pattern.kind == Parameter {
+      let Some(i) = decl.params.indexOf(pattern) else { return type == pattern; };
+      if type.kind == Void { return false; }
+      if args[i].isNone() && (isHint || !type.hasUnknown) { args[i] = Some(type); }
+      if type.hasUnknown { return true; }
+      let known = args[i].unwrap();
+      return known == type || known.hasError;
+    }
+    if type.kind != pattern.kind || type.declaration != pattern.declaration { return false; }
+    if len(type.args) != len(pattern.args) { return false; }
+    for i, part in type.args {
+      if !self.matchParts(pattern.args[i], part, decl, args, isHint) { return false; }
+    }
+    if type.kind != Kind.Function { return true; }
+    return self.matchParts(pattern.gives(), type.gives(), decl, args, isHint);
+  }
+}
+
+// Type arguments that are all known.
+fn known(args: [Type]) -> [Type?] { return args.map(fn(arg) => Some(arg)); }

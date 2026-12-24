@@ -1,0 +1,90 @@
+// Works out the value of a constant while the program is compiled.
+import syntax.tree { BinaryOp };
+import tree { Expr, ExprNode };
+
+// Works from the leaves up, and leaves a literal in `e` if all of it is known.
+fn foldConstants(e: Expr) {
+  match e.node {
+    Unary(_, operand) => {
+      foldConstants(operand);
+      match operand.node {
+        IntLit(value) => { e.node = IntLit(-value); }
+        FloatLit(value) => { e.node = FloatLit(-value); }
+        BoolLit(value) => { e.node = BoolLit(!value); }
+        _ => {}
+      }
+    }
+    Binary(op, left, right) => {
+      foldConstants(left);
+      foldConstants(right);
+      if op == And || op == Or {
+        _foldLogic(e, op, left, right);
+      } else if let Some(node) = _combined(op, left.node, right.node) {
+        e.node = node;
+      }
+    }
+    Call(Own(Float), args) => {
+      foldConstants(args[0]);
+      if let IntLit(value) = args[0].node { e.node = FloatLit(float(value)); }
+    }
+    _ => {}
+  }
+}
+
+// The left side alone can settle these. Otherwise the right side is the answer.
+fn _foldLogic(e: Expr, op: BinaryOp, left: Expr, right: Expr) {
+  let BoolLit(value) = left.node else { return; };
+  let answer = if value == (op == Or) { left } else { right };
+  e.loc = answer.loc;
+  e.range = answer.range;
+  e.node = answer.node;
+}
+
+fn _combined(op: BinaryOp, left: ExprNode, right: ExprNode) -> ExprNode? {
+  return match (left, right) {
+    (IntLit(a), IntLit(b)) => _foldInt(op, a, b),
+    (FloatLit(a), FloatLit(b)) => _foldFloat(op, a, b),
+    (StringLit(a), StringLit(b)) => if op == Add { Some(StringLit(a + b)) } else { None },
+    _ => None,
+  };
+}
+
+fn _foldInt(op: BinaryOp, a: int, b: int) -> ExprNode? {
+  return match op {
+    Add => Some(IntLit(a + b)),
+    Sub => Some(IntLit(a - b)),
+    Mul => Some(IntLit(a * b)),
+    // Dividing by zero is left for the program, which reports the error.
+    Div => if b == 0 { None } else { Some(IntLit(a / b)) },
+    Mod => if b == 0 { None } else { Some(IntLit(a % b)) },
+    BitAnd => Some(IntLit(a & b)),
+    BitOr => Some(IntLit(a | b)),
+    BitXor => Some(IntLit(a ^ b)),
+    ShiftLeft => Some(IntLit(a << b)),
+    ShiftRight => Some(IntLit(a >> b)),
+    ShiftRightZero => Some(IntLit(a >>> b)),
+    Eq => Some(BoolLit(a == b)),
+    Ne => Some(BoolLit(a != b)),
+    Lt => Some(BoolLit(a < b)),
+    Le => Some(BoolLit(a <= b)),
+    Gt => Some(BoolLit(a > b)),
+    Ge => Some(BoolLit(a >= b)),
+    And | Or => None,
+  };
+}
+
+fn _foldFloat(op: BinaryOp, a: float, b: float) -> ExprNode? {
+  return match op {
+    Add => Some(FloatLit(a + b)),
+    Sub => Some(FloatLit(a - b)),
+    Mul => Some(FloatLit(a * b)),
+    Div => Some(FloatLit(a / b)),
+    Eq => Some(BoolLit(a == b)),
+    Ne => Some(BoolLit(a != b)),
+    Lt => Some(BoolLit(a < b)),
+    Le => Some(BoolLit(a <= b)),
+    Gt => Some(BoolLit(a > b)),
+    Ge => Some(BoolLit(a >= b)),
+    _ => None,
+  };
+}

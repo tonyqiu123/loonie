@@ -1,0 +1,31 @@
+// "Did you mean ...?"
+
+// A help line with the candidate that is closest to `name`, or "" if none is close.
+fn suggest(name: string, candidates: [string]) -> string {
+  let best = len(name) / 3 + 2;
+  let closest = "";
+  // Sorted, so the answer does not depend on where the candidates come from.
+  for candidate in candidates.sorted() {
+    let distance = _editDistance(name, candidate);
+    if distance < best && distance < len(name) {
+      best = distance;
+      closest = candidate;
+    }
+  }
+  return if closest == "" { "" } else { f"did you mean '{closest}'?" };
+}
+
+fn _editDistance(a: string, b: string) -> int {
+  let row = [0; len(b) + 1];
+  for j in 0..len(row) { row[j] = j; }
+  for i, c in a {
+    let diagonal = row[0];
+    row[0] = i + 1;
+    for j, d in b {
+      let substitute = diagonal + (c != d).toInt();
+      diagonal = row[j + 1];
+      row[j + 1] = min(substitute, min(row[j + 1], row[j]) + 1);
+    }
+  }
+  return row[len(b)];
+}

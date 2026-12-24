@@ -1,0 +1,159 @@
+import assertions { explainsFailure };
+import checker { Callee, Checker, countMessage, exprFor };
+import diagnostics as errors;
+import source { Loc };
+import syntax.tree as syntax;
+import tree { Builtin, Expr, ExprNode, Symbol, Target, builtinNamed };
+import types { Kind, Type };
+
+// Whether a library function never gives control back.
+fn endsProgram(name: string) -> bool { return name == "panic" || name == "exit"; }
+
+impl Checker {
+  fn call(self, e: syntax.Expr, source: syntax.Expr, args: [syntax.Expr], expected: Type?) -> Expr {
+    if let Some(callee) = self.calleeOf(source, expected) {
+      return self.callOf(callee, source, args, e, expected, None);
+    }
+    let name = "this function";
+    if let Name(path, typeArgs) = source.node {
+      name = path.text;
+      let known = self.lookupPath(path);
+      if let Some(symbol) = known {
+        if symbol.kind == Library { return self.libraryCall(symbol, args, e); }
+      } else if path.module == "" {
+        if let Some(builtin) = builtinNamed(name) {
+          // Reports that there cannot be any type arguments.
+          if !typeArgs.isEmpty() { self.infer(source, None); }
+          return self.builtinCall(builtin, source, args, e);
+        }
+      }
+    }
+
+    let callee = self.wrong(source);
+    if let Field(objectSource, field) = source.node {
+      let object = self.infer(objectSource, None);
+      if let Some(method) = self.methodOf(object.type, field.text) {
+        if self.mayUse(field, self.declarations[method].loc, object.type.name) {
+          return self.callOf(Callee(method, 0), source, args, e, expected, Some(object));
+        }
+        self.checkAnyway(args);
+        return self.wrong(e);
+      }
+      callee = self.fieldOf(object, field, source, true);
+    } else {
+      callee = self.infer(source, None);
+    }
+    let type = callee.type;
+    if type.kind != Kind.Function {
+      if !type.hasError {
+        let message = f"only functions can be called, and this is {type.name}";
+        self.error(errors.NOT_CALLABLE, e.loc, message, "");
+      }
+      self.checkAnyway(args);
+      return self.wrong(e);
+    }
+    let values = self.arguments(args, e.loc, name, type.args);
+    let target = Value(callee);
+    if let Name(symbol) = callee.node {
+      if symbol.isTopLevelFunction() { target = TopLevel(symbol); }
+    }
+    return exprFor(e, type.gives(), Call(target, values));
+  }
+
+  // Looks for errors in the arguments of a call that has one itself.
+  fn checkAnyway(self, args: [syntax.Expr]) {
+    for arg in args { self.infer(arg, Some(self.types.error)); }
+  }
+
+  fn arguments(self, sources: [syntax.Expr], loc: Loc, name: string, params: [Type]) -> [Expr] {
+    if len(sources) != len(params) {
+      let message = countMessage(name, len(params), false, len(sources));
+      self.error(errors.WRONG_ARGUMENT_COUNT, loc, message, "");
+    }
+    let args: [Expr] = [];
+    for i, source in sources {
+      let want = params.get(i).or(self.types.error);
+      push(args, self.expect(source, want, f"argument {i + 1} of '{name}'"));
+    }
+    return args;
+  }
+
+  fn libraryCall(self, symbol: Symbol, sources: [syntax.Expr], e: syntax.Expr) -> Expr {
+    if symbol.name == "assert" && explainsFailure(sources) { return self.assertion(sources, e); }
+    let args = self.arguments(sources, e.loc, symbol.name, symbol.type.args);
+    if endsProgram(symbol.name) { self.reachable = false; }
+    return exprFor(e, symbol.type.gives(), Call(Extern(symbol.name), args));
+  }
+
+  fn builtinCall(
+    self,
+    builtin: Builtin,
+    callee: syntax.Expr,
+    sources: [syntax.Expr],
+    e: syntax.Expr,
+  ) -> Expr {
+    let types = self.types;
+    let name = builtin.spelling();
+    let arity = builtin.arity();
+    let orMore = builtin == Print;
+    if len(sources) < arity || !orMore && len(sources) > arity {
+      let message = countMessage(name, arity, orMore, len(sources));
+      return self.fail(e, errors.WRONG_ARGUMENT_COUNT, e.loc, message, "");
+    }
+    let result = fn(type: Type, args: [Expr]) => exprFor(e, type, Call(Own(builtin), args));
+    let converted = fn(from: Type, to: Type) -> Expr {
+      return result(to, [self.expect(sources[0], from, f"the argument of '{name}'")]);
+    };
+    return match builtin {
+      Print => {
+        let args = sources.map(fn(source) => self.infer(source, None));
+        if args.isEmpty() { push(args, exprFor(callee, types.string, StringLit(""))); }
+        result(types.void, args)
+      }
+      Push => {
+        let array = self.infer(sources[0], None);
+        let element = self.elementFor(builtin, array);
+        result(types.void, [array, self.expect(sources[1], element, "the pushed value")])
+      }
+      Pop => {
+        let array = self.infer(sources[0], None);
+        result(self.elementFor(builtin, array), [array])
+      }
+      Str => result(types.string, [self.infer(sources[0], None)]),
+      Int => self.toInt(e, self.infer(sources[0], None)),
+      Float => converted(types.int, types.float),
+      Char => converted(types.int, types.char),
+      Sqrt => converted(types.float, types.float),
+      Clock => result(types.float, []),
+      Len => self.lengthOf(self.infer(sources[0], None), e),
+      Slice => self.wrong(e),  // has a syntax of its own
+    };
+  }
+
+  // The type of the items in the array that push and pop take.
+  fn elementFor(self, builtin: Builtin, array: Expr) -> Type {
+    let type = array.type;
+    if type.kind == Array { return type.element(); }
+    if !type.hasError {
+      let message = f"'{builtin.spelling()}' needs an array, but this is {type.name}";
+      self.error(errors.WRONG_TYPE, array.loc, message, "");
+    }
+    return self.types.error;
+  }
+
+  // int(value). A char is stored as its number already, and so is a variant of an enum without
+  // values inside, so only the type changes.
+  fn toInt(self, e: syntax.Expr, value: Expr) -> Expr {
+    let type = value.type;
+    if type.kind == Char || self.isPlainEnum(type) {
+      if let EnumLit(variant, _) = value.node { value.node = IntLit(variant); }
+      value.type = self.types.int;
+      return value;
+    }
+    if type.kind != Float && !type.hasError {
+      let takes = "'int' converts a float, a char or an enum without values";
+      self.error(errors.WRONG_TYPE, value.loc, f"{takes}, but this is {type.name}", "");
+    }
+    return exprFor(e, self.types.int, Call(Own(Int), [value]));
+  }
+}

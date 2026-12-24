@@ -1,0 +1,140 @@
+// Operators: the types they work on, and the methods behind a comparison.
+import checker { Checker, exprFor };
+import diagnostics as errors;
+import source { Loc };
+import syntax.tree { BinaryOp, UnaryOp };
+import syntax.tree as syntax;
+import tree { Expr, ExprNode };
+import types { Kind, Type };
+
+fn isEquality(op: BinaryOp) -> bool { return op == Eq || op == Ne; }
+fn isComparison(op: BinaryOp) -> bool {
+  return match op { Eq | Ne | Lt | Le | Gt | Ge => true, _ => false };
+}
+
+fn _mixedHelp(op: BinaryOp, left: Type, right: Type) -> string {
+  if left.isNumber() && right.isNumber() {
+    return "there are no implicit conversions: use float(...) or int(...)";
+  }
+  let has = fn(kind: Kind) => left.kind == kind || right.kind == kind;
+  if !has(Char) || !has(String) { return ""; }
+  return if op == Add {
+    "use str(...) to turn the char into a string"
+  } else {
+    "'a' is a char and \"a\" is a string"
+  };
+}
+
+fn _supports(op: BinaryOp, type: Type) -> bool {
+  return match op {
+    Add => type.isNumber() || type.kind == String,
+    Sub | Mul | Div => type.isNumber(),
+    Eq | Ne => match type.kind {
+      Enum => !type.hasPayload(),
+      Array | Function | Parameter => false,
+      _ => !type.isTuple(),
+    },
+    Lt | Le | Gt | Ge => type.isNumber() || type.kind == Char,
+    _ => type.kind == Int,
+  };
+}
+
+fn _missingMethodHelp(op: BinaryOp, type: Type) -> string {
+  let name = type.name;
+  let isParameter = type.kind == Parameter;
+  if !isComparison(op) { return if isParameter { f"{name} can be any type" } else { "" }; }
+  let method = _methodFor(op);
+  if isParameter {
+    let bound = if isEquality(op) { "Equal" } else { "Ordered" };
+    return f"{name} can be any type; write <{name}: {bound}> for those that have '{method}'";
+  }
+  if type.kind == Kind.Function { return ""; }
+  if type.isTuple() { return f"it works on 2 or 3 items that have a method '{method}'"; }
+  return f"it works on types with a method '{method}'";
+}
+
+fn _methodFor(op: BinaryOp) -> string { return if isEquality(op) { "equals" } else { "compare" }; }
+
+impl Checker {
+  fn unary(self, e: syntax.Expr, op: UnaryOp, source: syntax.Expr) -> Expr {
+    if op == Not {
+      let operand = self.expect(source, self.types.bool, "the operand of '!'");
+      return exprFor(e, self.types.bool, Unary(op, operand));
+    }
+    let operand = self.infer(source, None);
+    let type = operand.type;
+    let works = if op == Negate { type.isNumber() } else { type.kind == Int };
+    if !works && !type.hasError {
+      let message = f"operator '{op.spelling()}' does not work on {type.name}";
+      return self.fail(e, errors.OPERATOR_TYPE, e.loc, message, "");
+    }
+    if op == Negate { return exprFor(e, type, Unary(op, operand)); }
+    // ~x is x ^ -1
+    return exprFor(e, type, Binary(BitXor, operand, exprFor(e, type, IntLit(-1))));
+  }
+
+  fn binary(self, e: syntax.Expr, op: BinaryOp, a: syntax.Expr, b: syntax.Expr) -> Expr {
+    if op == And || op == Or {
+      let what = f"each side of '{op.spelling()}'";
+      let left = self.expect(a, self.types.bool, what);
+      let right = self.expect(b, self.types.bool, what);
+      return exprFor(e, self.types.bool, Binary(op, left, right));
+    }
+    let left = self.infer(a, None);
+    let right = self.infer(b, Some(left.type));
+    return self.combine(op, left, right, e);
+  }
+
+  // `left op right`, for all operators but && and ||.
+  fn combine(self, op: BinaryOp, left: Expr, right: Expr, e: syntax.Expr) -> Expr {
+    if left.type == right.type {
+      if let Some(method) = self.comparisonMethod(op, left.type) {
+        return self.compareWith(method, op, left, right, e);
+      }
+    }
+    let type = self.binaryType(op, left.type, right.type, e.loc);
+    return exprFor(e, type, Binary(op, left, right));
+  }
+
+  // The type of `left op right`. Reports an error if the operator does not allow them.
+  fn binaryType(self, op: BinaryOp, left: Type, right: Type, loc: Loc) -> Type {
+    let failed = if isComparison(op) { self.types.bool } else { self.types.error };
+    if left.hasError || right.hasError { return failed; }
+    let name = op.spelling();
+    if left != right {
+      let message = f"operator '{name}' cannot combine {left.name} and {right.name}";
+      self.error(errors.OPERATOR_TYPE, loc, message, _mixedHelp(op, left, right));
+      return failed;
+    }
+    if !_supports(op, left) {
+      let message = f"operator '{name}' does not work on {left.name}";
+      self.error(errors.OPERATOR_TYPE, loc, message, _missingMethodHelp(op, left));
+      return failed;
+    }
+    return if isComparison(op) { self.types.bool } else { left };
+  }
+
+  // a == b calls a.equals(b), and a < b is a.compare(b) < 0, for types that have these methods.
+  // None if there is no such method, or if the operator does the same without a call, as for
+  // enums without values inside.
+  fn comparisonMethod(self, op: BinaryOp, type: Type) -> int? {
+    let works = _supports(op, type);
+    if !isComparison(op) || works && !type.isDeclared() { return None; }
+    let method = self.plainMethodOf(type, _methodFor(op))?;
+    let isPlain = type.kind == Enum && works;
+    if isPlain && self.isPrelude(self.declarations[method].loc) { return None; }
+    let result = if isEquality(op) { self.types.bool } else { self.types.int };
+    let wanted = self.types.function([type, type], result);
+    return if self.signatureFor(method, type) == wanted { Some(method) } else { None };
+  }
+
+  fn compareWith(self, method: int, op: BinaryOp, left: Expr, right: Expr, e: syntax.Expr) -> Expr {
+    let call = self.callMethod(method, [left, right], e);
+    let bool = self.types.bool;
+    return match op {
+      Eq => call,
+      Ne => exprFor(e, bool, Unary(Not, call)),
+      _ => exprFor(e, bool, Binary(op, call, exprFor(e, self.types.int, IntLit(0)))),
+    };
+  }
+}

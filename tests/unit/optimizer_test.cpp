@@ -26,7 +26,7 @@ std::string foldedValue(const std::string& expression) {
 
 TEST(optimizer_folds_literals) {
   CHECK_EQ(foldedValue("1 + 2 * 3"), "Int 7 : int");
-  CHECK_EQ(foldedValue("-(2.5 * 2.0)"), "Float -5 : float");
+  CHECK_EQ(foldedValue("-(2.5 * 2.0)"), "Float -5.0 : float");
   CHECK_EQ(foldedValue("\"a\" + \"b\" + \"c\""), "String \"abc\" : string");
   CHECK_EQ(foldedValue("9223372036854775807 + 1"), "Int -9223372036854775808 : int");
   CHECK_EQ(foldedValue("!(1 < 2) || 3 != 3"), "Bool false : bool");

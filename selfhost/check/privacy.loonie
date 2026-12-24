@@ -1,0 +1,42 @@
+// Fields, methods and functions that start with _ belong to the file that declares them.
+import checker { Checker, Declaration, isPrivateName };
+import diagnostics as errors;
+import source { Loc };
+import syntax.tree { Ident };
+
+const _OWN_FILE = "a name that starts with _ can only be used in its own file";
+
+fn isVisible(name: string, declared: Loc, used: Loc) -> bool {
+  return !isPrivateName(name) || declared.file == used.file;
+}
+
+impl Checker {
+  // Reports it if code at this place must not use the name.
+  fn mayUse(self, name: Ident, declared: Loc, owner: string) -> bool {
+    if isVisible(name.text, declared, name.loc) { return true; }
+    let message = f"'{name.text}' of {owner} is private";
+    self.error(errors.PRIVATE_NAME, name.loc, message, _OWN_FILE);
+    return false;
+  }
+
+  // Point(1, 2), as an expression or as a pattern, names all fields without writing them.
+  fn mayUseFields(self, decl: Declaration, used: Loc, isPattern: bool) -> bool {
+    let Some(fields) = decl.fields() else { return true; };
+    if fields.all(fn(field) => isVisible(field.name.text, field.name.loc, used)) { return true; }
+    let makes = fn(number: int) -> bool {
+      let made = self.declarations[number];
+      let owner = made.owner.unwrap().declaration;
+      return !made.hasSelf() && owner >= 0 && self.declarations[owner] == decl;
+    };
+    let name = decl.name;
+    let does = if isPattern { "take it apart" } else { f"write {name}(...)" };
+    let hasNew = !isPattern && self.visible().methods.get("new").or([]).any(makes);
+    self.error(
+      errors.PRIVATE_NAME,
+      used,
+      f"'{name}' has private fields, so only its own file can {does}",
+      if hasNew { f"{name}.new() makes one" } else { _OWN_FILE },
+    );
+    return false;
+  }
+}

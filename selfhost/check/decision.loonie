@@ -1,0 +1,414 @@
+// From patterns to tests. A match becomes a decision tree that looks at every part of the
+// value at most once. Building the tree also shows which values no arm covers and which arms
+// never run.
+//
+// The method is the one from "Compiling Pattern Matching to Good Decision Trees" (Maranget,
+// 2008): the arms are the rows of a table, the values to look at are its columns, and each
+// test splits the table into smaller ones.
+import source { Loc, noLoc };
+import tree { ExprNode, Symbol };
+import types { Type };
+
+// A pattern after its names and types have been checked.
+struct Pattern { loc: Loc, shape: PatternShape, hasError: bool }
+enum PatternShape {
+  Any(Symbol?),  // with the variable that takes the value, if there is one
+  Literal(ExprNode),
+  Variant(int, [Pattern]),  // its number, or 0 for a struct, and a pattern per value inside
+  OneOf([Pattern]),
+}
+
+enum Decision {
+  NoArm,  // no arm covers the value
+  ChooseArm(Choice),
+  // Looks at the variant of an enum. No last one if the cases are all there are.
+  SwitchVariant(Symbol, [Case], Decision?),
+  // Whether the value is any of the literals.
+  CompareLiteral(Symbol, [ExprNode], Decision, Decision),
+  // Takes the fields out of a struct. There is nothing to decide.
+  OpenStruct(Symbol, [Symbol], Decision),
+}
+
+// The arm that runs, after `bindings` gives its variables their values, as in (variable,
+// value). If its guard says no, the decision goes on with `next`.
+struct Choice { arm: int, bindings: [(Symbol, Symbol)], next: Decision? }
+// The symbols in `values` hold what is inside.
+struct Case { variants: [int], values: [Symbol], next: Decision }
+
+struct _Row {
+  columns: [Pattern],
+  arm: int,
+  source: Pattern,  // the arm's pattern, or one alternative of it
+  bindings: [(Symbol, Symbol)],
+}
+
+// What is known about a value on the way to the current point.
+struct _Fact { name: string, values: [Symbol?] }
+
+// Different arms with the same tail can multiply. Nobody writes such a match by hand.
+const _MOST_DECISIONS = 10000;
+const _MOST_EXAMPLES = 3;
+
+struct DecisionBuilder {
+  newSymbol: fn(string, Type) -> Symbol,
+  uncovered: [string],  // examples of values that no arm covers, such as "Some(Circle(_))"
+  timesChosen: [int],   // how often the tree chooses each arm
+  _rows: [_Row],
+  _hasGuard: [bool],
+  _reached: [Pattern],
+  _uses: Map<Symbol, int>,
+  _facts: Map<Symbol, _Fact>,
+  _subject: Symbol?,
+  _size: int,
+}
+
+impl Pattern {
+  fn anything(loc: Loc) -> Pattern { return Pattern(loc, Any(None), false); }
+  fn isAnything(self) -> bool { return if let Any(_) = self.shape { true } else { false }; }
+  fn parts(self) -> [Pattern] {
+    return match self.shape { Variant(_, parts) => parts, OneOf(parts) => parts, _ => [] };
+  }
+
+  fn variables(self) -> [Symbol] {
+    if let Any(Some(variable)) = self.shape { return [variable]; }
+    let found: [Symbol] = [];
+    for part in self.parts() { found.extend(part.variables()); }
+    return found;
+  }
+  // The same pattern with other variables.
+  fn renamed(self, change: fn(Symbol) -> Symbol) -> Pattern {
+    let all = fn(parts: [Pattern]) => parts.map(fn(part) => part.renamed(change));
+    let shape = match self.shape {
+      Any(variable) => Any(variable.map(change)),
+      Literal(_) => self.shape,
+      Variant(number, parts) => Variant(number, all(parts)),
+      OneOf(parts) => OneOf(all(parts)),
+    };
+    return Pattern(self.loc, shape, self.hasError);
+  }
+}
+
+impl Choice {
+  // Whether both do the same, with no question left.
+  fn isSame(self, other: Choice) -> bool {
+    let isFinal = self.next.isNone() && other.next.isNone();
+    return isFinal && self.arm == other.arm && self.bindings == other.bindings;
+  }
+}
+
+impl Decision {
+  fn choice(self) -> Choice? {
+    return if let ChooseArm(choice) = self { Some(choice) } else { None };
+  }
+}
+
+impl _Row {
+  fn with(self, columns: [Pattern]) -> _Row {
+    return _Row(columns, self.arm, self.source, self.bindings);
+  }
+  // A variable accepts everything, so it is only something to remember.
+  fn bound(self, values: [Symbol]) -> _Row {
+    let bindings = self.bindings[..];
+    let columns = self.columns[..];
+    for i, column in columns {
+      if let Any(Some(variable)) = column.shape {
+        push(bindings, (variable, values[i]));
+        columns[i] = Pattern.anything(column.loc);
+      }
+    }
+    return _Row(columns, self.arm, self.source, bindings);
+  }
+}
+
+// The columns without the one that has been looked at, then the values inside it.
+fn _replaced<T>(columns: [T], column: int, inside: [T]) -> [T] {
+  return columns[..column].concat(columns[column + 1..]).concat(inside);
+}
+
+fn _isSame(a: ExprNode, b: ExprNode) -> bool {
+  return match (a, b) {
+    (IntLit(x), IntLit(y)) => x == y,
+    (BoolLit(x), BoolLit(y)) => x == y,
+    (StringLit(x), StringLit(y)) => x == y,
+    _ => false,
+  };
+}
+
+impl DecisionBuilder {
+  fn new(newSymbol: fn(string, Type) -> Symbol) -> DecisionBuilder {
+    return DecisionBuilder(newSymbol, [], [], [], [], [], Map.new(), Map.new(), None, 0);
+  }
+
+  // Adds the next arm.
+  fn addArm(self, pattern: Pattern, hasGuard: bool) {
+    let arm = len(self.timesChosen);
+    push(self._hasGuard, hasGuard);
+    push(self.timesChosen, 0);
+    let alternatives = if let OneOf(parts) = pattern.shape { parts } else { [pattern] };
+    for alternative in alternatives {
+      push(self._rows, _Row([alternative], arm, alternative, []));
+    }
+  }
+
+  fn build(self, subject: Symbol) -> Decision {
+    self._subject = Some(subject);
+    return self._decide([subject], self._rows);
+  }
+
+  // The patterns that never decide anything, because the ones above cover them.
+  fn unreachable(self) -> [Pattern] {
+    let isReached = fn(pattern: Pattern) => self._reached.any(fn(other) => other == pattern);
+    return self._rows.map(fn(row) => row.source).filter(fn(source) => !isReached(source));
+  }
+
+  // How often the tree reads the value of this symbol.
+  fn uses(self, symbol: Symbol) -> int { return self._uses.get(symbol).or(0); }
+  fn _use(self, symbol: Symbol, times: int) { self._uses[symbol] = self.uses(symbol) + times; }
+
+  fn isTooLarge(self) -> bool { return self._size > _MOST_DECISIONS; }
+
+  fn _decide(self, columns: [Symbol], all: [_Row]) -> Decision {
+    self._size += 1;
+    if self.isTooLarge() { return NoArm; }
+    if all.isEmpty() {
+      if len(self.uncovered) < _MOST_EXAMPLES {
+        push(self.uncovered, self._example(self._subject));
+      }
+      return NoArm;
+    }
+    let rows = all.map(fn(row) => row.bound(columns));
+    // The first row decides what to look at, since it is the first one that could run.
+    let tested = rows[0].columns.position(fn(pattern) => !pattern.isAnything());
+    let Some(column) = tested else { return self._choose(columns, rows); };
+    rows = _splitAlternatives(rows, column);
+    return match rows[0].columns[column].shape {
+      Any(_) => self._decide(columns, rows),  // it was _ | A
+      Literal(literal) => self._compareLiteral(columns, rows, column, literal),
+      _ => if columns[column].type.kind == Struct {
+        self._openStruct(columns, rows, column)
+      } else {
+        self._switchVariant(columns, rows, column)
+      },
+    };
+  }
+
+  fn _choose(self, columns: [Symbol], rows: [_Row]) -> Decision {
+    let first = rows[0];
+    push(self._reached, first.source);
+    self.timesChosen[first.arm] += 1;
+    for (_, value) in first.bindings { self._use(value, 1); }
+    let next = if self._hasGuard[first.arm] {
+      Some(self._decide(columns, rows[1..]))
+    } else {
+      None
+    };
+    return ChooseArm(Choice(first.arm, first.bindings, next));
+  }
+
+  // New symbols for the values inside a variant or a struct. They take their names from the
+  // variables that the arms use for them.
+  fn _valuesOf(self, types: [Type], rows: [_Row], column: int) -> [Symbol] {
+    let values: [Symbol] = [];
+    for i, type in types {
+      let name = "part";
+      for row in rows {
+        if let Some(Pattern(_, Any(Some(variable)), _)) = row.columns[column].parts().get(i) {
+          name = variable.name;
+        }
+      }
+      push(values, self.newSymbol(name, type));
+    }
+    return values;
+  }
+
+  // Goes on with the values inside of the column, which the rows have patterns for.
+  fn _decideInside(
+    self,
+    columns: [Symbol],
+    rows: [_Row],
+    column: int,
+    values: [Symbol],
+  ) -> Decision {
+    let opened = rows.map(fn(row) -> _Row {
+      let parts = row.columns[column].parts();
+      let blanks = values.map(fn(value) => Pattern.anything(noLoc()));
+      let inside = if parts.isEmpty() { blanks } else { parts };
+      return row.with(_replaced(row.columns, column, inside));
+    });
+    return self._decide(_replaced(columns, column, values), opened);
+  }
+
+  fn _openStruct(self, columns: [Symbol], rows: [_Row], column: int) -> Decision {
+    let subject = columns[column];
+    self._use(subject, 1);
+    let types = subject.type.fields.map(fn(field) => field.type);
+    let values = self._valuesOf(types, rows, column);
+    let name = if subject.type.isTuple() { "" } else { subject.type.name.split("<")[0] };
+    self._facts[subject] = _Fact(name, values.map(fn(value) => Some(value)));
+    let next = self._decideInside(columns, rows, column, values);
+    self._facts.remove(subject);
+    return OpenStruct(subject, values, next);
+  }
+
+  fn _switchVariant(self, columns: [Symbol], rows: [_Row], column: int) -> Decision {
+    let subject = columns[column];
+    self._use(subject, 1);
+    let variants = subject.type.variants;
+    let fact = fn(number: int) {
+      let blanks: [Symbol?] = [None; len(variants[number].payload)];
+      self._facts[subject] = _Fact(variants[number].name, blanks);
+    };
+    let isNamed = [false; len(variants)];
+    for row in rows {
+      if let Variant(number, _) = row.columns[column].shape { isNamed[number] = true; }
+    }
+    // The rows that accept every variant.
+    let rest = rows.filter(fn(row) => row.columns[column].isAnything());
+
+    let cases: [Case] = [];
+    for number, variant in variants {
+      if !isNamed[number] {
+        // Without a row for the rest, each missing variant is an example of its own.
+        if rest.isEmpty() {
+          fact(number);
+          self._decide(columns, []);
+        }
+        continue;
+      }
+      let matching = rows.filter(fn(row) => match row.columns[column].shape {
+        Variant(other, _) => other == number,
+        _ => true,
+      });
+      let values = self._valuesOf(variant.payload, matching, column);
+      self._facts[subject] = _Fact(variant.name, values.map(fn(value) => Some(value)));
+      let next = self._decideInside(columns, matching, column, values);
+      push(cases, Case([number], values, next));
+    }
+    let otherwise: Decision? = None;
+    if let Some(missing) = isNamed.indexOf(false) {
+      if !rest.isEmpty() {
+        fact(missing);
+        otherwise = Some(self._decideInside(columns, rest, column, []));
+      }
+    }
+    self._facts.remove(subject);
+    return SwitchVariant(subject, self._join(cases, otherwise), otherwise);
+  }
+
+  // Variants that lead to the same arm in the same way share one case, as in A | B => x. Those
+  // that do the same as `otherwise` need none.
+  fn _join(self, cases: [Case], otherwise: Decision?) -> [Case] {
+    let rest = otherwise.andThen(fn(decision) => decision.choice());
+    let joined: [Case] = [];
+    for next in cases {
+      let Some(choice) = next.next.choice() else {
+        push(joined, next);
+        continue;
+      };
+      if rest.map(fn(rest) => choice.isSame(rest)).or(false) {
+        self._forget(choice);
+        continue;
+      }
+      let same = joined.find(
+        fn(other) => other.next.choice().map(fn(first) => choice.isSame(first)).or(false)
+      );
+      if let Some(same) = same {
+        self._forget(choice);
+        push(same.variants, next.variants[0]);
+        same.values = [];  // nobody uses them, or the two would not be the same
+      } else {
+        push(joined, next);
+      }
+    }
+    return joined;
+  }
+
+  fn _forget(self, choice: Choice) {
+    self.timesChosen[choice.arm] -= 1;
+    for (_, value) in choice.bindings { self._use(value, -1); }
+  }
+
+  fn _compareLiteral(
+    self,
+    columns: [Symbol],
+    rows: [_Row],
+    column: int,
+    wanted: ExprNode,
+  ) -> Decision {
+    let subject = columns[column];
+    let first = rows[0];
+    let literals = [wanted];
+    let isKnown = fn(literal: ExprNode) => literals.any(fn(other) => _isSame(other, literal));
+    let isBool = if let BoolLit(_) = wanted { true } else { false };
+
+    // In 'a' | 'b' | 'c' the rows of one arm follow each other. If they ask for nothing else,
+    // one test does for all of them.
+    let onlyLiteral = fn(row: _Row) -> ExprNode? {
+      let asked = row.columns.filter(fn(pattern) => !pattern.isAnything());
+      let Literal(literal) = row.columns[column].shape else { return None; };
+      return if len(asked) == 1 { Some(literal) } else { None };
+    };
+    if !isBool && !self._hasGuard[first.arm] && onlyLiteral(first).isSome() {
+      for row in rows[1..] {
+        if row.arm != first.arm { break; }
+        let Some(literal) = onlyLiteral(row) else { break; };
+        if isKnown(literal) { continue; }
+        push(literals, literal);
+        push(self._reached, row.source);
+      }
+    }
+    self._use(subject, len(literals));
+
+    let without = fn(row: _Row) => row.with(_replaced(row.columns, column, []));
+    let yes: [_Row] = [];
+    let no: [_Row] = [];
+    for row in rows {
+      let literal = if let Literal(literal) = row.columns[column].shape {
+        Some(literal)
+      } else {
+        None
+      };
+      if literal.map(fn(literal) => _isSame(literal, wanted)).or(true) { push(yes, without(row)); }
+      if !literal.map(isKnown).or(false) { push(no, row); }
+    }
+    // The column is gone in `yes`. In `no` other literals may still come, except for a bool,
+    // where only one value is left.
+    let fewer = _replaced(columns, column, []);
+    let decision = if let BoolLit(value) = wanted {
+      self._facts[subject] = _Fact(str(value), []);
+      let then = self._decide(fewer, yes);
+      self._facts[subject] = _Fact(str(!value), []);
+      CompareLiteral(subject, literals, then, self._decide(fewer, no.map(without)))
+    } else {
+      let then = self._decide(fewer, yes);
+      CompareLiteral(subject, literals, then, self._decide(columns, no))
+    };
+    self._facts.remove(subject);
+    return decision;
+  }
+
+  // What is known about the value, written as a pattern.
+  fn _example(self, symbol: Symbol?) -> string {
+    let known = symbol.andThen(fn(symbol) => self._facts.get(symbol));
+    let Some(fact) = known else { return "_"; };
+    if fact.values.isEmpty() { return fact.name; }
+    return f"{fact.name}({fact.values.map(fn(value) => self._example(value)).join(", ")})";
+  }
+}
+
+// Turns `A | B` in this column into a row for A and a row for B.
+fn _splitAlternatives(rows: [_Row], column: int) -> [_Row] {
+  let result: [_Row] = [];
+  for row in rows {
+    let OneOf(parts) = row.columns[column].shape else {
+      push(result, row);
+      continue;
+    };
+    for part in parts {
+      let columns = row.columns[..];
+      columns[column] = part;
+      push(result, row.with(columns));
+    }
+  }
+  return result;
+}

@@ -1,0 +1,256 @@
+// The checker: resolves names, gives every expression a type, rejects programs that would go
+// wrong, and builds the typed tree from the syntax tree. The other files in this folder give
+// it its methods.
+//
+// Inference is local. A `let` takes the type of its initializer, and types flow up from the
+// leaves of an expression. Function signatures are always written out, so checking one body
+// never depends on another. An expected type is passed down only to give `[]`, `None` and
+// short functions a type.
+//
+// The body of a generic function is checked twice. The first time its type parameters stand
+// for themselves, which finds every error that does not depend on a call. Then each set of
+// type arguments in use gets a copy of its own with real types, and only the copies are part
+// of the typed tree.
+//
+// After an error the checker goes on. The wrong expression gets the error type, which fits
+// everywhere, so nobody hears about the same mistake twice.
+import diagnostics { Diagnostic, Diagnostics, Label };
+import source { Loc };
+import syntax.tree as syntax;
+import tree { Expr, ExprNode, Symbol };
+import types { Type, TypeTable };
+
+// What a call can name: a generic function, a struct, or a variant of an enum. The first
+// number is the one of the declaration, or -1 if an error about the name has been reported.
+struct Callee { declaration: int, variant: int }
+
+// The names known at the top level of a file. The numbers are places in `declarations`, and
+// for interfaces in `interfaces`.
+struct Names {
+  variables: Map<string, Symbol>,  // and functions
+  types: Map<string, int>,         // structs and enums
+  functions: Map<string, int>,     // generic ones
+  variants: Map<string, [Callee]>,
+  methods: Map<string, [int]>,  // all functions in impls
+  interfaces: Map<string, int>,
+  imports: Map<string, Names>,
+}
+
+enum Shape {
+  OfFunction(syntax.Function),
+  OfStruct([syntax.Param]),
+  OfEnum([syntax.EnumVariant]),
+}
+
+// A struct, an enum, a generic function or a function in an impl. Without type parameters it
+// has one copy, for the empty list of type arguments.
+struct Declaration {
+  name: string,
+  loc: Loc,
+  typeParams: [syntax.TypeParam],  // those of an impl first
+  params: [Type],                  // one for each of them
+  shape: Shape,
+  // In `impl<T> Stack<T> { fn push(self, x: T) }`: the type Stack<T>, and how many of the
+  // parameters belong to the impl.
+  owner: Type?,
+  selfParams: int,
+  // What a call takes and gives, written with the type parameters. An enum has a list for each
+  // variant, the others have one.
+  takes: [[Type]],
+  gives: Type,
+  names: Names?,  // what was declared at that point; a later copy must not see anything newer
+  functions: Map<[Type], Symbol>,  // the copies, by type arguments
+  types: Map<[Type], Type>,
+  isEndless: bool,  // needs copies without end, which has been reported
+}
+
+struct Interface { name: string, loc: Loc, syntax: [syntax.Function], functions: [int] }
+
+// An imported file whose functions have not been checked yet.
+struct Module { program: [syntax.Stmt], isStandard: bool, names: Names }
+
+// A copy of a function whose body is still to be checked.
+struct Copy { number: int, args: [Type], symbol: Symbol }
+
+struct Checker {
+  types: TypeTable,
+  diagnostics: Diagnostics,
+  symbolCount: int,
+  names: Names,                   // the top level
+  scopes: [Map<string, Symbol>],  // the blocks around this point, innermost last
+  older: Names?,                  // what is visible instead of `names` while a copy is made
+  snapshot: Names?,               // a copy of `names`, or None if that changed
+  returnTypes: [Type?],           // one per function being checked; None if its result decides
+  // The top-level functions of the current program, by the place of their names, and the numbers
+  // of those that are compiled in copies.
+  functions: Map<(int, int, int), Symbol>,
+  declared: Map<(int, int, int), int>,
+  declarations: [Declaration],
+  interfaces: [Interface],
+  bounds: Map<Type, [int]>,  // interfaces of type parameters
+  asking: Set<(Type, int)>,  // what fitsInterface() is asking
+  tuples: Map<int, int>,     // the numbers of their declarations, by size
+  lastPreludeFile: int,      // they are the first files
+  prelude: Names,            // what every file starts with
+  modules: [Names],
+  newModules: [Module],
+  // About the file being checked. In a module, functions get compiled only if somebody uses
+  // them.
+  isModule: bool,
+  isStandard: bool,
+  // Option, Result and the function _compared from the prelude, or -1.
+  option: int,
+  result: int,
+  compared: int,
+  // Type parameters have names while the declaration they belong to is checked.
+  typeParams: [syntax.TypeParam],
+  typeArgs: [Type],
+  newCopies: [Copy],
+  wanted: Set<Symbol>,  // the ones in `newCopies`
+  isQuiet: bool,        // the same errors have been reported before
+  inConstant: bool,     // in the value of a `const`
+  // Can control reach the current statement? A return, break or continue turns it off, and the
+  // end of an `if` turns it on again if one of the branches got there.
+  reachable: bool,
+  // The loops around this point within the current function, innermost last. Each entry says
+  // whether a `break` leaves that loop.
+  loops: [bool],
+}
+
+impl Callee {
+  fn equals(self, other: Callee) -> bool {
+    return self.declaration == other.declaration && self.variant == other.variant;
+  }
+  // What a name stands for after an error about it has been reported.
+  fn wrong() -> Callee { return Callee(-1, 0); }
+  fn isWrong(self) -> bool { return self.declaration < 0; }
+}
+
+fn _copyOf<V>(map: Map<string, V>) -> Map<string, V> {
+  let out: Map<string, V> = Map.new();
+  for (key, value) in map { out[key] = value; }
+  return out;
+}
+
+impl Names {
+  fn new() -> Names {
+    return Names(Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new());
+  }
+  // The lists inside are shared, so whoever adds to one makes a new list.
+  fn copy(self) -> Names {
+    return Names(
+      _copyOf(self.variables),
+      _copyOf(self.types),
+      _copyOf(self.functions),
+      _copyOf(self.variants),
+      _copyOf(self.methods),
+      _copyOf(self.interfaces),
+      _copyOf(self.imports),
+    );
+  }
+}
+
+impl Declaration {
+  fn isTuple(self) -> bool { return self.name == ""; }
+  fn function(self) -> syntax.Function? {
+    return if let OfFunction(function) = self.shape { Some(function) } else { None };
+  }
+  // The fields of a struct, or None if it is something else.
+  fn fields(self) -> [syntax.Param]? {
+    return if let OfStruct(fields) = self.shape { Some(fields) } else { None };
+  }
+  fn variants(self) -> [syntax.EnumVariant]? {
+    return if let OfEnum(variants) = self.shape { Some(variants) } else { None };
+  }
+  fn hasSelf(self) -> bool { return self.function().map(fn(f) => f.hasSelf).or(false); }
+}
+
+impl Checker {
+  fn new(diagnostics: Diagnostics) -> Checker {
+    return Checker(
+      TypeTable.new(),
+      diagnostics,
+      0,
+      Names.new(),
+      [],
+      None,
+      None,
+      [],
+      Map.new(),
+      Map.new(),
+      [],
+      [],
+      Map.new(),
+      Set.new(),
+      Map.new(),
+      -1,
+      Names.new(),
+      [],
+      [],
+      false,
+      false,
+      -1,
+      -1,
+      -1,
+      [],
+      [],
+      [],
+      Set.new(),
+      false,
+      false,
+      true,
+      [],
+    );
+  }
+
+  // The names that code at this point can use.
+  fn visible(self) -> Names { return self.older.or(self.names); }
+
+  // --- Errors ---
+
+  fn report(self, diagnostic: Diagnostic) {
+    if !self.isQuiet { self.diagnostics.add(diagnostic); }
+  }
+  fn error(self, code: string, loc: Loc, message: string, help: string) {
+    self.report(Diagnostic(code, loc, message, help, []));
+  }
+  // Reports the error and gives an expression with the error type.
+  fn fail(self, e: syntax.Expr, code: string, loc: Loc, message: string, help: string) -> Expr {
+    self.error(code, loc, message, help);
+    return self.wrong(e);
+  }
+  // Stands for an expression whose mistake has been reported.
+  fn wrong(self, e: syntax.Expr) -> Expr { return placeholder(e, self.types.error); }
+}
+
+fn exprFor(e: syntax.Expr, type: Type, node: ExprNode) -> Expr {
+  return Expr(e.loc, e.range, type, node);
+}
+
+// Nobody compiles it, because there has been an error.
+fn placeholder(e: syntax.Expr, type: Type) -> Expr {
+  return exprFor(e, type, BlockExpr([], None));
+}
+
+// Whether a value of type `got` can stand where `want` is needed. An error type always can,
+// because its mistake has already been reported.
+fn fits(got: Type, want: Type) -> bool { return got == want || got.hasError || want.hasError; }
+
+// "1 argument", "2 arguments"
+fn count(number: int, what: string) -> string {
+  return if number == 1 { f"1 {what}" } else { f"{number} {what}s" };
+}
+
+// "'f' takes 2 arguments, but got 1"
+fn countMessage(name: string, want: int, orMore: bool, got: int) -> string {
+  let least = if orMore { "at least " } else { "" };
+  return f"'{name}' takes {least}{count(want, "argument")}, but got {got}";
+}
+
+// The place of a name, as the key of a map.
+fn placeOf(loc: Loc) -> (int, int, int) { return (loc.file, loc.line, loc.column); }
+
+fn isPrivateName(name: string) -> bool { return name.startsWith("_"); }
+
+// Labels an earlier declaration with the same name.
+fn firstDeclared(loc: Loc) -> [Label] { return [Label(loc, "first declared here")]; }

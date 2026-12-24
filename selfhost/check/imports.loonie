@@ -1,0 +1,187 @@
+// Files that others import, and the names that an import brings in.
+import checker { Checker, Module, Names, isPrivateName };
+import diagnostics { Diagnostic, Label };
+import diagnostics as errors;
+import source { Loc };
+import suggest { suggest };
+import syntax.tree { Ident };
+import syntax.tree as syntax;
+
+impl Checker {
+  // Declares what is in a file that others import, and gives its number. `imports` has the
+  // numbers for the imports of the file, in their order.
+  //
+  // Only the main file runs. So there is no question of when the statements of the others
+  // would, and a function that nobody uses costs nothing.
+  fn addModule(self, program: [syntax.Stmt], imports: [int], isStandard: bool) -> int {
+    for stmt in program {
+      if _isDeclaration(stmt.node) { continue; }
+      self.error(
+        errors.ONLY_DECLARATIONS,
+        stmt.loc,
+        "an imported file can only declare things",
+        "put this into a function, or into the file that you start",
+      );
+    }
+    let file = program.first().map(fn(stmt) => stmt.loc.file).or(-1);
+    let names = self.inModule(self.prelude.copy(), isStandard, fn() {
+      self.declareNames(program, imports);
+      push(self.modules, self.exports(file));
+    });
+    push(self.newModules, Module(program, isStandard, names));
+    return len(self.modules) - 1;
+  }
+
+  // Checks the functions of the files that were added. This has to wait for all of the files,
+  // because each one can have methods that the others call.
+  fn checkModules(self) {
+    let modules = self.newModules;
+    self.newModules = [];
+    for module in modules {
+      self.inModule(module.names, module.isStandard, fn() {
+        self.statements(module.program, None);
+      });
+    }
+  }
+
+  // Calls `visit` while the names of a module are the ones at the top level, and gives them
+  // back as they are then.
+  fn inModule(self, names: Names, isStandard: bool, visit: fn()) -> Names {
+    let outer = self.names;
+    self.names = names;
+    // Methods belong to types and not to files. Everybody who has the object can use them.
+    names.methods = outer.methods;
+    self.isModule = true;
+    self.isStandard = isStandard;
+    self.snapshot = None;
+    visit();
+    self.snapshot = None;
+    self.isModule = false;
+    self.isStandard = false;
+    outer.methods = names.methods;
+    self.names = outer;
+    return names;
+  }
+
+  // What the file declares itself, without the names that start with _.
+  fn exports(self, file: int) -> Names {
+    let from = self.names;
+    let result = Names.new();
+    let isOwn = fn(number: int) => self.declarations[number].loc.file == file;
+    _copyIf(from.variables, result.variables, fn(symbol) => symbol.loc.file == file);
+    _copyIf(from.functions, result.functions, isOwn);
+    _copyIf(from.types, result.types, isOwn);
+    let isOwnInterface = fn(number: int) => self.interfaces[number].loc.file == file;
+    _copyIf(from.interfaces, result.interfaces, isOwnInterface);
+    for (name, callees) in from.variants {
+      let own = callees.filter(fn(callee) -> bool {
+        let type = self.declarations[callee.declaration];
+        return type.loc.file == file && result.types.has(type.name);
+      });
+      if !own.isEmpty() { result.variants[name] = own; }
+    }
+    return result;
+  }
+
+  fn declareImports(self, program: [syntax.Stmt], numbers: [int]) {
+    let next = 0;
+    for stmt in program {
+      let Import(one) = stmt.node else { continue; };
+      let name = one.name.text;
+      let module = self.modules[numbers[next]];
+      next += 1;
+      for ident in one.names { self.useWithoutModule(ident, name, module); }
+      if !one.bringsModule() { continue; }
+      if self.names.imports.has(name) {
+        self.error(
+          errors.ALREADY_DECLARED,
+          one.name.loc,
+          f"there is an import called '{name}' already",
+          f"give one of them another name, as in import {name} as other;",
+        );
+      }
+      self.names.imports[name] = module;
+    }
+    self.snapshot = None;
+  }
+
+  // For the Point in `import geometry { Point };`.
+  fn useWithoutModule(self, ident: Ident, module: string, from: Names) {
+    let name = ident.text;
+    let names = self.names;
+    let locOf = fn(number: int) => self.declarations[number].loc;
+    let locOfInterface = fn(number: int) => self.interfaces[number].loc;
+    let isKnown = false;
+    let others: [Loc] = [];
+    let taken = [
+      _take(name, from.variables, names.variables, fn(symbol) => symbol.loc),
+      _take(name, from.functions, names.functions, locOf),
+      _take(name, from.types, names.types, locOf),
+      _take(name, from.interfaces, names.interfaces, locOfInterface),
+    ];
+    for old in taken {
+      if let Some(old) = old {
+        isKnown = true;
+        others.extend(old.filter(fn(loc) => !self.isPrelude(loc)));
+      }
+    }
+    // A variant can be listed by itself, and an enum brings all of its variants along.
+    let type = from.types.get(name);
+    for (variant, callees) in from.variants {
+      for callee in callees {
+        if variant != name && type != Some(callee.declaration) { continue; }
+        isKnown = true;
+        let known = names.variants.get(variant).or([]);
+        if !known.contains(callee) { names.variants[variant] = known.concat([callee]); }
+      }
+    }
+    if !isKnown {
+      self.unknownInModule(ident.loc, module, from, name);
+    } else if let Some(other) = others.last() {
+      let message = f"'{name}' is already declared";
+      let help = f"leave it out of the list, and write {module}.{name} for this one";
+      let labels = [Label(other, "declared here")];
+      self.report(Diagnostic(errors.ALREADY_DECLARED, ident.loc, message, help, labels));
+    }
+  }
+
+  fn unknownInModule(self, loc: Loc, module: string, names: Names, name: string) {
+    let known = names.variables.keys().concat(names.types.keys());
+    known.extend(names.interfaces.keys());
+    known.extend(names.variants.keys());
+    let help = if isPrivateName(name) {
+      "a name that starts with _ can only be used in its own file"
+    } else {
+      suggest(name, known)
+    };
+    self.error(errors.UNDEFINED_NAME, loc, f"'{module}' has no '{name}'", help);
+  }
+
+  // The names of a module, or for "" the ones that are visible here.
+  fn namesIn(self, module: string) -> Names {
+    return if module == "" { self.visible() } else { self.visible().imports[module] };
+  }
+}
+
+fn _isDeclaration(node: syntax.StmtNode) -> bool {
+  return match node {
+    Import(_) | Const(_, _, _) | Fn(_) | Struct(_, _, _) | Enum(_, _, _) => true,
+    Impl(_, _, _) | Interface(_, _) => true,
+    _ => false,
+  };
+}
+
+fn _copyIf<V>(from: Map<string, V>, to: Map<string, V>, fits: fn(V) -> bool) {
+  for (name, value) in from {
+    if !isPrivateName(name) && fits(value) { to[name] = value; }
+  }
+}
+
+// Copies the entry, and gives the place of the one that had the name before, if there was one.
+// None if there is nothing to copy.
+fn _take<V>(name: string, from: Map<string, V>, to: Map<string, V>, locOf: fn(V) -> Loc) -> [Loc]? {
+  let value = from.get(name)?;
+  let old = to.get(name).map(fn(old) => [locOf(old)]).or([]);
+  to[name] = value;
+  return Some(old);
+}

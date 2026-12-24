@@ -1,0 +1,164 @@
+// Assignments: `x = v`, `x += v` and `(x, y) = v`, where x can be a variable, a field or an
+// item.
+import checker { Checker, exprFor, fits };
+import containers { usesMethods };
+import diagnostics as errors;
+import source { Loc };
+import syntax.tree { BinaryOp };
+import syntax.tree as syntax;
+import tree { Expr, ExprNode, Stmt, StmtNode, SymbolKind };
+import types { Type };
+
+// What the left side says. For x[i] = v that stands for x.set(i, v), `target` is only x.
+struct Place { source: syntax.Expr, target: Expr, type: Type, setter: Setter? }
+struct Setter { method: int, index: Expr }
+
+impl Checker {
+  // Reports a target that has a place but may not change.
+  fn canAssign(self, target: Expr, loc: Loc) -> bool {
+    let fail = fn(loc: Loc, message: string, help: string) -> bool {
+      self.error(errors.CANNOT_CHANGE, loc, message, help);
+      return false;
+    };
+    return match target.node {
+      // The checker has put the value in place of the name.
+      IntLit(_) | FloatLit(_) | BoolLit(_) | StringLit(_) => {
+        fail(loc, "cannot assign to a constant", "declare it with let")
+      }
+      Name(symbol) => match symbol.kind {
+        Function => fail(loc, f"cannot assign to function '{symbol.name}'", ""),
+        LoopVariable => {
+          let help = "copy it into a new variable, or use a while loop";
+          fail(loc, f"cannot assign to loop variable '{symbol.name}'", help)
+        }
+        _ => {
+          symbol.assigned = true;
+          true
+        }
+      },
+      Index(object, _) => object.type.kind != String
+        || fail(target.loc, "strings cannot be changed in place", ""),
+      Field(object, _, _) => {
+        let help = "make a new one, or use a struct";
+        !object.type.isTuple() || fail(target.loc, "tuples cannot be changed in place", help)
+      }
+      _ => true,
+    };
+  }
+
+  // The place that `e` stands for, with the error type if it cannot change.
+  fn placeOf(self, e: syntax.Expr, loc: Loc) -> Place {
+    let wrong = self.types.error;
+    let target = match e.node {
+      Index(source, index) => {
+        let object = self.infer(source, None);
+        if usesMethods(object.type) { return self.itemPlace(e, object, index, loc); }
+        self.itemOf(object, index, e)
+      }
+      _ => self.infer(e, None),
+    };
+    let type = if self.canAssign(target, loc) { target.type } else { wrong };
+    return Place(e, target, type, None);
+  }
+
+  fn itemPlace(self, e: syntax.Expr, object: Expr, index: syntax.Expr, loc: Loc) -> Place {
+    if let Some(method) = self.itemMethod(object.type, "set", 3) {
+      let signature = self.signatureFor(method, object.type);
+      let place = self.expect(index, signature.args[1], "the index");
+      return Place(e, object, signature.args[2], Some(Setter(method, place)));
+    }
+    let message = f"the items of {object.type.name} cannot be set";
+    self.error(errors.NOT_INDEXABLE, loc, message, "it has no method set(self, index, value)");
+    self.infer(index, Some(self.types.error));
+    return Place(e, object, self.types.error, None);
+  }
+
+  fn store(self, place: Place, value: Expr) -> StmtNode {
+    let Some(setter) = place.setter else { return Assign(place.target, value, None); };
+    if place.type.hasError || setter.index.type.hasError { return Block([], false); }
+    return Do(self.callMethod(setter.method, [place.target, setter.index, value], place.source));
+  }
+
+  // (a, b) = value becomes { let items = value; a = items.0; b = items.1; }, so the whole value
+  // is there before the first place changes, as in (a, b) = (b, a).
+  fn assignTuple(self, s: syntax.Stmt, targets: [syntax.Expr], source: syntax.Expr) -> StmtNode {
+    let places = targets.map(fn(target) => self.placeOf(target, target.loc));
+    let types = places.map(fn(place) => place.type);
+    let isWrong = types.any(fn(type) => type.hasError);
+    let type = self.types.error;
+    if !isWrong { type = self.typeCopy(self.tupleOf(len(types), s.loc), types, s.loc); }
+    let value = self.expect(source, type, "the assigned value");
+    let items = self.newSymbol("items", type, Variable, s.loc);
+    let result = [Stmt(s.loc, s.range, Let(items, Some(value)))];
+    if isWrong { return Block(result, false); }
+    for i, place in places {
+      let e = targets[i];
+      let item = exprFor(e, types[i], Field(exprFor(e, type, Name(items)), str(i), i));
+      push(result, Stmt(e.loc, s.range, self.store(place, item)));
+    }
+    return Block(result, false);
+  }
+
+  fn assign(
+    self,
+    s: syntax.Stmt,
+    target: syntax.Expr,
+    source: syntax.Expr,
+    compound: (BinaryOp, Loc)?,
+  ) -> StmtNode {
+    if let TupleLit(targets) = target.node { return self.assignTuple(s, targets, source); }
+    let place = self.placeOf(target, s.loc);
+    let type = place.type;
+    let variable = if let Name(symbol) = place.target.node { Some(symbol) } else { None };
+    if place.setter.isSome() || type.hasError { variable = None; }
+    let Some((op, loc)) = compound else {
+      let what = variable.map(fn(symbol) => f"the value of '{symbol.name}'");
+      return self.store(place, self.expect(source, type, what.or("the assigned value")));
+    };
+    if let Some(setter) = place.setter {
+      return self.changeItem(s, place, setter, source, op, loc);
+    }
+    let value = self.infer(source, Some(type));
+    let result = self.binaryType(op, type, value.type, loc);
+    let Some(symbol) = variable else { return Assign(place.target, value, compound); };
+    // A variable can be read twice without harm, so x += e becomes x = x + e.
+    let old = exprFor(target, type, Name(symbol));
+    return Assign(place.target, Expr(loc, s.range, result, Binary(op, old, value)), None);
+  }
+
+  // map[key] += value becomes { let object = map; let index = key;
+  // object.set(index, object.at(index) + value); }
+  fn changeItem(
+    self,
+    s: syntax.Stmt,
+    place: Place,
+    setter: Setter,
+    source: syntax.Expr,
+    op: BinaryOp,
+    loc: Loc,
+  ) -> StmtNode {
+    let e = place.source;
+    let object = self.newSymbol("object", place.target.type, Variable, e.loc);
+    let index = self.newSymbol("index", setter.index.type, Variable, e.loc);
+    let result = [
+      Stmt(e.loc, s.range, Let(object, Some(place.target))),
+      Stmt(e.loc, s.range, Let(index, Some(setter.index))),
+    ];
+    let readObject = fn() => exprFor(e, object.type, Name(object));
+    let readIndex = fn() => exprFor(e, index.type, Name(index));
+    place.target = readObject();
+    setter.index = readIndex();
+
+    let old = self.callItem(readObject(), readIndex(), e);
+    let value = self.infer(source, Some(old.type));
+    let type = self.binaryType(op, old.type, value.type, loc);
+    if !fits(type, place.type) {
+      let message = f"the assigned value must be {place.type.name}, but this is {type.name}";
+      self.error(errors.WRONG_TYPE, loc, message, "");
+    }
+    if type.hasError { return Block([], false); }
+    let sum = Expr(loc, s.range, type, Binary(op, old, value));
+    push(result, Stmt(s.loc, s.range, self.store(place, sum)));
+    return Block(result, false);
+  }
+}
