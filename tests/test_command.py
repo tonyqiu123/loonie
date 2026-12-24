@@ -5,9 +5,10 @@
 """
 import pathlib
 import re
-import subprocess
 import sys
 import tempfile
+
+import programs
 
 FILES = {
     "stack_test.loonie": """\
@@ -53,7 +54,7 @@ DIR/type_test.loonie
 
 
 def run(command, folder, *args):
-    result = subprocess.run([command, "test", *args], capture_output=True, text=True, timeout=60)
+    result = programs.run([command, "test", *args], timeout=60, text=True)
     text = result.stdout.replace(str(folder), "DIR")
     return result.returncode, re.sub(r"\d+\.\d ms", "T ms", text)
 

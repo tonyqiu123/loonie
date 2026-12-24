@@ -6,6 +6,7 @@ messages in pieces, more than one at a time, broken ones, and how it ends.
 
   lsp.py LOONIE
 """
+import atexit
 import json
 import os
 import pathlib
@@ -14,6 +15,8 @@ import sys
 import tempfile
 from urllib.parse import urlparse
 from urllib.request import url2pathname
+
+import programs
 
 URI = "file:///test.loonie"
 
@@ -42,9 +45,10 @@ def read(stream):
 
 class Server:
     def __init__(self, command, cache="/nowhere"):
-        self.process = subprocess.Popen([command, "lsp"], stdin=subprocess.PIPE,
-                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                        env={**os.environ, "XDG_CACHE_HOME": str(cache)})
+        self.process = programs.start([command, "lsp"], timeout=60, stdin=subprocess.PIPE,
+                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                      env={**os.environ, "XDG_CACHE_HOME": str(cache)})
+        atexit.register(self.process.kill)
 
     def send(self, data):
         self.process.stdin.write(data)
@@ -257,8 +261,7 @@ def the_library(command):
 
 def main():
     # Somebody who tries it by hand should not be left waiting.
-    usage = subprocess.run([sys.argv[1], "lsp", "--help"], capture_output=True, text=True,
-                           timeout=10)
+    usage = programs.run([sys.argv[1], "lsp", "--help"], timeout=10, text=True)
     expect(usage.returncode == 0 and usage.stdout.startswith("usage: loonie lsp"), usage)
 
     server = Server(sys.argv[1])

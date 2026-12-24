@@ -16,9 +16,10 @@ import os
 import pathlib
 import random
 import re
-import subprocess
 import sys
 import tempfile
+
+import programs
 
 ROOT = pathlib.Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "tests" / "fuzz"))
@@ -53,8 +54,7 @@ def confuse(rng, text):
 
 
 def run(*command, seconds=120, **options):
-    result = subprocess.run([str(part) for part in command], capture_output=True, timeout=seconds,
-                            cwd=ROOT, **options)
+    result = programs.run([str(part) for part in command], timeout=seconds, cwd=ROOT, **options)
     # The C++ one prints errors to stderr, and Loonie has only one output.
     return result.stdout + result.stderr, result.returncode
 

@@ -17,14 +17,15 @@ A program that fails is saved in the current directory, next to the file that it
 import. Build with -DLOONIE_SANITIZE=ON so that memory errors count as failures too.
 """
 import argparse
-import os
 import pathlib
 import random
 import re
-import signal
 import subprocess
 import sys
 import time
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent.parent))
+import programs  # noqa: E402
 
 MODES = [[], ["--no-opt"], ["--gc-stress"], ["--no-opt", "--gc-stress"]]
 NATIVE_MODES = [["--no-opt"], ["--gc-stress"], ["--few-registers"],
@@ -909,16 +910,11 @@ def main():
 
     def run(flags, seconds=5):
         command = [args.loonie, "--max-heap", "64", *flags, str(path)]
-        # A process group of its own, so that a timeout also stops a compiled program.
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                   start_new_session=True)
         try:
-            out, err = process.communicate(timeout=seconds)
+            result = programs.run(command, timeout=seconds)
         except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGKILL)
-            process.communicate()
             return None
-        return process.returncode, out, err
+        return result.returncode, result.stdout, result.stderr
 
     counts = {"generated": 0, "mutated": 0, "mutants that compile": 0, "timeout": 0}
     deadline = time.monotonic() + args.seconds

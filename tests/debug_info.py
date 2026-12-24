@@ -8,9 +8,10 @@ and has to show the calls that led there, the inlined ones too, and the variable
 """
 import os
 import re
-import subprocess
 import sys
 import tempfile
+
+import programs
 
 PROGRAM = """fn square(x: int) -> int {
   return x * x;
@@ -117,7 +118,7 @@ VALUES = [
 
 
 def run(*command):
-    result = subprocess.run(command, capture_output=True, text=True, timeout=120)
+    result = programs.run(command, timeout=120, text=True)
     return result.stdout + result.stderr
 
 

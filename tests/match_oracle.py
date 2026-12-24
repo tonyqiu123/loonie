@@ -11,9 +11,10 @@ import itertools
 import pathlib
 import random
 import re
-import subprocess
 import sys
 import tempfile
+
+import programs
 
 # Each type is a list of (variant or struct name, types inside).
 TYPES = {
@@ -177,7 +178,7 @@ def check(loonie, rng, path):
     path.write_text("\n".join(lines) + "\n")
 
     for flags in ([], ["--no-opt"], ["--gc-stress"]):
-        run = subprocess.run([loonie, *flags, str(path)], capture_output=True, text=True, timeout=20)
+        run = programs.run([loonie, *flags, str(path)], timeout=20, text=True)
         if uncovered or is_open or unreachable:
             if run.returncode != 65:
                 return f"accepted, but uncovered: {uncovered[:2]}, unreachable lines: {unreachable}"

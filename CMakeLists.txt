@@ -152,6 +152,8 @@ endforeach()
 
 # --- The commands ---
 
+add_test(NAME commands.programs
+  COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/tests/programs.py)
 add_test(NAME commands.fmt
   COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/tests/fmt.py $<TARGET_FILE:loonie> --seconds 2)
 add_test(NAME commands.test

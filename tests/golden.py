@@ -18,9 +18,10 @@ With --saved the program is compiled to a file with bytecode, and then that file
 import difflib
 import pathlib
 import re
-import subprocess
 import sys
 import tempfile
+
+import programs
 
 
 def run(loonie, program, flags):
@@ -31,10 +32,12 @@ def run(loonie, program, flags):
     loonie = pathlib.Path(loonie).resolve()
     with tempfile.TemporaryDirectory() as folder, tempfile.NamedTemporaryFile() as saved:
         if "--saved" in flags:
-            subprocess.run([loonie, "--save-bytecode", program], stdout=saved, check=True)
+            command = [loonie, "--save-bytecode", program]
+            saved.write(programs.run(command, timeout=300, check=True).stdout)
+            saved.flush()
             flags, program = ["--run-bytecode"], saved.name
         command = [loonie, *flags, program, *arguments]
-        result = subprocess.run(command, input=text, capture_output=True, timeout=300, cwd=folder)
+        result = programs.run(command, timeout=300, input=text, cwd=folder)
     output = (result.stdout + result.stderr).decode("utf-8", "replace")
     if result.returncode != 0:
         output += f"exit code {result.returncode}\n"

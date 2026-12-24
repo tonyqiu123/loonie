@@ -9,10 +9,11 @@ one compiles has to run.
 """
 import hashlib
 import pathlib
-import subprocess
 import sys
 import tempfile
 import time
+
+import programs
 
 ROOT = pathlib.Path(__file__).parent.parent
 COMPILER = "selfhost/main.loonie"
@@ -20,7 +21,7 @@ EXAMPLE = "examples/lisp.loonie"
 
 
 def output(command):
-    return subprocess.run(command, check=True, capture_output=True, timeout=250, cwd=ROOT).stdout
+    return programs.run(command, timeout=250, check=True, cwd=ROOT).stdout
 
 
 def main():

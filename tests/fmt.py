@@ -12,10 +12,11 @@ import pathlib
 import random
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
+
+import programs
 
 ROOT = pathlib.Path(__file__).parent.parent
 FOLDERS = ["examples", "tests/golden/programs", "tests/golden/runtime_errors"]
@@ -25,8 +26,7 @@ KEEP = re.compile(r"""`[^`]*`|f?"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|//[^\n]*
 
 def loonie(command, *args, text=""):
     # A listing can have a string with bytes that are no characters.
-    result = subprocess.run([command, *args], input=text, capture_output=True, text=True,
-                            errors="replace", timeout=300)
+    result = programs.run([command, *args], timeout=300, input=text, text=True, errors="replace")
     return result.returncode, result.stdout, result.stderr
 
 
