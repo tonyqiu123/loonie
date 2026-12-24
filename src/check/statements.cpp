@@ -316,9 +316,12 @@ StmtNode Checker::check(const syntax::FnStmt& n, const syntax::Stmt&) {
   // Top-level functions already have a symbol. A nested one is declared before
   // its body so it can call itself.
   auto found = functions_.find(&fn);
-  Symbol* symbol = found != functions_.end()
-                       ? found->second
-                       : declare(fn.name, signature(fn), Symbol::Kind::Function);
+  Symbol* symbol = found != functions_.end() ? found->second : nullptr;
+  if (!symbol) {
+    const Type* type = signature(fn);
+    symbol = declare(fn.name, type, Symbol::Kind::Function);
+    recordFunction(fn, type->params, type->returnType);
+  }
   return FnStmt{function(fn, symbol->type->params, symbol->type->returnType), symbol};
 }
 

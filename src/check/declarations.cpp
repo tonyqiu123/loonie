@@ -7,7 +7,6 @@
 
 #include "check/builtins.h"
 #include "check/checker.h"
-#include "check/suggest.h"
 #include "library.h"
 #include "optimizer.h"
 
@@ -116,6 +115,7 @@ void Checker::declareTypes(const syntax::Block& program) {
       decl.takes.push_back(std::move(fields));
     }
     for (const Variant& variant : decl.gives->variants) decl.takes.push_back(variant.payload);
+    recordType(decl);
   }
 }
 
@@ -159,7 +159,9 @@ void Checker::declareFunctions(const syntax::Block& program) {
       if (function.isExtern) {
         declareExtern(function);
       } else if (function.typeParams.empty() && !isModule_) {
-        functions_[&function] = declare(function.name, signature(function), Symbol::Kind::Function);
+        const Type* type = signature(function);
+        functions_[&function] = declare(function.name, type, Symbol::Kind::Function);
+        recordFunction(function, type->params, type->returnType);
       } else {
         declareGenericFunction(function);
       }
@@ -177,7 +179,9 @@ void Checker::declareExtern(const syntax::Function& fn) {
            "the compiler has to know what is behind them"});
     return;
   }
-  declare(fn.name, signature(fn), Symbol::Kind::Library)->library = number;
+  const Type* type = signature(fn);
+  declare(fn.name, type, Symbol::Kind::Library)->library = number;
+  recordFunction(fn, type->params, type->returnType);
 }
 
 Symbol* Checker::declare(const syntax::Ident& name, const Type* type, Symbol::Kind kind) {
@@ -201,6 +205,11 @@ Symbol* Checker::declare(const syntax::Ident& name, const Type* type, Symbol::Ki
   }
   Symbol* symbol = newSymbol(name.text, type, kind, name.loc);
   symbol->topLevel = topLevel;
+  if (uses_) {
+    bool isConstant = kind == Symbol::Kind::Constant;
+    record(isConstant ? Declared::Kind::Constant : Declared::Kind::Variable, name,
+           std::format("{}{}: {}", isConstant ? "const " : "", name.text, type->name));
+  }
   return scope[name.text] = symbol;
 }
 
@@ -252,18 +261,22 @@ ExprPtr Checker::undefined(const syntax::Expr& e, const syntax::Name& n) {
   if (builtinNamed(name)) {
     return fail(e, {Code::NotAValue, e.loc, std::format("builtin '{}' can only be called", name)});
   }
-  std::set<std::string> known;
-  for (const BuiltinInfo& builtin : kBuiltins) known.emplace(spelling(builtin.id));
-  for (const auto& [typeName, number] : names_.types) known.insert(typeName);
-  for (const auto& [variant, callees] : names_.variants) known.insert(variant);
-  for (const auto& [variable, symbol] : names_.variables) known.insert(variable);
-  for (const Scope& scope : scopes_) {
-    for (const auto& [variable, symbol] : scope) known.insert(variable);
+  Candidates known;
+  for (auto scope = scopes_.rbegin(); scope != scopes_.rend(); ++scope) {
+    for (const auto& [variable, symbol] : *scope) known.emplace(variable, symbol->loc);
   }
+  for (const auto& [variable, symbol] : names_.variables) known.emplace(variable, symbol->loc);
+  for (const auto& [typeName, number] : names_.types) {
+    known.emplace(typeName, declarations_[number].loc);
+  }
+  for (const auto& [variant, callees] : names_.variants) {
+    known.emplace(variant, variantLoc(callees.back()));
+  }
+  for (const BuiltinInfo& builtin : kBuiltins) known.emplace(spelling(builtin.id), kNoLoc);
   // From here on the name exists, with the error type, so it is reported once.
   symbols_.push_back({.name = name, .type = types_.errorType, .loc = e.loc, .topLevel = true});
   names_.variables[name] = &symbols_.back();
-  std::string help = suggest(name, known);
+  std::string help = suggestFor({e.loc, name}, known);
   if (inConstant_ && help.empty()) help = "a constant can only use the constants above it";
   return fail(e, {Code::UndefinedName, e.loc, std::format("undefined name '{}'", name), help});
 }

@@ -22,7 +22,10 @@ ExprPtr Checker::infer(const syntax::Call& n, const syntax::Expr& e, const Type*
   }
   const auto* name = std::get_if<syntax::Name>(&n.callee->node);
   Symbol* known = name ? lookup(*name) : nullptr;
-  if (known && known->kind == Symbol::Kind::Library) return libraryCall(*known, n, e);
+  if (known && known->kind == Symbol::Kind::Library) {
+    recordUse(n.callee->loc, known->loc);
+    return libraryCall(*known, n, e);
+  }
   if (name && name->module.empty() && !known) {
     if (const BuiltinInfo* builtin = builtinNamed(name->name)) {
       if (!name->typeArgs.empty()) infer(*n.callee);  // reports that there cannot be any
@@ -34,6 +37,7 @@ ExprPtr Checker::infer(const syntax::Call& n, const syntax::Expr& e, const Type*
   if (const auto* field = std::get_if<syntax::Field>(&n.callee->node)) {
     ExprPtr object = infer(*field->object);
     if (int method = methodOf(object->type, field->name.text); method >= 0) {
+      recordUse(field->name.loc, declarations_[method].loc);
       return callOf({method}, *n.callee, n.args, e, expected, std::move(object));
     }
     callee = fieldOf(std::move(object), *field, *n.callee, true);

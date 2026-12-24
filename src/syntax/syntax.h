@@ -101,6 +101,7 @@ struct Pattern {
   Kind kind = Kind::Any;  // written as _
   std::string name;            // Variable, Variant
   std::string owner;           // Variant: the Shape in Shape.Circle(r), or ""
+  Loc ownerLoc;
   bool hasParts = false;       // Variant: whether it is written with ( )
   ExprPtr literal;             // Literal
   std::vector<Pattern> parts;  // Variant: one per payload value. OneOf: a | b | c

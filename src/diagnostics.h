@@ -95,6 +95,7 @@ class Diagnostics {
  public:
   void add(Diagnostic diagnostic) { all_.push_back(std::move(diagnostic)); }
   bool empty() const { return all_.empty(); }
+  size_t size() const { return all_.size(); }
   // Sorted by their place in the program.
   std::vector<Diagnostic> take();
 

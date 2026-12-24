@@ -7,8 +7,10 @@ messages in pieces, more than one at a time, broken ones, and how it ends.
   lsp.py LOONIE
 """
 import json
+import pathlib
 import subprocess
 import sys
+import tempfile
 
 URI = "file:///test.loonie"
 
@@ -57,6 +59,33 @@ def expect(condition, value):
         sys.exit(f"unexpected answer: {value}")
 
 
+def imports(server):
+    """A name from another file leads there, and an error in that file shows at the import."""
+    with tempfile.TemporaryDirectory(prefix="loonie lsp ") as name:
+        folder = pathlib.Path(name).resolve()
+        (folder / "lib").mkdir()
+        library = folder / "lib/units.loonie"
+        library.write_text("fn half(x: int) -> int { return x / 2; }\n")
+        document = {"uri": (folder / "main.loonie").as_uri(), "languageId": "loonie", "version": 1}
+        text = "import lib.units;\nprint(units.half(4));\n"
+        server.send(notification("textDocument/didOpen", textDocument={**document, "text": text}))
+        answer = server.receive()
+        expect(answer["params"]["diagnostics"] == [], answer)
+        server.send(request(10, "textDocument/definition", textDocument=document,
+                            position={"line": 1, "character": 14}))
+        answer = server.receive()
+        expect(answer["result"]["uri"] == library.as_uri(), answer)
+        expect(answer["result"]["range"]["start"] == {"line": 0, "character": 3}, answer)
+
+        library.write_text("fn half(x: int) -> int {\n  return 0.5;\n}\n")
+        server.send(notification("textDocument/didChange", textDocument=document,
+                                 contentChanges=[{"text": text}]))
+        answer = server.receive()
+        [error] = answer["params"]["diagnostics"]
+        expect(error["range"]["start"] == {"line": 0, "character": 11}, answer)
+        expect(error["message"].startswith("lib/units.loonie:2: "), answer)
+
+
 def main():
     server = Server(sys.argv[1])
     server.send(request(1, "initialize", capabilities={}))
@@ -79,6 +108,8 @@ def main():
                                                        textDocument={"uri": URI}))
     answer = server.receive()
     expect(answer["id"] == 2 and answer["result"] is None, answer)
+
+    imports(server)
 
     server.send(request(3, "shutdown") + notification("exit"))
     answer = server.receive()

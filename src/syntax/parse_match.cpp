@@ -64,6 +64,7 @@ Pattern Parser::onePattern() {
       if (result.kind != Pattern::Kind::Variant) return result;
       if (accept(Tok::Dot)) {
         result.owner = std::move(name.text);
+        result.ownerLoc = name.loc;
         name = identifier("after '.'");
         result.loc = name.loc;
       }

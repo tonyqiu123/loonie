@@ -5,7 +5,6 @@
 #include <utility>
 
 #include "check/checker.h"
-#include "check/suggest.h"
 
 namespace loonie {
 namespace {
@@ -100,6 +99,7 @@ void Checker::useWithoutModule(const syntax::Ident& ident, const std::string& mo
     auto found = source.find(name);
     if (found == source.end()) return;
     isKnown = true;
+    recordUse(loc, locOf(found->second));
     if (auto old = target.find(name); old != target.end() && !canReplace(locOf(old->second))) {
       other = locOf(old->second);
     }
@@ -117,6 +117,7 @@ void Checker::useWithoutModule(const syntax::Ident& ident, const std::string& mo
       bool isOfType = type != from.types.end() && callee.declaration == type->second;
       if (variant != name && !isOfType) continue;
       isKnown = true;
+      if (variant == name) recordUse(loc, callee);
       std::vector<Callee>& known = names_.variants[variant];
       if (std::ranges::find(known, callee) == known.end()) known.push_back(callee);
     }
@@ -131,14 +132,16 @@ void Checker::useWithoutModule(const syntax::Ident& ident, const std::string& mo
 
 void Checker::unknownInModule(Loc loc, const std::string& module, const std::string& name) {
   const Names& names = namesIn(module);
-  std::set<std::string> known;
-  for (const auto& [other, symbol] : names.variables) known.insert(other);
-  for (const auto& [other, number] : names.types) known.insert(other);
-  for (const auto& [other, number] : names.interfaces) known.insert(other);
-  for (const auto& [other, callees] : names.variants) known.insert(other);
+  Candidates known;
+  for (const auto& [other, symbol] : names.variables) known.emplace(other, symbol->loc);
+  for (const auto& [other, number] : names.types) known.emplace(other, declarations_[number].loc);
+  for (const auto& [other, number] : names.interfaces) known.emplace(other, interfaces_[number].loc);
+  for (const auto& [other, callees] : names.variants) {
+    known.emplace(other, variantLoc(callees.back()));
+  }
   error({Code::UndefinedName, loc, std::format("'{}' has no '{}'", module, name),
          name.starts_with('_') ? "a name that starts with _ can only be used in its own file"
-                               : suggest(name, known)});
+                               : suggestFor({loc, name}, known)});
 }
 
 const Checker::Names& Checker::namesIn(const std::string& module) const {

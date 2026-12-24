@@ -4,7 +4,6 @@
 #include <utility>
 
 #include "check/checker.h"
-#include "check/suggest.h"
 
 namespace loonie {
 namespace {
@@ -67,7 +66,9 @@ const Type* Checker::resolveNamed(const syntax::Type& syntax) {
     if (builtin->name == name) simple = builtin;
   }
   for (size_t i = 0; i < typeNames_.types.size(); ++i) {
-    if (typeNames_.names[i].text == name) simple = typeNames_.types[i];
+    if (typeNames_.names[i].text != name) continue;
+    simple = typeNames_.types[i];
+    recordUse(syntax.loc, typeNames_.names[i].loc);
   }
   if (simple && syntax.args.empty()) return simple;
 
@@ -86,13 +87,18 @@ const Type* Checker::resolveNamed(const syntax::Type& syntax) {
       unknownInModule(syntax.loc, syntax.module, syntax.name);
       return types_.errorType;
     }
-    std::set<std::string> known = {"int", "float", "bool", "char", "string"};
-    for (const auto& [typeName, number] : names.types) known.insert(typeName);
+    Candidates known;
+    for (std::string builtin : {"int", "float", "bool", "char", "string"}) known[builtin] = kNoLoc;
+    for (const syntax::TypeParam& param : typeNames_.names) known.emplace(param.text, param.loc);
+    for (const auto& [typeName, number] : names.types) {
+      known.emplace(typeName, declarations_[number].loc);
+    }
     error({Code::UnknownType, syntax.loc, std::format("unknown type '{}'", name),
-           suggest(name, known)});
+           suggestFor({syntax.loc, name}, known)});
     return types_.errorType;
   }
   const Declaration& decl = declarations_[found->second];
+  recordUse(syntax.loc, decl.loc);
   Types args = resolve(syntax.args);
   if (args.size() == decl.params.size()) {
     if (!checkBounds(decl, args, syntax.loc)) return types_.errorType;

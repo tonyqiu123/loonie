@@ -135,7 +135,7 @@ class Lowering {
   // --- Building blocks ---
 
   Instr* emit(Op op, Ty ty, std::vector<Instr*> args = {}, int64_t imm = 0,
-              Loc loc = ir::kNoLoc) {
+              Loc loc = kNoLoc) {
     return scope_->function->append(block_, op, ty, std::move(args), imm, loc);
   }
 

@@ -48,6 +48,12 @@ size_t Positions::offset(const Json& position) const {
   return std::min(at, end);
 }
 
+Loc Positions::loc(size_t begin, size_t end) const {
+  size_t line = std::ranges::upper_bound(lines_, begin) - lines_.begin() - 1;
+  return {static_cast<int>(line) + 1, static_cast<int>(begin - lines_[line]) + 1,
+          static_cast<int>(end - begin)};
+}
+
 Json Positions::position(size_t offset) const {
   offset = std::min(offset, text_.size());
   size_t line = std::ranges::upper_bound(lines_, offset) - lines_.begin() - 1;

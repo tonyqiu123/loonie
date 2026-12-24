@@ -27,6 +27,7 @@ int Checker::newDeclaration(const syntax::Ident& name, std::vector<syntax::TypeP
              std::format("type parameter '{}' is already declared", param.text), "",
              {{typeParams[i].loc, "first declared here"}}});
     }
+    record(Declared::Kind::TypeParameter, {param.loc, param.text}, param.text);
     decl.params.push_back(types_.newParameter(param.text));
     declareBounds(param, decl.params.back());
   }
@@ -47,6 +48,7 @@ void Checker::declareGenericFunction(const syntax::Function& fn) {
   decl.takes = {type->params};
   decl.gives = type->returnType;
   declare(fn.name, type, Symbol::Kind::Generic);
+  recordFunction(fn, type->params, type->returnType);
 }
 
 // Finds the errors that do not depend on the type arguments.
@@ -100,6 +102,7 @@ Symbol* Checker::functionCopy(int number, const Types& args, Loc loc) {
 // The functions that calls have asked for. Checking one can ask for more.
 Block Checker::copies() {
   Block result;
+  uses_ = nullptr;  // the bodies have been checked before, with the type parameters
   for (size_t i = 0; i < newCopies_.size() && diagnostics_->empty(); ++i) {
     Copy copy = newCopies_[i];
     const Declaration& decl = declarations_[copy.number];

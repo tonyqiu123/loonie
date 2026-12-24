@@ -17,6 +17,9 @@ struct Loc {
   int file = 0;  // the number of the file in Sources
 };
 
+// For what is not in any source text, such as code that the compiler made up.
+inline constexpr Loc kNoLoc = {0, 0, 0};
+
 struct Position {
   int line = 1;
   int column = 1;

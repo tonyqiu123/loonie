@@ -5,7 +5,6 @@
 #include <utility>
 
 #include "check/checker.h"
-#include "check/suggest.h"
 
 namespace loonie {
 namespace {
@@ -49,6 +48,9 @@ std::optional<Checker::Callee> Checker::calleeOf(const syntax::Expr& e, const Ty
   auto type = names.types.find(name->name);
   if (const auto* field = std::get_if<syntax::Field>(&e.node)) {
     if (symbol) return std::nullopt;  // a field or a method of a value
+    if (type != names.types.end()) {
+      recordUse(field->object->loc, declarations_[type->second].loc);
+    }
     bool isEnum = type != names.types.end() && declarations_[type->second].enumeration;
     if (isEnum && syntax::startsWithCapital(field->name.text)) {
       return variantOf(type->second, field->name);
@@ -57,10 +59,16 @@ std::optional<Checker::Callee> Checker::calleeOf(const syntax::Expr& e, const Ty
   }
   if (symbol) {
     if (symbol->kind != Symbol::Kind::Generic) return std::nullopt;
+    recordUse(e.loc, symbol->loc);
     return Callee{names.functions.at(name->name)};
   }
-  if (type == names.types.end()) return variantNamed(e, *name, expected);
+  if (type == names.types.end()) {
+    std::optional<Callee> variant = variantNamed(e, *name, expected);
+    if (variant) recordUse(e.loc, *variant);
+    return variant;
+  }
   if (declarations_[type->second].enumeration) return std::nullopt;
+  recordUse(e.loc, Callee{type->second});
   return Callee{type->second};
 }
 
@@ -68,14 +76,17 @@ std::optional<Checker::Callee> Checker::calleeOf(const syntax::Expr& e, const Ty
 std::optional<Checker::Callee> Checker::variantOf(int number, const syntax::Ident& name) {
   const Declaration& decl = declarations_[number];
   const auto& variants = decl.enumeration->variants;
-  std::set<std::string> known;
+  Candidates known;
   for (size_t i = 0; i < variants.size(); ++i) {
-    if (variants[i].name.text == name.text) return Callee{number, static_cast<int>(i)};
-    known.insert(variants[i].name.text);
+    if (variants[i].name.text == name.text) {
+      recordUse(name.loc, variants[i].name.loc);
+      return Callee{number, static_cast<int>(i)};
+    }
+    known[variants[i].name.text] = variants[i].name.loc;
   }
   error({Code::UnknownVariant, name.loc,
          std::format("enum '{}' has no variant '{}'", decl.name, name.text),
-         suggest(name.text, known)});
+         suggestFor(name, known)});
   return kReported;
 }
 

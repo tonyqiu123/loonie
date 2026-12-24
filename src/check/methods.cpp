@@ -6,7 +6,6 @@
 #include <utility>
 
 #include "check/checker.h"
-#include "check/suggest.h"
 
 namespace loonie {
 namespace {
@@ -54,6 +53,7 @@ void Checker::declareMethods(const syntax::ImplStmt& impl) {
     typeNames_ = {};
     decl.takes = {type->params};
     decl.gives = type->returnType;
+    recordFunction(*fn, type->params, type->returnType, Declared::Kind::Method);
     if (isWrong || !canDeclareMethod(*fn, decl.self)) continue;
     declared_[fn.get()] = number;
     names_.methods[fn->name.text].push_back(number);
@@ -131,7 +131,7 @@ std::optional<Checker::Callee> Checker::functionOf(const syntax::Name& type,
     if (self->declaration >= 0) return isDeclared && self->declaration == declared->second;
     return self->name == type.name && type.module.empty();
   };
-  std::set<std::string> known;
+  Candidates known;
   bool isMethod = false;
   for (const auto& [other, numbers] : visible_->methods) {
     for (auto number = numbers.rbegin(); number != numbers.rend(); ++number) {
@@ -141,8 +141,11 @@ std::optional<Checker::Callee> Checker::functionOf(const syntax::Name& type,
         isMethod |= other == name.text;
         continue;
       }
-      if (other == name.text) return Callee{*number};
-      known.insert(other);
+      if (other == name.text) {
+        recordUse(name.loc, decl.loc);
+        return Callee{*number};
+      }
+      known[other] = decl.loc;
     }
   }
   if (!isDeclared) return std::nullopt;
@@ -152,7 +155,7 @@ std::optional<Checker::Callee> Checker::functionOf(const syntax::Name& type,
            std::format("call it as value.{}(...)", name.text)});
   } else {
     error({Code::UnknownField, name.loc,
-           std::format("'{}' has no function '{}'", type.name, name.text), suggest(name.text, known)});
+           std::format("'{}' has no function '{}'", type.name, name.text), suggestFor(name, known)});
   }
   return Callee{-1};
 }

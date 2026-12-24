@@ -1,136 +1,114 @@
 #include "lsp/document.h"
 
-#include <iostream>
+#include <algorithm>
+#include <cctype>
+#include <format>
 
 #include "format.h"
-#include "session.h"
-#include "syntax/lexer.h"
-#include "syntax/parser.h"
+#include "lsp/completion.h"
+#include "lsp/outline.h"
+#include "lsp/rename.h"
+#include "lsp/uri.h"
+#include "syntax/syntax.h"
 
 namespace loonie::lsp {
 namespace {
 
-// Numbers from the protocol.
-enum class SymbolKind {
-  Method = 6,
-  Field = 8,
-  Enum = 10,
-  Interface = 11,
-  Function = 12,
-  Variable = 13,
-  Constant = 14,
-  Object = 19,
-  EnumMember = 22,
-  Struct = 23,
-};
-constexpr int kError = 1;
+constexpr int kError = 1;  // a number from the protocol
 
-// The outline of a program: its declarations, each with the ones inside it.
-class Outline {
- public:
-  explicit Outline(const Positions& positions) : positions_(positions) {}
+Source sourceOf(const std::string& uri, std::string text) {
+  std::string path = pathOf(uri);
+  size_t name = path.rfind('/') + 1;
+  return {path.substr(name), std::move(text), 0, path.substr(0, name)};
+}
 
-  Json::Array of(const syntax::Block& block) const {
-    Json::Array out;
-    for (const syntax::StmtPtr& stmt : block) {
-      std::visit([&](const auto& node) { add(out, node, *stmt); }, stmt->node);
-    }
-    return out;
-  }
+// The page about this kind of error.
+std::string linkFor(Code code) {
+  std::string link = "https://tonyqiu123.github.io/loonie/guide/errors.html#";
+  for (char c : codeNumber(code)) link += static_cast<char>(std::tolower(c));
+  return link;
+}
 
- private:
-  void add(Json::Array& out, const syntax::Ident& name, SymbolKind kind, const Json& range,
-           Json::Array children = {}) const {
-    out.push_back(Json::Object{{"name", name.text},
-                               {"kind", static_cast<int>(kind)},
-                               {"range", range},
-                               {"selectionRange", positions_.range(name.loc)},
-                               {"children", std::move(children)}});
-  }
+bool isInWord(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 
-  void add(Json::Array& out, const syntax::FnStmt& n, const syntax::Stmt& s) const {
-    // Only the functions inside a function are worth a line, not its variables.
-    Json::Array inside;
-    for (const syntax::StmtPtr& stmt : n.function->body) {
-      if (const auto* fn = std::get_if<syntax::FnStmt>(&stmt->node)) add(inside, *fn, *stmt);
-    }
-    add(out, n.function->name, SymbolKind::Function, positions_.range(s.range), std::move(inside));
+// The comment in the lines above a declaration, without its slashes.
+std::string commentAbove(const Source& source, int line) {
+  std::string comment;
+  while (--line >= 1) {
+    std::string_view text = source.line(line);
+    text.remove_prefix(std::min(text.find_first_not_of(' '), text.size()));
+    if (!text.starts_with("//")) break;
+    text.remove_prefix(text.starts_with("// ") ? 3 : 2);
+    comment.insert(0, std::string(text) + "\n");
   }
-  void add(Json::Array& out, const syntax::StructStmt& n, const syntax::Stmt& s) const {
-    Json::Array fields;
-    for (const syntax::Param& field : n.fields) {
-      add(fields, field.name, SymbolKind::Field, positions_.range(field.name.loc));
-    }
-    add(out, n.name, SymbolKind::Struct, positions_.range(s.range), std::move(fields));
-  }
-  void add(Json::Array& out, const syntax::EnumStmt& n, const syntax::Stmt& s) const {
-    Json::Array variants;
-    for (const syntax::EnumStmt::Variant& variant : n.variants) {
-      add(variants, variant.name, SymbolKind::EnumMember, positions_.range(variant.name.loc));
-    }
-    add(out, n.name, SymbolKind::Enum, positions_.range(s.range), std::move(variants));
-  }
-  void add(Json::Array& out, const syntax::ImplStmt& n, const syntax::Stmt& s) const {
-    // An impl has no name. The outline shows what comes before its brace: impl<T> Stack<T>
-    std::string_view text = positions_.text(s.range);
-    text = text.substr(0, text.find('{'));
-    text = text.substr(0, text.find_last_not_of(" \n") + 1);
-    add(out, {n.type.loc, std::string(text)}, SymbolKind::Object, positions_.range(s.range),
-        methods(n.functions));
-  }
-  void add(Json::Array& out, const syntax::InterfaceStmt& n, const syntax::Stmt& s) const {
-    add(out, n.name, SymbolKind::Interface, positions_.range(s.range), methods(n.functions));
-  }
-  void add(Json::Array& out, const syntax::LetStmt& n, const syntax::Stmt& s) const {
-    add(out, n.name, SymbolKind::Variable, positions_.range(s.range));
-  }
-  void add(Json::Array& out, const syntax::ConstStmt& n, const syntax::Stmt& s) const {
-    add(out, n.name, SymbolKind::Constant, positions_.range(s.range));
-  }
-  template <typename Other>
-  void add(Json::Array&, const Other&, const syntax::Stmt&) const {}
-
-  Json::Array methods(const std::vector<std::unique_ptr<syntax::Function>>& functions) const {
-    Json::Array out;
-    for (const auto& function : functions) {
-      add(out, function->name, SymbolKind::Method, positions_.range(function->name.loc));
-    }
-    return out;
-  }
-
-  const Positions& positions_;
-};
+  return comment;
+}
 
 }  // namespace
 
 Document::Document(std::string uri, std::string text)
-    : uri_(std::move(uri)), source_{"document", std::move(text)}, positions_(source_.text) {
-  Diagnostics diagnostics;
-  program_ = parse(tokenize(source_, diagnostics), diagnostics);
-  Session session({}, std::cerr);
-  try {
-    session.analyze(session.add(source_.name, source_.text));
-  } catch (const CompileError& error) {
-    errors_ = error.diagnostics;
-  }
+    : uri_(std::move(uri)),
+      source_(sourceOf(uri_, std::move(text))),
+      positions_(source_.text),
+      analysis_(analyze(source_)) {}
+
+Document::Word Document::wordAt(const Json& position) const {
+  const std::string& text = source_.text;
+  size_t begin = positions_.offset(position);
+  size_t end = begin;
+  while (begin > 0 && isInWord(text[begin - 1])) --begin;
+  while (end < text.size() && isInWord(text[end])) ++end;
+  Loc loc = positions_.loc(begin, end);
+  loc.file = analysis_.file;
+  return {begin, end, loc};
 }
 
 Json Document::location(Loc loc) const {
-  return Json::Object{{"uri", uri_}, {"range", positions_.range(loc)}};
+  if (loc.file == analysis_.file) {
+    return Json::Object{{"uri", uri_}, {"range", positions_.range(loc)}};
+  }
+  const Source& source = *analysis_.sources[loc.file];
+  std::string path = source.directory + source.name.substr(source.name.rfind('/') + 1);
+  if (!path.starts_with('/')) return {};
+  return Json::Object{{"uri", uriOf(path)}, {"range", Positions(source.text).range(loc)}};
+}
+
+// --- Errors ---
+
+// An error in another file is shown at the import that leads there.
+Loc Document::inThisFile(const Diagnostic& error) const {
+  if (error.loc.file == analysis_.file) return error.loc;
+  const std::string& name = analysis_.sources[error.loc.file]->name;
+  Loc first;
+  for (const syntax::StmtPtr& stmt : analysis_.program) {
+    const auto* import = std::get_if<syntax::ImportStmt>(&stmt->node);
+    if (!import) continue;
+    if (name.ends_with(import->path.back() + ".loonie")) return import->name.loc;
+    if (first.length == 1) first = import->name.loc;
+  }
+  return first;
 }
 
 Json Document::diagnostics() const {
   Json::Array out;
-  for (const Diagnostic& error : errors_) {
+  for (const Diagnostic& error : analysis_.errors) {
     Json::Array related;
     for (const Diagnostic::Label& label : error.labels) {
-      related.push_back(Json::Object{{"location", location(label.loc)}, {"message", label.text}});
+      Json place = location(label.loc);
+      if (!place.isNull()) {
+        related.push_back(Json::Object{{"location", std::move(place)}, {"message", label.text}});
+      }
     }
     std::string message = error.message;
+    if (error.loc.file != analysis_.file) {
+      message = std::format("{}:{}: {}", analysis_.sources[error.loc.file]->name, error.loc.line,
+                            message);
+    }
     if (!error.help.empty()) message += "\nhelp: " + error.help;
-    out.push_back(Json::Object{{"range", positions_.range(error.loc)},
+    out.push_back(Json::Object{{"range", positions_.range(inThisFile(error))},
                                {"severity", kError},
                                {"code", codeNumber(error.code)},
+                               {"codeDescription", Json::Object{{"href", linkFor(error.code)}}},
                                {"source", "loonie"},
                                {"message", std::move(message)},
                                {"relatedInformation", std::move(related)}});
@@ -138,7 +116,9 @@ Json Document::diagnostics() const {
   return out;
 }
 
-Json Document::symbols() const { return Outline(positions_).of(program_); }
+// --- The whole file ---
+
+Json Document::symbols() const { return outline(analysis_.program, positions_); }
 
 Json Document::formatted() const {
   // Null tells the editor that there is nothing to do. A program with a syntax error
@@ -151,6 +131,83 @@ Json Document::formatted() const {
   } catch (const CompileError&) {
     return {};
   }
+}
+
+// --- One name ---
+
+Json Document::hover(const Json& position) const {
+  Word word = wordAt(position);
+  const Declared* declared = analysis_.declarationOf(word.loc);
+  if (!declared) return {};
+  std::string text = "```loonie\n" + declared->text + "\n```";
+  using Kind = Declared::Kind;
+  bool hasOwnLine = declared->kind != Kind::Variable && declared->kind != Kind::TypeParameter &&
+                    declared->kind != Kind::Field && declared->kind != Kind::Variant;
+  if (hasOwnLine) {
+    std::string comment = commentAbove(*analysis_.sources[declared->loc.file], declared->loc.line);
+    if (!comment.empty()) text += "\n" + comment;
+  }
+  return Json::Object{
+      {"contents", Json::Object{{"kind", "markdown"}, {"value", std::move(text)}}},
+      {"range", positions_.range(word.loc)}};
+}
+
+Json Document::definition(const Json& position) const {
+  const Declared* declared = analysis_.declarationOf(wordAt(position).loc);
+  return declared ? location(declared->loc) : Json();
+}
+
+std::vector<Loc> Document::placesOf(const Declared& declared) const {
+  std::vector<Loc> places;
+  auto add = [&](Place place) {
+    if (place.file != analysis_.file) return;
+    places.push_back({place.line, place.column, static_cast<int>(declared.name.size()), place.file});
+  };
+  add(declared.loc);
+  for (const auto& [place, declaration] : analysis_.uses.names) {
+    if (Place(declaration) == Place(declared.loc)) add(place);
+  }
+  std::ranges::sort(places, {}, [](Loc loc) { return Place(loc); });
+  return places;
+}
+
+Json Document::references(const Json& position, bool withDeclaration) const {
+  const Declared* declared = analysis_.declarationOf(wordAt(position).loc);
+  if (!declared) return {};
+  Json::Array out;
+  for (Loc place : placesOf(*declared)) {
+    if (withDeclaration || Place(place) != Place(declared->loc)) out.push_back(location(place));
+  }
+  return out;
+}
+
+Json Document::renameable(const Json& position) const {
+  Word word = wordAt(position);
+  const Declared* declared = analysis_.declarationOf(word.loc);
+  if (!declared || declared->loc.file != analysis_.file) return {};
+  return positions_.range(word.loc);
+}
+
+Json Document::rename(const Json& position, const std::string& name) const {
+  const Declared* declared = analysis_.declarationOf(wordAt(position).loc);
+  if (!declared) throw Refusal("there is no name here that could be changed");
+  if (declared->loc.file != analysis_.file) {
+    throw Refusal(std::format("'{}' is declared in another file, so rename it there", declared->name));
+  }
+  std::vector<Loc> places = placesOf(*declared);
+  if (std::string problem = problemWithRename(source_, analysis_, places, name); !problem.empty()) {
+    throw Refusal(problem);
+  }
+  Json::Array edits;
+  for (Loc place : places) {
+    edits.push_back(Json::Object{{"range", positions_.range(place)}, {"newText", name}});
+  }
+  return Json::Object{{"changes", Json::Object{{uri_, std::move(edits)}}}};
+}
+
+Json Document::completion(const Json& position) const {
+  Word word = wordAt(position);
+  return completions(source_, word.begin, word.end);
 }
 
 }  // namespace loonie::lsp

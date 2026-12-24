@@ -15,9 +15,6 @@
 
 namespace loonie::ir {
 
-// The position of code that no part of the source text stands for.
-inline constexpr Loc kNoLoc = {0, 0, 0};
-
 // The machine-level type of a value. The language type is gone by now, except
 // where the garbage collector or the optimizer needs it (Instr::type).
 enum class Ty : uint8_t { Void, I64, F64, Bool, Ref };
