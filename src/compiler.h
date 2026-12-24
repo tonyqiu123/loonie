@@ -1,0 +1,126 @@
+// Compiler: turns a checked syntax tree into register bytecode.
+#pragma once
+
+#include <memory>
+#include <unordered_map>
+#include <vector>
+
+#include "ast.h"
+#include "bytecode.h"
+
+namespace loonie {
+
+struct CompilerOptions {
+  bool peephole = true;
+  bool repl = false;  // keep top-level variables as globals, print the last expression
+};
+
+class Compiler {
+ public:
+  Compiler(Program& program, const TypeTable& types, CompilerOptions options)
+      : program_(program), types_(types), options_(options) {}
+
+  // Returns the function that runs the script's top-level statements.
+  const Proto* compile(const Block& script, std::shared_ptr<const Source> source);
+
+ private:
+  // The state of one function while its body is being compiled.
+  struct FunctionState {
+    Proto* proto;
+    FunctionState* parent;
+    int depth;
+    Loc loc;
+    std::vector<Reg> freeRegisters[2][2] = {};  // by [is a reference][is temporary]
+    std::vector<Reg> variables;  // in use, in the order they were taken
+    std::vector<Reg> temporaries;
+    std::vector<bool> isRef;
+    std::unordered_map<const Symbol*, Reg> captureIndex;
+  };
+
+  // Gives back the registers taken since its creation when it leaves scope.
+  class RegisterScope {
+   public:
+    RegisterScope(FunctionState& fn, std::vector<Reg>& inUse)
+        : fn_(fn), inUse_(inUse), mark_(inUse.size()) {}
+    ~RegisterScope();
+
+   private:
+    FunctionState& fn_;
+    std::vector<Reg>& inUse_;
+    size_t mark_;
+  };
+
+  // A jump target that may not be known yet.
+  struct Label {
+    int position = -1;
+    std::vector<int> jumps;  // instructions to patch once it is
+  };
+
+  // Functions
+  int addFunction(const std::string& name);
+  void functionBody(int index, const Function& fn);
+  void finish(FunctionState& fn);
+  void closure(const Function& fn, Reg dst, Loc loc);
+
+  // Emitting
+  int emit(Instr instr, Loc loc);
+  void emitArgs(const std::vector<Reg>& args, Loc loc);
+  void emitJump(Op op, Reg condition, Label& target, Loc loc);
+  void bind(Label& label);
+  void patch(int jump, int target);
+
+  // Registers, constants and names
+  Reg take(bool isRef, bool isTemporary);
+  Reg takeVariable(const Type* type) { return take(type->isRef(), false); }
+  Reg takeTemporary(const Type* type) { return take(type->isRef(), true); }
+  void loadConstant(Reg dst, Value value, const Type* type, Loc loc);
+  int typeIndex(const Type* type, int limit, Loc loc);
+  bool livesInRegister(const Symbol& symbol) const;
+  Reg captureIndex(FunctionState& fn, const Symbol& symbol);
+  Reg cellOf(const Symbol& symbol, Loc loc);
+
+  // Statements
+  void block(const Block& stmts);
+  void statements(const Block& stmts);
+  void compile(const LetStmt& n, Loc loc);
+  void compile(const AssignStmt& n, Loc loc);
+  void compile(const ExprStmt& n, Loc loc, bool echo = false);
+  void compile(const IfStmt& n, Loc loc);
+  void compile(const WhileStmt& n, Loc loc);
+  void compile(const ForStmt& n, Loc loc);
+  void compile(const ReturnStmt& n, Loc loc);
+  void compile(const BlockStmt& n, Loc loc);
+  void compile(const FnStmt& n, Loc loc);
+  void compile(const StructStmt&, Loc) {}
+
+  // Expressions. value() returns the register that holds the result: the
+  // variable's own register if there is one, or else a new temporary.
+  Reg value(const Expr& e);
+  void valueInto(const Expr& e, Reg dst);
+  void jumpIf(const Expr& e, bool when, Label& target);
+  void compile(const IntLit& n, const Expr& e, Reg dst);
+  void compile(const FloatLit& n, const Expr& e, Reg dst);
+  void compile(const BoolLit& n, const Expr& e, Reg dst);
+  void compile(const StringLit& n, const Expr& e, Reg dst);
+  void compile(const NilLit& n, const Expr& e, Reg dst);
+  void compile(const Name& n, const Expr& e, Reg dst);
+  void compile(const Unary& n, const Expr& e, Reg dst);
+  void compile(const Binary& n, const Expr& e, Reg dst);
+  void compile(const Call& n, const Expr& e, Reg dst);
+  void compile(const Index& n, const Expr& e, Reg dst);
+  void compile(const Field& n, const Expr& e, Reg dst);
+  void compile(const ArrayLit& n, const Expr& e, Reg dst);
+  void compile(const ArrayFill& n, const Expr& e, Reg dst);
+  void compile(const Lambda& n, const Expr& e, Reg dst);
+  void builtinCall(const Call& n, const Expr& e, Reg dst);
+  void print(Reg value, const Type* type, char end, Loc loc);
+
+  Program& program_;
+  const TypeTable& types_;
+  CompilerOptions options_;
+  std::shared_ptr<const Source> source_;
+  FunctionState* fn_ = nullptr;
+  std::unordered_map<std::string, StringObject*> strings_;
+};
+
+}  // namespace loonie
