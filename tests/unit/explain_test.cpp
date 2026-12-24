@@ -123,6 +123,16 @@ TEST(explain_imported_functions) {
   CHECK(functions.back()["imported"].asBool());
 }
 
+TEST(explain_shared_arms) {
+  auto noteOf = [](std::string text) {
+    Json stages = explain(Source{"test", std::move(text)});
+    return stages["stages"].asArray()[1]["versions"].asArray()[0]["note"].asString();
+  };
+  std::string note = noteOf("match Some(1) { None | Some(2) => print(1), _ => print(2) }");
+  CHECK(note.find("Leave 0") != std::string::npos);
+  CHECK(noteOf("print(1);").find("Leave") == std::string::npos);
+}
+
 TEST(explain_passes_have_notes) {
   for (const std::string& pass : opt::passNames()) {
     if (passNote(pass).empty()) throw std::runtime_error("no note for the pass " + pass);
