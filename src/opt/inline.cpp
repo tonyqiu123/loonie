@@ -45,7 +45,10 @@ using ValueMap = std::unordered_map<const Instr*, Instr*>;
 BlockMap copyBlocks(const Function& from, Function& to, ValueMap& values) {
   BlockMap blocks;
   std::vector<std::pair<const Instr*, Instr*>> copies;
-  for (const auto& block : from.blocks) blocks[block.get()] = to.addBlock();
+  for (const auto& block : from.blocks) {
+    blocks[block.get()] = to.addBlock();
+    blocks[block.get()]->isRare = block->isRare;
+  }
   for (const auto& block : from.blocks) {
     for (const Instr* instr : block->instrs) {
       if (values.contains(instr)) continue;
@@ -106,6 +109,7 @@ class Inliner {
     // callee is known only now.
     for (size_t b = 0; b < function.blocks.size(); ++b) {
       Block* block = function.blocks[b].get();
+      if (block->isRare) continue;
       for (size_t i = 0; i < block->instrs.size(); ++i) {
         Instr* call = block->instrs[i];
         int callee = calleeOf(*call);
@@ -137,6 +141,7 @@ class Inliner {
     if (sizeOf(function) > kSmall) return;
     std::vector<Instr*> calls;
     for (const auto& block : function.blocks) {
+      if (block->isRare) continue;
       for (Instr* instr : block->instrs) {
         if (calleeOf(*instr) == function.index && instr->inlinedAt < 0) calls.push_back(instr);
       }

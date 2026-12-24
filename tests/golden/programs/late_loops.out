@@ -1,0 +1,23 @@
+0 8 111
+[1] [0, 1, 1, 2, 3, 5, 8, 13, 21, 34, 55089]
+left right right left left right
+(2, 0) (-1, 4) (0, 3) (-1, 0)
+0 2
+21 5 6
+0 1 6765
+1594323 0 5543697716832367161
+7 5 0
+740 32
+0 2036
+runtime error: index -1 is out of range for an array of length 3
+   --> late_loops.loonie:136:12
+    |
+136 |   return xs[i] + descend(xs, i - 1);
+    |            ^
+stack trace, most recent call first:
+  at descend (late_loops.loonie:136:12)
+  at descend (late_loops.loonie:136:18)
+  at descend (late_loops.loonie:136:18)
+  at descend (late_loops.loonie:136:18)
+  at script (late_loops.loonie:138:7)
+exit code 70

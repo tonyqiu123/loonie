@@ -1,0 +1,138 @@
+// Loops that show only late what they are: with their test behind a `while true`, or as a
+// function that ends by calling itself.
+
+// The test is at the start of the loop, but not in the `while`.
+fn collatz(start: int) -> int {
+  let n = start;
+  let steps = 0;
+  while true {
+    if n == 1 { break; }
+    if n & 1 == 0 { n = n >> 1; } else { n = 3 * n + 1; }
+    steps += 1;
+  }
+  return steps;
+}
+print(collatz(1), collatz(6), collatz(27));
+
+// Two variables change places, so the next round needs the old value of both.
+fn fibonacci(count: int) -> [int] {
+  let a = 0;
+  let b = 1;
+  let left = count;
+  let out: [int] = [];
+  while true {
+    if left == 0 { break; }
+    push(out, a);
+    let sum = a + b;
+    a = b;
+    b = sum;
+    left -= 1;
+  }
+  push(out, a * 1000 + b);
+  return out;
+}
+print(fibonacci(0), fibonacci(10));
+
+fn turns(n: int) -> string {
+  let x = "left";
+  let y = "right";
+  let i = 0;
+  while true {
+    if i >= n { break; }
+    let old = x;
+    x = y;
+    y = old;
+    i += 1;
+  }
+  return x + " " + y;
+}
+print(turns(0), turns(1), turns(4));
+
+// A loop inside of a loop, and both can also end in the middle.
+fn search(rows: [[int]], wanted: int) -> (int, int) {
+  let y = 0;
+  while true {
+    if y == len(rows) { break; }
+    let x = 0;
+    while true {
+      if x == len(rows[y]) { break; }
+      if rows[y][x] == wanted { return (x, y); }
+      if rows[y][x] < 0 { break; }
+      x += 1;
+    }
+    y += 1;
+  }
+  return (-1, y);
+}
+let rows = [[1, 2, 3], [], [4, -1, 5], [6]];
+print(search(rows, 3), search(rows, 5), search(rows, 6), search([], 1));
+
+// The test itself can fail, and has to do so in the right round.
+fn firstZero(xs: [int]) -> int {
+  let i = 0;
+  while true {
+    if xs[i] == 0 { return i; }
+    i += 1;
+  }
+  return -1;
+}
+print(firstZero([0]), firstZero([3, 1, 0, 2]));
+
+// Calls at the end of the function itself.
+fn gcd(a: int, b: int) -> int {
+  if b == 0 { return a; }
+  return gcd(b, a % b);
+}
+print(gcd(1071, 462), gcd(5, 0), gcd(-12, 18));
+
+fn fib(n: int) -> int {
+  if n < 2 { return n; }
+  return fib(n - 1) + fib(n - 2);
+}
+print(fib(0), fib(1), fib(20));
+
+fn power(x: int, n: int) -> int {
+  if n == 0 { return 1; }
+  if n % 2 == 0 { return power(x * x, n / 2); }
+  return x * power(x, n - 1);
+}
+print(power(3, 13), power(2, 64), power(-7, 25));
+
+// Two different operations cannot share one result, and a difference is not a sum.
+fn mixed(n: int) -> int {
+  if n <= 0 { return 7; }
+  if n % 3 == 0 { return n * mixed(n - 1); }
+  if n % 3 == 1 { return n + mixed(n - 2); }
+  return mixed(n - 1) - n;
+}
+print(mixed(0), mixed(5), mixed(20));
+
+// In the order of evaluation, the left call comes first.
+struct Counter { next: int }
+fn number(counter: Counter, depth: int) -> int {
+  let mine = counter.next;
+  counter.next = mine + 1;
+  if depth == 0 { return mine; }
+  return mine * 10 + number(counter, depth - 1) ^ number(counter, depth - 1);
+}
+let counter = Counter(1);
+print(number(counter, 4), counter.next);
+
+enum Tree { Leaf, Node(Tree, int, Tree) }
+fn build(depth: int) -> Tree {
+  if depth == 0 { return Leaf; }
+  return Node(build(depth - 1), depth, build(depth - 1));
+}
+fn total(tree: Tree) -> int {
+  return match tree {
+    Leaf => 0,
+    Node(left, value, right) => total(left) + value + total(right),
+  };
+}
+print(total(build(0)), total(build(10)));
+
+// This one can fail, so its calls must stay in the stack trace.
+fn descend(xs: [int], i: int) -> int {
+  return xs[i] + descend(xs, i - 1);
+}
+print(descend([1, 2, 3], 2));

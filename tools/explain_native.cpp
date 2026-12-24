@@ -30,7 +30,12 @@ constexpr std::array kPassNotes = {
     PassNote{"strength-reduction", "Division and remainder by a constant become a multiplication or "
                                    "shifts, which are many times faster."},
     PassNote{"dce", "Instructions whose result nobody needs are gone."},
+    PassNote{"loop-recursion", "Where a function ends by calling itself, it jumps to its start instead, "
+                               "and only every hundredth time there is a call. A sum of such "
+                               "calls is added up on the way."},
     PassNote{"inline", "Calls of small functions are replaced by the body of the function."},
+    PassNote{"loop-rotation", "Loops test at the end instead of the start, which saves a jump in every "
+                              "round. A copy of the test stays in front."},
     PassNote{"scalar-replacement", "Objects that never leave the function are replaced by their "
                                    "contents, so they need no memory."},
     PassNote{"jump-threading", "Where the way here settles a test, control goes straight on to "

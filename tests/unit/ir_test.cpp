@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <iostream>
 
 #include "ir/dominators.h"
@@ -300,6 +301,61 @@ TEST(threading_leaves_loops_alone) {
       " if first { first = false; print(n); } else { sum += i; } } return sum; }",
       "f");
   CHECK(count(dump, "branch ") >= 3u);
+}
+
+namespace {
+// How many blocks jump back to the start of a loop, and how many calls there are, in the first
+// version of the function after the pass.
+std::pair<size_t, size_t> loopsAndCalls(const std::string& text) {
+  Session session({}, std::cout);
+  std::pair<size_t, size_t> out;
+  native::BuildOptions options;
+  options.passes.disabled = {"inline"};
+  options.passes.observer = [&](std::string_view pass, const ir::Module& module) {
+    if (pass != "loop-recursion") return;
+    const ir::Function& f = *module.functions[0];
+    ir::Dominators dominators(f);
+    out.first = ir::Loops(f, dominators).all().size();
+    for (const auto& block : f.blocks) {
+      out.second += std::ranges::count_if(
+          block->instrs, [](const ir::Instr* instr) { return instr->op == ir::Op::Call; });
+    }
+  };
+  native::compileToIr(session, session.add("test", text + " print(f(1));"), options);
+  return out;
+}
+using LoopsAndCalls = std::pair<size_t, size_t>;
+}  // namespace
+
+TEST(recursion_at_the_end_becomes_a_loop) {
+  // One call is left, for every hundredth round.
+  CHECK(loopsAndCalls("fn f(n: int) -> int { if n == 0 { return 7; } return f(n - 1); }") ==
+        LoopsAndCalls(1, 1));
+  CHECK(loopsAndCalls("fn f(n: int) -> int { return f(n + 1) + 1; }") == LoopsAndCalls(1, 1));
+  // Without a sum it is worth it even if another call stays.
+  CHECK(loopsAndCalls("fn f(n: int) -> int { if n < 2 { return n; } return f(f(n - 1)); }") ==
+        LoopsAndCalls(1, 2));
+}
+
+TEST(recursion_that_has_to_stay) {
+  // Half of the calls would stay, and the sum costs more than the other half.
+  CHECK(loopsAndCalls("fn f(n: int) -> int { if n < 2 { return n; } return f(n - 1) + f(n - 2); }")
+        == LoopsAndCalls(0, 2));
+  // A division by zero would show it in the stack trace.
+  CHECK(loopsAndCalls("fn f(n: int) -> int { if n > 9 { return 1; } return f(9 / n); }") ==
+        LoopsAndCalls(0, 1));
+  // The order makes a difference for these.
+  CHECK(loopsAndCalls("fn f(n: int) -> int { if n < 1 { return 1; } return f(n - 1) - n; }") ==
+        LoopsAndCalls(0, 1));
+  CHECK(loopsAndCalls("fn g(x: float) -> float { if x < 1.0 { return x; } return x + g(x - 1.0); }"
+                      " fn f(n: int) -> float { return g(1.5); }") == LoopsAndCalls(0, 1));
+}
+
+// One test in front of the loop and one at its end.
+TEST(rotation_moves_the_test_to_the_end) {
+  std::string dump = dumpOf("fn f(n: int) -> int { let i = n; while true { if i < 9 { break; }"
+                            " i = i ^ i >> 3; } return i; }", "f");
+  CHECK_EQ(count(dump, "branch "), 2u);
 }
 
 // Besides the lines that only describe it, the program is the same.

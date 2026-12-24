@@ -10,6 +10,8 @@
 #include "opt/inline.h"
 #include "opt/licm.h"
 #include "opt/mem2reg.h"
+#include "opt/recursion.h"
+#include "opt/rotation.h"
 #include "opt/scalars.h"
 #include "opt/sccp.h"
 #include "opt/selects.h"
@@ -35,12 +37,14 @@ const std::vector<Pass> kPipeline = {
     {"sccp", propagateConstants},
     {"simplify-cfg", simplifyCfg},
     {"dce", removeDeadInstructions},
+    {"loop-recursion", loopRecursion},
     {"inline", nullptr, inlineCalls},
     // Now the real work.
     {"simplify-cfg", simplifyCfg},
     {"gvn", numberValues},
     {"sccp", propagateConstants},
     {"simplify-cfg", simplifyCfg},
+    {"loop-rotation", rotateLoops},
     {"scalar-replacement", replaceObjects},
     // Which variant an enum is may be a constant now, or depend on the way taken only.
     {"sccp", propagateConstants},

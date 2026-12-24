@@ -691,7 +691,7 @@ opened, and the error waits until compiled code goes on.
 
 **42. How can a stack trace name a function that was inlined?**
 Every instruction remembers the call that it was copied in for, and calls inside of calls
-form a chain ([`struct InlineSite` src/ir/ir.h:177](../src/ir/ir.h#L177)). The table in the
+form a chain ([`struct InlineSite` src/ir/ir.h:178](../src/ir/ir.h#L178)). The table in the
 program has these chains, and the trace prints one line for each link. So the trace is the
 same with and without optimizations, and the tests compare that.
 
