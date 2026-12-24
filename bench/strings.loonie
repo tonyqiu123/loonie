@@ -1,0 +1,17 @@
+// Builds a long string one character at a time, then scans it.
+fn build(n: int) -> string {
+  let letters = "abcdefghij";
+  let text = "";
+  for i in 0..n { text = text + letters[i % 10]; }
+  return text;
+}
+
+fn countLetter(text: string, letter: string) -> int {
+  let count = 0;
+  for i in 0..len(text) {
+    if text[i] == letter { count = count + 1; }
+  }
+  return count;
+}
+
+print(countLetter(build(100000), "c"));

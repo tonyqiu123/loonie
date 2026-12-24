@@ -1,0 +1,25 @@
+// Builds and walks many small trees: allocation and garbage collection.
+struct Tree { left: Tree, right: Tree }
+
+fn build(depth: int) -> Tree {
+  if depth == 0 { return Tree(nil, nil); }
+  return Tree(build(depth - 1), build(depth - 1));
+}
+
+fn count(tree: Tree) -> int {
+  if tree.left == nil { return 1; }
+  return 1 + count(tree.left) + count(tree.right);
+}
+
+let maxDepth = 14;
+let longLived = build(maxDepth);
+let depth = 4;
+while depth <= maxDepth {
+  let rounds = 1;
+  for i in 0..maxDepth - depth + 4 { rounds = rounds * 2; }
+  let total = 0;
+  for i in 0..rounds { total = total + count(build(depth)); }
+  print(rounds, "trees of depth", depth, "nodes", total);
+  depth = depth + 2;
+}
+print("long lived nodes", count(longLived));
