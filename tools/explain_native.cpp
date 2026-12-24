@@ -31,6 +31,8 @@ constexpr std::array kPassNotes = {
                                    "shifts, which are many times faster."},
     PassNote{"dce", "Instructions whose result nobody needs are gone."},
     PassNote{"inline", "Calls of small functions are replaced by the body of the function."},
+    PassNote{"scalar-replacement", "Objects that never leave the function are replaced by their "
+                                   "contents, so they need no memory."},
     PassNote{"licm", "Work that gives the same result in every round moves out of its loop."},
     PassNote{"check-elimination", "Checks that cannot fail are gone, most of all the bounds checks "
                                   "of loops that stay inside an array."},

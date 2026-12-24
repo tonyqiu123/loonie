@@ -280,16 +280,14 @@ fn script() -> void {
 b0:
   %0: i64 = const 5
   %27: i64 = const 0
-  %28: ref = new.cell %27
   %6: i64 = const 3
   %13: i64 = const 10
   %16: i64 = const 1
   jump b2
 b2:  ; from b2 b0
+  %40: i64 = phi b2: %35, b0: %27
   %25: i64 = phi b2: %17, b0: %27
-  %33: i64 = cell.get %28
-  %35: i64 = add %33, %0
-  cell.set %28, %35
+  %35: i64 = add %40, %0
   runtime PrintInt, %35
   runtime PrintChar, %13
   %17: i64 = add %25, %16
@@ -302,12 +300,14 @@ b3:  ; from b2
 
 Both calls are gone. First `makeCounter` was copied in, and with it the instruction that
 makes the closure. So the function behind `next()` was known, and it was copied in as well.
-Its captures became the values they were made from: `%28`, the cell of `count`, and `%0`,
-the 5 of `step`. Then nobody used the closure any more, and it was never made. The test in
-front of the loop, `0 < 3`, is always true, so it is gone too.
+Its captures became the values they were made from: the cell of `count`, and `%0`, the 5 of
+`step`. Then nobody used the closure any more, and it was never made. The test in front of
+the loop, `0 < 3`, is always true, so it is gone too.
 
-The cell stayed. To put `count` into a register, the optimizer would have to prove that
-nobody else can see the cell. That is called escape analysis, and Loonie does not have it.
+The cell is gone as well. Without the closure, only reads and writes in this very function
+used it, so nobody else could ever see it. The pass `scalar-replacement` turns such an
+object into variables, one for each field, and `%40` is what was left of `count`. If the
+closure had been stored in an array, both would have had to stay.
 
 ## 11. Machine code
 
@@ -316,23 +316,25 @@ Instruction selection, register allocation and the emitter make this of the loop
 
 ```
 Lblock_1_1:
-  ldr x0, [x19, #8]
-  add x0, x0, #5
-  str x0, [x19, #8]
+  add x20, x0, #5
+  mov x0, x20
   bl _loonie_print_int
-Lsite_1_1:
+Lsite_1_0:
   movz x0, #10, lsl #0
   bl _loonie_print_char
-Lsite_1_2:
-  add x20, x20, #1
-  cmp x20, #3
-  b.lt Lblock_1_1
+Lsite_1_1:
+  add x19, x19, #1
+  cmp x19, #3
+  b.ge Lblock_1_3
+Lblock_1_2:
+  mov x0, x20
+  b Lblock_1_1
 ```
 
-`x19` is the cell and `x20` is `i`. Both have to survive the calls, so they got registers
-that a callee must give back unchanged. The new count is in `x0`, because that is where
-`print_int` wants its argument. The labels `Lsite` mark where each call returns to. The
-tables for stack traces and for the garbage collector refer to them.
+`x19` is `i` and `x20` is the new count. Both have to survive the calls, so they got
+registers that a callee must give back unchanged. The count is copied to `x0`, because that
+is where `print_int` wants its argument. The labels `Lsite` mark where each call returns to.
+The tables for stack traces and for the garbage collector refer to them.
 
 # Questions
 

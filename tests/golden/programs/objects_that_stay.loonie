@@ -1,0 +1,114 @@
+// None of these objects leave their function, or only some of them do, so the compiler
+// can keep the contents of the others in registers. The output must not show which.
+struct Point { x: int, y: int }
+struct Segment { from: Point, to: Point }
+
+fn length(s: Segment) -> int { return (s.to.x - s.from.x) + (s.to.y - s.from.y); }
+fn moved(p: Point, by: int) -> Point { return Point(p.x + by, p.y + by); }
+
+// Changed in a loop and on only one path, and read afterwards.
+fn walk(n: int) -> int {
+  let p = Point(1, 2);
+  let s = Segment(p, Point(10, 20));
+  for i in 0..n {
+    if i % 3 == 0 { p.x += i; } else { s.to = moved(s.to, i); }
+    if i % 5 == 4 { s.from = Point(p.y, p.x); }
+  }
+  return length(s) * 1000 + p.x;
+}
+print(walk(0), walk(1), walk(7), walk(100));
+
+// The same object under two names: a change through one is seen through the other.
+fn aliases(n: int) -> int {
+  let a = Point(n, 0);
+  let b = a;
+  let c = if_(n > 2, a, Point(7, 7));
+  b.y = 5;
+  c.x += 100;
+  return a.x * 1000 + a.y * 10 + c.y;
+}
+fn if_(first: bool, a: Point, b: Point) -> Point {
+  if first { return a; }
+  return b;
+}
+print(aliases(1), aliases(3));
+
+// Merged in a loop, with a new object in every round.
+fn fibonacci(n: int) -> int {
+  let pair = Point(0, 1);
+  for i in 0..n { pair = Point(pair.y, pair.x + pair.y); }
+  return pair.x;
+}
+print(fibonacci(0), fibonacci(1), fibonacci(50));
+
+// Swapped in every round, so the phis need each other.
+fn swaps(n: int) -> int {
+  let a = Point(1, 2);
+  let b = Point(3, 4);
+  for i in 0..n {
+    let old = a;
+    a = b;
+    b = old;
+  }
+  return a.x * 1000 + a.y * 100 + b.x * 10 + b.y;
+}
+print(swaps(0), swaps(3), swaps(4));
+
+// Enums that merge, also with empty variants, and one inside of another.
+enum Step { Stop, Go(int), Turn(Option<int>, float) }
+fn next(i: int) -> Step {
+  if i % 4 == 0 { return Go(i); }
+  if i % 4 == 1 { return Turn(Some(i), 0.5); }
+  if i % 4 == 2 { return Turn(None, 1.5); }
+  return Stop;
+}
+fn steps(n: int) -> float {
+  let total = 0.0;
+  for i in 0..n {
+    match next(i) {
+      Go(far) => { total += float(far); }
+      Turn(Some(times), angle) => { total += float(times) * angle; }
+      Turn(None, angle) => { total -= angle; }
+      Stop => {
+        if total > 100.0 { return total; }
+      }
+    }
+  }
+  return total;
+}
+print(steps(3), steps(10), steps(1000));
+
+// Structs that can be nil, and one that escapes in the end.
+fn last(n: int) -> Point {
+  let found: Point = nil;
+  for i in 0..n {
+    if i % 7 == 3 { found = Point(i, n); }
+  }
+  if found == nil { return Point(-1, -1); }
+  return found;
+}
+print(last(3), last(30));
+
+// A variable that a closure shares with its function, where both change it.
+fn shared(n: int) -> int {
+  let count = 0;
+  let add = fn(by: int) -> int {
+    count += by;
+    return count;
+  };
+  for i in 0..n {
+    count += 1;
+    add(i);
+  }
+  return count;
+}
+print(shared(0), shared(10));
+
+// The check still stops the program at the right place.
+fn broken(n: int) -> int {
+  let p: Point = nil;
+  if n > 5 { p = Point(n, n); }
+  return p.x;
+}
+print(broken(6));
+print(broken(5));

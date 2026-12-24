@@ -129,6 +129,53 @@ TEST(ir_mem2reg_makes_no_phi_for_a_dead_variable) {
   CHECK(dump.find("phi") == std::string::npos);
 }
 
+namespace {
+constexpr const char* kPoints = R"(
+struct Point { x: int, y: int }
+fn add(a: Point, b: Point) -> Point { return Point(a.x + b.x, a.y + b.y); }
+fn choose(first: bool, a: Point, b: Point) -> Point { if first { return a; } return b; }
+)";
+
+bool allocates(const std::string& body) {
+  std::string dump = dumpOf(kPoints + body, "f");
+  if (dump.empty()) throw std::runtime_error("there is no function f");
+  return dump.find("new.") != std::string::npos;
+}
+}  // namespace
+
+TEST(scalars_changed_object) {
+  CHECK(!allocates("fn f(n: int) -> int { let p = Point(n, 1);"
+                   " for i in 0..n { if i % 3 == 0 { p.x += i; } else { p.y = p.x; } }"
+                   " return p.x + p.y; }"));
+}
+
+TEST(scalars_merged_object) {
+  CHECK(!allocates("fn f(n: int) -> int { let p = Point(0, 1);"
+                   " for i in 0..n { p = add(p, Point(i, p.x)); } return p.y; }"));
+  CHECK(!allocates("fn f(n: int) -> int {"
+                   " let o = match n { 5 => None, _ => Some(n) }; return o.or(7); }"));
+}
+
+TEST(scalars_object_inside_an_object) {
+  CHECK(!allocates("fn f(n: int) -> int { let o = Some(Point(n, 2)); let total = 0;"
+                   " if let Some(p) = o { total = p.x + p.y; } return total; }"));
+}
+
+TEST(scalars_shared_variable) {
+  CHECK(!allocates("fn f(n: int) -> int { let count = n;"
+                   " let add = fn(by: int) { count += by; }; add(2); add(3); return count; }"));
+}
+
+// These have to stay objects: somebody else can see them, or a change through one name
+// has to be seen through another.
+TEST(scalars_object_that_escapes) {
+  CHECK(allocates("fn f(n: int) -> Point { return Point(n, n); }"));
+  CHECK(allocates("fn f(n: int) { print(Point(n, n)); }"));
+  CHECK(allocates("fn f(all: [Point], n: int) { let p = Point(n, n); p.x = 5; push(all, p); }"));
+  CHECK(allocates("fn f(n: int) -> int { let a = Point(n, 0); let b = Point(0, n);"
+                  " let c = choose(n > 2, a, b); c.x = 9; return a.x; }"));
+}
+
 TEST(ir_inverse_replaces_a_division) {
   // Around every place where the quotient changes and at the ends of the range.
   for (int64_t divisor : {2, 3, 5, 6, 7, 9, 10, 11, 25, 60, 100, 125, 625, 641, 1000, 10007,

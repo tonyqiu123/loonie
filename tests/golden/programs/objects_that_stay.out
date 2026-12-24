@@ -1,0 +1,7 @@
+error[E201]: undefined name 'nil'
+  --> objects_that_stay.loonie:83:22
+   |
+83 |   let found: Point = nil;
+   |                      ^~~
+   = help: a value that may be missing has a type such as int?, and is Some(x) or None
+exit code 65

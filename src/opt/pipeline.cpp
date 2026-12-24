@@ -10,6 +10,7 @@
 #include "opt/inline.h"
 #include "opt/licm.h"
 #include "opt/mem2reg.h"
+#include "opt/scalars.h"
 #include "opt/sccp.h"
 #include "opt/strength.h"
 
@@ -35,6 +36,10 @@ const std::vector<Pass> kPipeline = {
     // Now the real work.
     {"simplify-cfg", simplifyCfg},
     {"gvn", numberValues},
+    {"sccp", propagateConstants},
+    {"simplify-cfg", simplifyCfg},
+    {"scalar-replacement", replaceObjects},
+    // Which variant an enum is may be a constant now.
     {"sccp", propagateConstants},
     {"simplify-cfg", simplifyCfg},
     {"licm", hoistInvariants},
