@@ -1,4 +1,4 @@
-error: the end of the range must be int, but this is float
+error[E301]: the end of the range must be int, but this is float
  --> inclusive_range_type.loonie:1:14
   |
 1 | for i in 0..=2.5 { print(i); }

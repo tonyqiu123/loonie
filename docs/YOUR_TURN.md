@@ -16,7 +16,7 @@ Work on a branch for each feature. If you move lines around, `python3 docs/check
 
 ## 1. Inclusive ranges: `a..=b`
 
-About 30 lines in six files. `for i in 1..=3` runs with 1, 2 and 3. It looks like a change
+About 30 lines in seven files. `for i in 1..=3` runs with 1, 2 and 3. It looks like a change
 to one comparison. It is not, and finding out why is the point.
 
 Turn on the tests and watch them fail:
@@ -47,6 +47,14 @@ that must be rejected with a clear error.
    that ends at 9223372036854775807. What does `b + 1` give there?
    *Hint 3:* no new instruction is needed, if you ask the question before you count up.
    *Hint 4:* `continue` must still count up. Check where its label is bound.
+6. **Native back end** (`src/ir/lower.cpp`). It gets the same tree and builds the same loop
+   again, out of basic blocks. Until it knows your field, `--native` quietly runs `1..=3` as
+   `1..3`, and the `native` tests fail.
+   *Hint:* the block that counts up can no longer be the end of the body. Look at
+   `build/loonie --dump-ir` for a loop, before and after.
+
+`loonie fmt` works without a change, but it puts spaces around the new symbol. The two lines
+with `Tok::DotDot` in `tools/format.cpp` say why.
 
 ### Questions to answer for yourself
 

@@ -3,6 +3,7 @@
 usage: selfhost.py LOONIE [--damaged N] [--seed N]
 
 Both print the syntax tree of every Loonie file in this repository, and of N damaged ones.
+Only tests/your_turn is left out, because that syntax is an exercise for the C++ compiler.
 The places, the errors and the exit codes have to be the same, too.
 """
 import argparse
@@ -18,7 +19,7 @@ ROOT = pathlib.Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "tests" / "fuzz"))
 import fuzz  # noqa: E402
 
-FOLDERS = ["bench", "examples", "selfhost", "std", "tests"]
+FOLDERS = ["bench", "examples", "selfhost", "std", "tests/golden"]
 
 
 def run(*command):

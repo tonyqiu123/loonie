@@ -240,15 +240,15 @@ add_test(NAME docs.references COMMAND Python3::Interpreter
 
 # Tests for the two features that docs/YOUR_TURN.md leaves open. They are listed
 # as disabled until the matching option is turned on.
-file(GLOB open_programs CONFIGURE_DEPENDS tests/your_turn/*.loonie)
-foreach(program ${open_programs})
-  add_golden_test(${program} default no-opt gc-stress)
-  if(NOT LOONIE_INCLUSIVE_RANGE)
-    cmake_path(GET program STEM name)
-    set_tests_properties(golden.${name}.default golden.${name}.no-opt golden.${name}.gc-stress
-      PROPERTIES DISABLED TRUE)
-  endif()
-endforeach()
+set(open ${PROJECT_SOURCE_DIR}/tests/your_turn)
+add_golden_test(${open}/inclusive_range.loonie default no-opt gc-stress ${native_modes})
+add_golden_test(${open}/inclusive_range_type.loonie default)
+if(NOT LOONIE_INCLUSIVE_RANGE)
+  foreach(mode default no-opt gc-stress ${native_modes})
+    set_tests_properties(golden.inclusive_range.${mode} PROPERTIES DISABLED TRUE)
+  endforeach()
+  set_tests_properties(golden.inclusive_range_type.default PROPERTIES DISABLED TRUE)
+endif()
 add_test(NAME unit.compare_constant COMMAND unit_tests your_turn_compare_)
 if(NOT LOONIE_COMPARE_CONSTANT)
   set_tests_properties(unit.compare_constant PROPERTIES DISABLED TRUE)
