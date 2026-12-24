@@ -9,8 +9,20 @@ enum Result<T, E> { Ok(T), Err(E) }
 
 // Stops the program with a run-time error, for what can only be a mistake in the program.
 extern fn panic(message: string);
-// Stops the program if the condition is false.
+// Stops the program if the condition is false. The compiler also takes a string as a second
+// argument, for the report, and assert(a == b) reports both values.
 extern fn assert(condition: bool);
+
+// A value as it would stand in a program, with quotes around a string.
+fn _shown<T>(value: T) -> string {
+  let list = str([value]);
+  return list[1..len(list) - 1];
+}
+
+// The report of a failed assert(left == right). The compiler calls it.
+fn _compared<T>(text: string, left: T, right: T) -> string {
+  return text + "\n  left:  " + _shown(left) + "\n  right: " + _shown(right);
+}
 
 // What `==` and `!=` need for a type parameter, and for the items of an array.
 interface Equal { fn equals(self, other: Self) -> bool; }

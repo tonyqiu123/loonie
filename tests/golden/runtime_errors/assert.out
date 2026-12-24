@@ -1,5 +1,7 @@
 2
 runtime error: assertion failed
+  left:  1
+  right: 0
  --> assert.loonie:2:3
   |
 2 |   assert(n % 2 == 0);

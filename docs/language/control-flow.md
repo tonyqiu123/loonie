@@ -175,4 +175,23 @@ Nothing comes after a panic, so a function may end with one instead of a `return
 arm of a `match` that needs a value.
 
 `assert(condition)` does nothing if the condition is true, and otherwise stops the program with
-the message `assertion failed`.
+the message `assertion failed`. If the condition is a comparison, the report shows both values.
+A second argument is a message, which is put together only when the assertion fails.
+
+```loonie
+fn withTax(cents: int) -> int { return cents + cents * 13 / 100; }
+assert(withTax(200) == 226);
+assert(withTax(50) == 57, "half cents go up");
+```
+
+```output
+runtime error: assertion failed: half cents go up
+  left:  56
+  right: 57
+ --> example.loonie:3:1
+  |
+3 | assert(withTax(50) == 57, "half cents go up");
+  | ^~~~~~
+stack trace, most recent call first:
+  at script (example.loonie:3:1)
+```

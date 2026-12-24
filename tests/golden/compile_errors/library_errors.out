@@ -38,15 +38,34 @@ error[E301]: argument 1 of 'assert' must be bool, but this is int
 6 | assert(1);
   |        ^
 
-error[E307]: this call does not return a value
- --> library_errors.loonie:7:14
+error[E302]: operator '==' cannot combine int and string
+ --> library_errors.loonie:7:10
   |
-7 | let x: int = panic("no");
-  |              ^~~~~
+7 | assert(1 == "one");
+  |          ^~
+
+error[E301]: argument 2 of 'assert' must be string, but this is int
+ --> library_errors.loonie:8:14
+  |
+8 | assert(true, 5);
+  |              ^
+  = help: use str(...) to turn a value into a string
+
+error[E303]: 'assert' takes a condition and a message, but got 3 arguments
+ --> library_errors.loonie:9:1
+  |
+9 | assert(true, "too", "many");
+  | ^~~~~~
+
+error[E307]: this call does not return a value
+  --> library_errors.loonie:10:14
+   |
+10 | let x: int = panic("no");
+   |              ^~~~~
 
 error[E401]: 'panics' can reach its end without returning int
- --> library_errors.loonie:8:4
-  |
-8 | fn panics(n: int) -> int { if n > 0 { panic("yes"); } }
-  |    ^~~~~~
+  --> library_errors.loonie:11:4
+   |
+11 | fn panics(n: int) -> int { if n > 0 { panic("yes"); } }
+   |    ^~~~~~
 exit code 65

@@ -347,7 +347,13 @@ class Checker {
   bool neverReturns(const syntax::Expr& e);
   ExprPtr libraryCall(const Symbol& symbol, const syntax::Call& call, const syntax::Expr& e);
 
+  // A call of assert with a message or a comparison (assertions.cpp)
+  static bool explainsFailure(const syntax::Call& call);
+  ExprPtr assertion(const syntax::Call& call, const syntax::Expr& e);
+
   // Operators (operators.cpp)
+  // `left op right`, for all operators but && and ||.
+  ExprPtr combine(BinaryOp op, ExprPtr left, ExprPtr right, const syntax::Expr& e);
   const Type* binaryType(BinaryOp op, const Type* left, const Type* right, Loc loc);
   int comparisonMethod(BinaryOp op, const Type* type);
   ExprPtr compareWith(int method, BinaryOp op, ExprPtr left, ExprPtr right, const syntax::Expr& e);
@@ -391,6 +397,7 @@ class Checker {
   bool trustsLibrary_ = true;
   // Option and Result from the prelude, or -1.
   int option_ = -1, result_ = -1;
+  int compared_ = -1;  // the function _compared, see assertions.cpp
   TypeNames typeNames_;
   // The copies of functions whose bodies are still to be checked.
   struct Copy { int number; Types args; Symbol* symbol; };

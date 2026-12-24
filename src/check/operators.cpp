@@ -90,12 +90,16 @@ ExprPtr Checker::infer(const syntax::Binary& n, const syntax::Expr& e, const Typ
   }
   left = infer(*n.left);
   right = infer(*n.right, left->type);
-  int method = comparisonMethod(n.op, left->type);
+  return combine(n.op, std::move(left), std::move(right), e);
+}
+
+ExprPtr Checker::combine(BinaryOp op, ExprPtr left, ExprPtr right, const syntax::Expr& e) {
+  int method = comparisonMethod(op, left->type);
   if (method >= 0 && left->type == right->type) {
-    return compareWith(method, n.op, std::move(left), std::move(right), e);
+    return compareWith(method, op, std::move(left), std::move(right), e);
   }
-  const Type* type = binaryType(n.op, left->type, right->type, e.loc);
-  return makeExpr(e, type, Binary{n.op, std::move(left), std::move(right)});
+  const Type* type = binaryType(op, left->type, right->type, e.loc);
+  return makeExpr(e, type, Binary{op, std::move(left), std::move(right)});
 }
 
 // The type of `left op right`. Reports an error if the operator does not allow

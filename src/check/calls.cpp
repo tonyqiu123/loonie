@@ -92,6 +92,7 @@ ExprPtr Checker::builtinCall(const syntax::Call& call, const syntax::Expr& e, Bu
 
 ExprPtr Checker::libraryCall(const Symbol& symbol, const syntax::Call& call,
                              const syntax::Expr& e) {
+  if (symbol.name == "assert" && explainsFailure(call)) return assertion(call, e);
   std::vector<ExprPtr> args = arguments(call, e.loc, symbol.name, symbol.type->params);
   Call result{Call::Target::Library, nullptr, std::move(args)};
   result.library = symbol.library;

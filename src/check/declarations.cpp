@@ -67,6 +67,7 @@ void Checker::addPrelude(std::vector<syntax::Block> files, Diagnostics& diagnost
     // The first file declares these, and the others write T? already.
     option_ = names_.types.at("Option");
     result_ = names_.types.at("Result");
+    compared_ = names_.functions.at("_compared");
   }
   isModule_ = isStandard_ = false;
   auto isPrivate = [](const auto& entry) { return entry.first.starts_with('_'); };

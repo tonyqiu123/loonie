@@ -1,0 +1,11 @@
+runtime error: assertion failed: wrong name
+  left:  "Ada "
+  right: "Ada"
+ --> assert_values.loonie:3:53
+  |
+3 | fn check<T: Equal>(name: string, got: T, want: T) { assert(got == want, "wrong " + name); }
+  |                                                     ^~~~~~
+stack trace, most recent call first:
+  at check<string> (assert_values.loonie:3:53)
+  at script (assert_values.loonie:7:1)
+exit code 70

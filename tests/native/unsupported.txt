@@ -1,5 +1,7 @@
 README
 assert
+assert_once
+assert_values
 basics
 control-flow
 let_else_too_early

@@ -1,0 +1,7 @@
+// The report of a failed assert(a == b) shows both values. Strings have quotes in it, so that
+// a space or an empty string can be seen.
+fn check<T: Equal>(name: string, got: T, want: T) { assert(got == want, "wrong " + name); }
+
+check("number", 6, 2 * 3);
+check("list", [1, 2], [1, 2]);
+check("name", "Ada ", "Ada");

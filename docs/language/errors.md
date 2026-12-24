@@ -841,4 +841,5 @@ Expressions, blocks and types can be nested 200 levels deep.
 
 `--native` and `loonie build` do not know this part of the language yet: `panic`, `assert`, and
 the functions of the [standard library](library.md) that use them or call C++. The message names
-the function. Run the program without them.
+the function, which is `panic` for an `assert` with a comparison or a message. Run the program
+without them.

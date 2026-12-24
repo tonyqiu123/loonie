@@ -133,12 +133,6 @@ impl<K: Key, V> Map<K, V> {
 // result is never negative.
 fn _spread(hash: int) -> int { return hash.hash() & 9223372036854775807; }
 
-// As it would stand in a program, with quotes around a string.
-fn _shown<T>(value: T) -> string {
-  let list = str([value]);
-  return list[1..len(list) - 1];
-}
-
 // Two maps are equal if they have the same keys with equal values, in any order.
 impl<K: Key, V: Equal> Map<K, V> {
   fn equals(self, other: Map<K, V>) -> bool {

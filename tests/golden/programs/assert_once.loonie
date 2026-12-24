@@ -1,0 +1,26 @@
+// Both sides of the comparison run once, from left to right, and the message only if the
+// assertion fails.
+struct Money { cents: int }
+
+impl Money {
+  fn equals(self, other: Money) -> bool { return self.cents == other.cents; }
+  fn compare(self, other: Money) -> int { return self.cents - other.cents; }
+}
+
+fn say(word: string, n: int) -> int {
+  print(word);
+  return n;
+}
+
+fn message() -> string {
+  print("not reached");
+  return "";
+}
+
+assert(say("left", 1) < say("right", 2), message());
+assert(say("alone", 1) == 1);
+assert(true, message());
+assert(Money(5) == Money(5) && Money(4) != Money(5), message());
+assert(Money(4) < Money(5));
+assert(Money(5) >= Money(5), message());
+print("done");

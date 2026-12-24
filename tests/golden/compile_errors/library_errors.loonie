@@ -4,5 +4,8 @@ let stop = panic;
 panic(5);
 panic();
 assert(1);
+assert(1 == "one");
+assert(true, 5);
+assert(true, "too", "many");
 let x: int = panic("no");
 fn panics(n: int) -> int { if n > 0 { panic("yes"); } }
