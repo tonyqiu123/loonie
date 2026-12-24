@@ -402,7 +402,7 @@ variant fits. A pass that forgets a node type does not compile. A pass can also 
 node in place, and that is all constant folding has to do
 ([`using ExprNode` src/tree.h:114](../src/tree.h#L114)).
 
-## Front end
+## Front end and library
 
 **6. How does a Pratt parser get precedence right?**
 `expression(p)` reads one operand and then keeps absorbing operators as long as they bind
@@ -431,8 +431,6 @@ since a 64-bit int does not always fit in a double, and it would make the type o
 expression harder to see. It also keeps the compiler simple: both sides of an operator
 always have the same type, so the type picks the instruction
 ([`Compiler::arithmeticOp` src/compile/expressions.cpp:11](../src/compile/expressions.cpp#L11)).
-
-## Values, memory and the garbage collector
 
 **10. How can the checker go on after an error without inventing new ones?**
 A wrong expression gets a special type that fits everywhere
@@ -512,6 +510,8 @@ output of a program the same on every machine. Keys need `hash` and `equals`, an
 ones goes on safely while its body changes the map. It is ordinary code to the compiler: a
 program with 1.1 million calls of a map takes 110 ms, and 90 ms in CPython, whose `dict` is
 written in C.
+
+## Values, memory and the garbage collector
 
 **19. Values carry no type at run time. How can that be safe?**
 A `Value` is 64 raw bits ([`class Value` src/value.h:14](../src/value.h#L14)). The checker has proved the
@@ -667,7 +667,15 @@ that. Code that can fail may only leave if every round starts with it, because o
 loop that never gets there would now stop with an error ([`bool canRunEarly`
 src/opt/licm.cpp:52](../src/opt/licm.cpp#L52)).
 
-**39. How does register allocation work?**
+**39. When does an object need no memory?**
+If it never leaves the function. A function that returns `int?` makes an object for every
+`Some`. Once it is inlined, the caller usually only looks whether there is a value and takes it
+out, and then the two parts can be ordinary variables in registers. Storing the object in an
+array, returning it or giving it to a call lets it out ([`bool canBeVariables`
+src/opt/scalars.cpp:37](../src/opt/scalars.cpp#L37)). `--no-pass scalar-replacement` shows the
+machine code without this.
+
+**40. How does register allocation work?**
 Every value has a lifetime, from its definition to its last use. The allocator goes through
 them by their start and hands out free registers ([`void scan`
 src/native/regalloc.cpp:112](../src/native/regalloc.cpp#L112)). If none is free, the value
@@ -676,20 +684,20 @@ around a call and in a register inside a loop. Coloring a graph can give better 
 takes longer and is harder to combine with cutting. `--few-registers` leaves only a few
 registers, so that the tests go through the rare paths.
 
-**40. How does the collector find references in the registers of compiled code?**
+**41. How does the collector find references in the registers of compiled code?**
 It never looks there. A reference that is needed after a call that can collect is also in
 its stack slot during that call, and a table says which slots those are ([`findValuesInStackMaps` src/native/regalloc.cpp:75](../src/native/regalloc.cpp#L75)). It can
 stay in a register at the same time, because objects never move. The price is one store per
 reference that lives across a call.
 
-**41. How is a stack overflow found without a check in every function?**
+**42. How is a stack overflow found without a check in every function?**
 The pages at the end of the stack are protected. A call that goes too deep faults, and a
 signal handler on a stack of its own prints the error with a trace ([`void onFault`
 src/runtime/stack.cpp:88](../src/runtime/stack.cpp#L88)). Functions of the runtime need more
 care, because one could be in the middle of a change. For them the first of the two zones is
 opened, and the error waits until compiled code goes on.
 
-**42. How can a stack trace name a function that was inlined?**
+**43. How can a stack trace name a function that was inlined?**
 Every instruction remembers the call that it was copied in for, and calls inside of calls
 form a chain ([`struct InlineSite` src/ir/ir.h:177](../src/ir/ir.h#L177)). The table in the
 program has these chains, and the trace prints one line for each link. So the trace is the
@@ -699,13 +707,13 @@ Debuggers want the same knowledge in their own format. For `loonie build -g`,
 [`class DebugWriter` src/native/debug.cpp:57](../src/native/debug.cpp#L57) notes where the code of
 each inlined call starts and ends, and writes a tree of functions with these ranges.
 
-**43. How do you divide by 7 without dividing?**
+**44. How do you divide by 7 without dividing?**
 By multiplying with 2^65 / 7, rounded up, and taking the 128-bit product without its lower
 65 bits ([`Inverse inverseOf` src/opt/strength.cpp:120](../src/opt/strength.cpp#L120)). The
 rounding is so small that the result is right for every 64-bit number. Adding 1 for negative
 numbers makes it round towards zero.
 
-**44. Why is native code slower than C in some benchmarks?**
+**45. Why is native code slower than C in some benchmarks?**
 Partly because of the instructions: clang computes two numbers of `nbody` with one vector
 instruction, and Loonie has none. Partly because of what the language promises: a string never
 changes, so adding a character makes a new object where C stores a byte. If a loop
@@ -715,22 +723,43 @@ again, nobody can see the difference, and the compiler writes into one buffer
 [benchmark page](https://tonyqiu123.github.io/loonie/benchmarks.html) says which reasons were
 checked by changing the C program, and which gaps are not explained yet.
 
+## The compiler in Loonie
+
+**46. What does it prove that all three generations are the same?**
+That the compiler in Loonie does the same as the one in C++ on 9,000 lines. Usually the first
+generation comes from another compiler and looks different, so only the second and the third can
+be compared. Here both compilers write the same format, and the proof is already that the first
+two are equal. The third only adds that the compiler does the same every time. None of this
+proves that the bytecode is right: a mistake that both compilers make would be in all three. For
+that there are the programs whose output is known.
+
+**47. May you run bytecode that somebody else has saved?**
+Only if you would run an executable of theirs. The reader checks that the file is complete and
+that registers, constants, types, functions and jumps exist
+([`LoadedProgram readBytecode` src/bytecode_file.cpp:427](../src/bytecode_file.cpp#L427)).
+It believes the types, and the numbers of fields and captured values, because only the types
+could say how many there are. As values have no tags, the VM could not notice that an
+instruction takes an int for a reference, or a field that the object does not have: it would
+read whatever is in memory there. The JVM has a verifier for this, which works out the types of
+all local variables and of the operand stack. Here the format is there to compare the two
+compilers, so that would be a lot of code for little.
+
 ## Tools
 
-**45. How does the formatter keep comments, if they are not in the tree?**
+**48. How does the formatter keep comments, if they are not in the tree?**
 It prints tokens and not the tree. The tree only says what a token means, for example
 whether a `<` starts type arguments. Comments hang on the token next to them. How to break
 long lines is decided by groups: a group goes on one line if it fits, and otherwise all of
 its breaks become new lines ([`bool fits` tools/doc.cpp:108](../tools/doc.cpp#L108)).
 
-**46. How do you know that the formatter never changes a program?**
+**49. How do you know that the formatter never changes a program?**
 It checks itself on every run. It reads its own output again, and if the tokens or the
 comments are not the same as before, it stops and writes nothing ([`std::string essence`
 tools/format.cpp:664](../tools/format.cpp#L664)). The tests also format programs whose line
 breaks and comments were scattered at random, and format the result again, which must not
 change it.
 
-**47. Why does the language server compile the whole program after every change?**
+**50. Why does the language server compile the whole program after every change?**
 Because it is fast enough. From a change to the new errors it takes 3 ms for a file of 1,100
 lines, 28 ms for one of 11,000, and 16 ms for a file of `selfhost/`, a program of 14 files
 (Apple M4). It has to be the whole program: the methods of a type can be in other files than
@@ -741,7 +770,7 @@ and it is where such servers get their bugs. One detail matters more: editors co
 in UTF-16 units, and the compiler counts bytes ([`class Positions`
 tools/lsp/positions.h:13](../tools/lsp/positions.h#L13)).
 
-**48. How does it know where a name is declared?**
+**51. How does it know where a name is declared?**
 It asks the checker, which finds out anyway. If a tool wants to know, the checker writes down
 every name together with its declaration ([`struct Uses` src/check/uses.h:32](../src/check/uses.h#L32)).
 A second search in the server would be a second set of rules for scopes, methods and
@@ -750,14 +779,14 @@ side: it puts a name that does not exist at the cursor, and the names that the c
 suggest are the ones that can stand there ([`Json completions`
 tools/lsp/completion.cpp:128](../tools/lsp/completion.cpp#L128)).
 
-**49. Can a rename break a program?**
+**52. Can a rename break a program?**
 Two declarations can end up with the same name, and then the program may still compile and do
 something else. So the server tries the change first and compares what every name stands for
 before and after. If one of them moved to another declaration, it refuses
 ([`Renaming::problemWith` tools/lsp/rename.cpp:64](../tools/lsp/rename.cpp#L64)). It does this
 for every program that has the file, such as a program and its tests.
 
-**50. How does the playground run without a server?**
+**53. How does the playground run without a server?**
 The compiler and the VM are compiled to WebAssembly and run in a worker, so an endless loop
 does not freeze the page, and Stop simply ends the worker. The stage explorer reads the
 output of `loonie explain`, which prints every stage as JSON with the place in the source
@@ -765,12 +794,13 @@ for each row. Machine code is only shown there: a page cannot run it.
 
 ## Trust
 
-**51. How do you know it is correct?**
-Every golden program runs seven ways and must print the same text, errors included: in the
-VM and as machine code, each time also with `--no-opt` and with `--gc-stress`, and as
-machine code with few registers. All tests also run under AddressSanitizer and UBSan on
-Linux and macOS. A fuzzer writes random programs that must pass the checker, damages
-existing ones, and compares the modes with each other; more than 40,000 programs gave no
+**54. How do you know it is correct?**
+Every golden program runs eight ways and must print the same text, errors included: in the
+VM and as machine code, each time also with `--no-opt` and with `--gc-stress`, as machine code
+with few registers, and from a file with its bytecode. Almost all tests also run under
+AddressSanitizer and UBSan, on Linux and macOS. A fuzzer writes random programs that must pass
+the checker, damages existing ones, and compares the modes with each other. Before v0.4.0 it ran
+for half an hour in four jobs, with 13,000 new programs and as many damaged ones, without a
 failure. To test the tests, four bugs were put in on purpose: three were caught, and the
 fourth showed that one root of the collector is redundant today, which a comment at
 [`VM::markRoots` src/vm.cpp:51](../src/vm.cpp#L51) now says.

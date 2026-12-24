@@ -37,9 +37,10 @@ struct BadBytecode : std::runtime_error {
   using std::runtime_error::runtime_error;
 };
 
-// Checks that the text is complete and that every number in it refers to something. It
-// believes what the text says about types, so a file that was changed on purpose can crash the
-// VM: only run what you would run as a program. Throws BadBytecode.
+// Checks that the text is complete and that registers, constants, types, functions and jumps
+// exist. It believes the types and the numbers of fields and captured values, so a changed file
+// can make the VM read and write outside of objects: only run what you would run as an
+// executable. Throws BadBytecode.
 LoadedProgram readBytecode(std::string_view text);
 
 }  // namespace loonie
