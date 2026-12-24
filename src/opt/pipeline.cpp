@@ -3,9 +3,57 @@
 #include <format>
 #include <stdexcept>
 
+#include "opt/cfg.h"
+#include "opt/checks.h"
+#include "opt/dce.h"
+#include "opt/gvn.h"
+#include "opt/inline.h"
+#include "opt/licm.h"
 #include "opt/mem2reg.h"
+#include "opt/sccp.h"
 
 namespace loonie::opt {
+namespace {
+
+// A pass over one function at a time, or over the whole module.
+struct Pass {
+  std::string name;
+  void (*run)(ir::Function&) = nullptr;
+  void (*runOnModule)(ir::Module&) = nullptr;
+};
+
+// A pass can appear more than once: one pass often makes work for another.
+const std::vector<Pass> kPipeline = {
+    // Make functions small, so that more of them can be inlined.
+    {"simplify-cfg", simplifyCfg},
+    {"gvn", numberValues},
+    {"sccp", propagateConstants},
+    {"simplify-cfg", simplifyCfg},
+    {"dce", removeDeadInstructions},
+    {"inline", nullptr, inlineCalls},
+    // Now the real work.
+    {"simplify-cfg", simplifyCfg},
+    {"gvn", numberValues},
+    {"sccp", propagateConstants},
+    {"simplify-cfg", simplifyCfg},
+    {"licm", hoistInvariants},
+    {"gvn", numberValues},
+    // Loops have a block in front of them now, where the prover finds their entry test.
+    {"check-elimination", removeChecks},
+    {"dce", removeDeadInstructions},
+    {"simplify-cfg", simplifyCfg},
+};
+
+}  // namespace
+
+const std::set<std::string>& passNames() {
+  static const auto names = [] {
+    std::set<std::string> out;
+    for (const Pass& pass : kPipeline) out.insert(pass.name);
+    return out;
+  }();
+  return names;
+}
 
 void run(ir::Module& module, const PassOptions& options) {
   auto finished = [&](std::string_view pass) {
@@ -15,13 +63,20 @@ void run(ir::Module& module, const PassOptions& options) {
       throw std::logic_error(std::format("broken IR after {}: {}", pass, problem));
     }
   };
-  auto eachFunction = [&](std::string_view pass, void (*body)(ir::Function&)) {
-    for (auto& function : module.functions) body(*function);
-    finished(pass);
+  auto run = [&](const Pass& pass) {
+    if (pass.runOnModule) pass.runOnModule(module);
+    for (auto& function : module.functions) {
+      if (pass.run) pass.run(*function);
+    }
+    finished(pass.name);
   };
 
   finished("lower");
-  eachFunction("mem2reg", promoteLocals);
+  run({"mem2reg", promoteLocals});  // not optional: the back end needs SSA form
+  if (!options.optimize) return;
+  for (const Pass& pass : kPipeline) {
+    if (!options.disabled.contains(pass.name)) run(pass);
+  }
 }
 
 }  // namespace loonie::opt

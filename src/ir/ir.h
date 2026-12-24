@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -223,7 +224,17 @@ struct Module {
   Module& operator=(const Module&) = delete;
 };
 
+// --- Editing the control flow ---
+
 void connect(Block* from, Block* to);
+// Removes one edge, and with it one operand of every phi in `to`.
+void disconnect(Block* from, Block* to);
+// Makes one edge from `from` to `to` go to `target` instead. `valueOf(phi)` is what
+// the phis in `target` get for the new edge.
+void redirect(Block* from, Block* to, Block* target,
+              const std::function<Instr*(const Instr*)>& valueOf);
+// Turns the branch at the end of `block` into a jump to one of its successors.
+void branchToJump(Block* block, size_t taken);
 
 // --- Text form ---
 

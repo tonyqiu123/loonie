@@ -29,6 +29,7 @@ Without a file, starts a REPL. `build` compiles to a program for this machine.
   --native          compile to machine code and run that
   --dump-ir         print the IR of the native back end after each pass, do not run
   --dump-asm        print the assembly, do not run
+  --no-pass NAME    turn off one pass of the native optimizer
   --verify-ir       check the IR after each pass
   --few-registers   leave the register allocator only a few, to test it
   --no-opt          turn off all three optimization passes
@@ -161,6 +162,9 @@ int main(int argc, char** argv) {
       job.output = argv[++i];
     } else if (arg == "--no-opt") {
       options.foldConstants = options.removeDeadCode = options.peephole = false;
+      job.options.passes.optimize = false;
+    } else if (arg == "--no-pass" && i + 1 < argc && opt::passNames().contains(argv[i + 1])) {
+      job.options.passes.disabled.insert(argv[++i]);
     } else if (arg == "--no-fold") {
       options.foldConstants = false;
     } else if (arg == "--no-dce") {

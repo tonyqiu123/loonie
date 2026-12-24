@@ -34,7 +34,10 @@ add_library(loonie_core STATIC
   src/ir/verify.cpp
   src/native/arm64.cpp src/native/build.cpp src/native/emit.cpp src/native/intervals.cpp
   src/native/layout.cpp src/native/mir.cpp src/native/regalloc.cpp src/native/select.cpp
-  src/opt/mem2reg.cpp src/opt/pipeline.cpp src/opt/rewrite.cpp)
+  src/opt/cfg.cpp src/opt/checks.cpp src/opt/dce.cpp src/opt/evaluate.cpp src/opt/facts.cpp
+  src/opt/gvn.cpp src/opt/inline.cpp src/opt/licm.cpp src/opt/mem2reg.cpp
+  src/opt/memory.cpp src/opt/pipeline.cpp src/opt/rewrite.cpp src/opt/sccp.cpp
+  src/opt/simplify.cpp)
 target_include_directories(loonie_core PUBLIC src)
 if(LOONIE_SWITCH_DISPATCH)
   target_compile_definitions(loonie_core PRIVATE LOONIE_SWITCH_DISPATCH)

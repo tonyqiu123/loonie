@@ -134,6 +134,13 @@ class Lowering {
     return scope_->function->append(block_, op, ty, std::move(args), imm, loc);
   }
 
+  // For memory operations. The type tells the optimizer which of them can meet.
+  Instr* emitTyped(Op op, Ty ty, std::vector<Instr*> args, const Type* type, Loc loc) {
+    Instr* instr = emit(op, ty, std::move(args), 0, loc);
+    instr->type = type;
+    return instr;
+  }
+
   Instr* runtimeCall(Fn fn, std::vector<Instr*> args, Loc loc) {
     std::string_view result = runtime::info(fn).result;
     Ty ty = result == "i" ? Ty::I64 : result == "f" ? Ty::F64 : result == "r" ? Ty::Ref : Ty::Void;
@@ -174,7 +181,9 @@ class Lowering {
   }
 
   int declareLocal(const Symbol* symbol, Instr* value, Loc loc) {
-    if (needsCell(symbol)) value = emit(Op::NewCell, Ty::Ref, {value}, 0, loc);
+    if (needsCell(symbol)) {
+      value = emitTyped(Op::NewCell, Ty::Ref, {value}, symbol->type, loc);
+    }
     int local = addLocal(symbol->name, value->ty);
     scope_->locals[symbol] = local;
     set(local, value, loc);
@@ -203,7 +212,7 @@ class Lowering {
       return emit(Op::GlobalGet, ty, {}, global->second, loc);
     }
     Instr* value = shared(symbol, loc);
-    return needsCell(symbol) ? emit(Op::CellGet, ty, {value}, 0, loc) : value;
+    return needsCell(symbol) ? emitTyped(Op::CellGet, ty, {value}, symbol->type, loc) : value;
   }
 
   void write(const Symbol* symbol, Instr* value, Loc loc) {
@@ -211,7 +220,7 @@ class Lowering {
       checkGlobal(Op::CheckGlobalSet, global->second, loc);
       emit(Op::GlobalSet, Ty::Void, {value}, global->second, loc);
     } else if (needsCell(symbol)) {
-      emit(Op::CellSet, Ty::Void, {shared(symbol, loc), value}, 0, loc);
+      emitTyped(Op::CellSet, Ty::Void, {shared(symbol, loc), value}, symbol->type, loc);
     } else {
       set(scope_->locals.at(symbol), value, loc);
     }
@@ -248,9 +257,9 @@ class Lowering {
       Instr* position = value(*index->index);
       Loc at = n.target->loc;
       Instr* result = assignedValue(n, [&] {
-        return item(array, checkedIndex(array, position, at), lowered(n.target->type), at);
+        return item(array, checkedIndex(array, position, at), n.target->type, at);
       });
-      storeItem(array, checkedIndex(array, position, at), result, at);
+      storeItem(array, checkedIndex(array, position, at), result, n.target->type, at);
     } else {
       const auto& field = std::get<Field>(n.target->node);
       Instr* object = value(*field.object);
@@ -506,8 +515,8 @@ class Lowering {
         }
         return nullptr;
       case Builtin::Len: return lengthOf(args[0], first, e.loc);
-      case Builtin::Push: push(args[0], args[1], e.loc); return nullptr;
-      case Builtin::Pop: return pop(args[0], lowered(e.type), e.loc);
+      case Builtin::Push: push(args[0], args[1], first->element, e.loc); return nullptr;
+      case Builtin::Pop: return pop(args[0], e.type, e.loc);
       case Builtin::Str: {
         Instr* value = bits(args[0], e.loc);
         return runtimeCall(Fn::ToString, {value, typeOf(first, e.loc)}, e.loc);
@@ -552,13 +561,14 @@ class Lowering {
 
   // --- Arrays ---
 
-  Instr* item(Instr* array, Instr* index, Ty ty, Loc loc) {
+  // `type` is the type of the item.
+  Instr* item(Instr* array, Instr* index, const Type* type, Loc loc) {
     Instr* data = emit(Op::ArrayData, Ty::I64, {array}, 0, loc);
-    return emit(Op::ItemGet, ty, {array, data, index}, 0, loc);
+    return emitTyped(Op::ItemGet, lowered(type), {array, data, index}, type, loc);
   }
-  void storeItem(Instr* array, Instr* index, Instr* value, Loc loc) {
+  void storeItem(Instr* array, Instr* index, Instr* value, const Type* type, Loc loc) {
     Instr* data = emit(Op::ArrayData, Ty::I64, {array}, 0, loc);
-    emit(Op::ItemSet, Ty::Void, {array, data, index, value}, 0, loc);
+    emitTyped(Op::ItemSet, Ty::Void, {array, data, index, value}, type, loc);
   }
   Instr* checkedIndex(Instr* array, Instr* index, Loc loc) {
     Instr* length = emit(Op::ArrayLen, Ty::I64, {array}, 0, loc);
@@ -567,7 +577,7 @@ class Lowering {
 
   // Written out here and not hidden in the runtime, so that the optimizer sees that
   // only a full array needs a call.
-  void push(Instr* array, Instr* value, Loc loc) {
+  void push(Instr* array, Instr* value, const Type* type, Loc loc) {
     Instr* length = emit(Op::ArrayLen, Ty::I64, {array}, 0, loc);
     Instr* capacity = emit(Op::ArrayCapacity, Ty::I64, {array}, 0, loc);
     Block* full = scope_->function->addBlock();
@@ -577,16 +587,16 @@ class Lowering {
     runtimeCall(Fn::GrowArray, {array}, loc);
     jump(ready);
     block_ = ready;
-    storeItem(array, length, value, loc);
+    storeItem(array, length, value, type, loc);
     Instr* next = emit(Op::Add, Ty::I64, {length, integer(1, loc)}, 0, loc);
     emit(Op::ArraySetLen, Ty::Void, {array, next}, 0, loc);
   }
 
-  Instr* pop(Instr* array, Ty ty, Loc loc) {
+  Instr* pop(Instr* array, const Type* type, Loc loc) {
     Instr* length = emit(Op::ArrayLen, Ty::I64, {array}, 0, loc);
     length = emit(Op::CheckNotEmpty, Ty::I64, {length}, 0, loc);
     Instr* last = emit(Op::Sub, Ty::I64, {length, integer(1, loc)}, 0, loc);
-    Instr* value = item(array, last, ty, loc);
+    Instr* value = item(array, last, type, loc);
     emit(Op::ArraySetLen, Ty::Void, {array, last}, 0, loc);
     return value;
   }
@@ -600,7 +610,7 @@ class Lowering {
       Instr* data = emit(Op::StringData, Ty::I64, {object}, 0, e.loc);
       return emit(Op::StringByte, Ty::I64, {object, data, index}, 0, e.loc);
     }
-    return item(object, checkedIndex(object, index, e.loc), lowered(e.type), e.loc);
+    return item(object, checkedIndex(object, index, e.loc), e.type, e.loc);
   }
 
   Instr* lower(const Field& n, const Expr& e) {

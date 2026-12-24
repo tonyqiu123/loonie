@@ -3,6 +3,7 @@
 #include <format>
 
 #include "diagnostics.h"
+#include "value.h"
 
 namespace loonie {
 
@@ -25,7 +26,9 @@ std::string RuntimeError::format() const {
 
 namespace message {
 
-std::string floatTooBig(double value) { return std::format("{} does not fit in an int", value); }
+std::string floatTooBig(double value) {
+  return floatToString(value) + " does not fit in an int";
+}
 
 std::string usedTooEarly(std::string_view variable) {
   return std::format("'{}' is used before its let statement has run", variable);

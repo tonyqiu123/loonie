@@ -424,9 +424,9 @@ class Selector {
       }
       case Op::Runtime: {
         const runtime::FnInfo& fn = runtime::info(static_cast<Fn>(instr.imm));
-        MInstr out{.op = MOp::Call, .symbol = std::string(fn.symbol), .collects = fn.mayCollect};
+        MInstr out{.op = MOp::Call, .symbol = std::string(fn.symbol), .collects = fn.mayCollect()};
         for (const Instr* arg : instr.args) {
-          if (fn.mayCollect && arg->ty == Ty::Ref && !arg->isConst()) {
+          if (fn.mayCollect() && arg->ty == Ty::Ref && !arg->isConst()) {
             out.keepAlive.push_back(reg(arg));
           }
         }

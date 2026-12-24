@@ -80,6 +80,37 @@ void connect(Block* from, Block* to) {
   to->preds.push_back(from);
 }
 
+void disconnect(Block* from, Block* to) {
+  from->succs.erase(std::ranges::find(from->succs, to));
+  auto pred = std::ranges::find(to->preds, from);
+  auto index = pred - to->preds.begin();
+  to->preds.erase(pred);
+  for (Instr* phi : to->instrs) {
+    if (phi->op != Op::Phi) break;
+    phi->args.erase(phi->args.begin() + index);
+  }
+}
+
+void redirect(Block* from, Block* to, Block* target,
+              const std::function<Instr*(const Instr*)>& valueOf) {
+  auto position = std::ranges::find(from->succs, to) - from->succs.begin();
+  disconnect(from, to);
+  // Not connect(), because which successor it is matters to a branch.
+  from->succs.insert(from->succs.begin() + position, target);
+  target->preds.push_back(from);
+  for (Instr* phi : target->instrs) {
+    if (phi->op != Op::Phi) break;
+    phi->args.push_back(valueOf(phi));
+  }
+}
+
+void branchToJump(Block* block, size_t taken) {
+  disconnect(block, block->succs[1 - taken]);
+  Instr* branch = block->terminator();
+  branch->op = Op::Jump;
+  branch->args.clear();
+}
+
 void Function::removeUnreachable() {
   // Depth-first search with an explicit stack: a program can have very many blocks.
   std::vector<Block*> postorder;
