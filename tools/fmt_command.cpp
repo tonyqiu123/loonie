@@ -5,7 +5,6 @@
 #include <iterator>
 
 #include "commands.h"
-#include "diagnostics.h"
 #include "format.h"
 
 namespace loonie {
@@ -23,16 +22,16 @@ path, reads a program from stdin and writes it to stdout.
 enum class Outcome { Clean, Changed, Failed };
 
 Outcome formatFile(const std::string& path, bool check) {
-  Source source;
-  if (!readSource(path, source)) return Outcome::Failed;
+  std::optional<Source> source = readSource(path);
+  if (!source) return Outcome::Failed;
   try {
-    std::string result = format(source);
-    if (result == source.text) return Outcome::Clean;
+    std::string result = format(*source);
+    if (result == source->text) return Outcome::Clean;
     if (!check) std::ofstream(path, std::ios::binary) << result;
     std::cout << path << "\n";
     return Outcome::Changed;
   } catch (const CompileError& error) {
-    std::cerr << format(error, source);
+    std::cerr << format(error, *source);
     return Outcome::Failed;
   }
 }

@@ -69,7 +69,7 @@ endif()
 add_library(loonie_tools STATIC
   tools/commands.cpp tools/doc.cpp tools/explain.cpp tools/explain_native.cpp
   tools/fmt_command.cpp tools/format.cpp tools/json.cpp tools/register_use.cpp
-  tools/stage.cpp tools/walk.cpp)
+  tools/stage.cpp tools/test_command.cpp tools/walk.cpp)
 target_include_directories(loonie_tools PUBLIC tools)
 target_link_libraries(loonie_tools PUBLIC loonie_core)
 
@@ -117,6 +117,13 @@ foreach(stage diagnostics lexer parser checker optimizer instr compiler peephole
         explain registers format)
   add_test(NAME unit.${stage} COMMAND unit_tests ${stage}_)
 endforeach()
+
+# --- The commands ---
+
+add_test(NAME commands.fmt
+  COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/tests/fmt.py $<TARGET_FILE:loonie> --seconds 2)
+add_test(NAME commands.test
+  COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/tests/test_command.py $<TARGET_FILE:loonie>)
 
 # The options of the compiler for a test mode such as "gc-stress" or "native-no-opt".
 function(mode_flags mode result)

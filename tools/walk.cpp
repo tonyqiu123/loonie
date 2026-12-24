@@ -35,6 +35,7 @@ class Walker {
   void visit(const std::unique_ptr<Function>& function) {
     visitor_.enter(*function);
     visit(function->body);
+    visit(function->result);
   }
 
   template <typename... Parts>

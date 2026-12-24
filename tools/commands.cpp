@@ -9,6 +9,7 @@
 
 #include "explain.h"
 #include "fmt_command.h"
+#include "test_command.h"
 
 namespace loonie {
 namespace {
@@ -26,6 +27,7 @@ int explainCommand(const std::vector<std::string>& args) {
 
 constexpr Command kCommands[] = {
     {"fmt", "[--check] PATH...", "rewrite programs in the standard style", fmtCommand},
+    {"test", "PATH...", "run the test functions in _test.loonie files", testCommand},
     {"explain", "FILE", "print what every stage makes of a program, as JSON", explainCommand},
 };
 
@@ -54,6 +56,12 @@ std::optional<Source> readSource(const std::string& path) {
     return {};
   }
   return Source{path.substr(path.find_last_of('/') + 1), {std::istreambuf_iterator<char>(file), {}}};
+}
+
+std::string format(const CompileError& error, const Source& source) {
+  Sources sources;
+  sources.add(source.name, source.text);
+  return format(error, sources);
 }
 
 std::vector<std::string> findPrograms(const std::vector<std::string>& paths) {
