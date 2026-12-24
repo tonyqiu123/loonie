@@ -1,0 +1,12 @@
+6
+4.75
+abcdabcd
+evaluate index
+evaluate value
+[1, 42, 3]
+evaluate box
+Box(count: 1, name: "x!", inner: Box(count: 42, name: "yx!", inner: nil))
+[6]
+15
+[[4, 6], [18, 16]]
+["a02", "b1"]

@@ -1,0 +1,6 @@
+error: operator '-' does not work on string
+ --> compound_item_type.loonie:2:10
+  |
+2 | items[0] -= "a";
+  |          ^~
+exit code 65

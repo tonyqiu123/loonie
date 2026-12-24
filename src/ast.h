@@ -120,18 +120,28 @@ struct LetStmt {
   ExprPtr init;
   Symbol* symbol = nullptr;
 };
-struct AssignStmt { ExprPtr target, value; };
+// `target = value`, or `target op= value` when `compound` is set. The checker
+// turns `x += e` on a variable into `x = x + e`, so later passes see `compound`
+// only on an item or a field. It cannot be rewritten there, because the parts of
+// the target are evaluated only once.
+struct AssignStmt {
+  struct Compound { BinaryOp op; Loc loc; };
+  ExprPtr target, value;
+  std::optional<Compound> compound;
+};
 struct ExprStmt { ExprPtr expr; };
 struct IfStmt { ExprPtr condition; Block thenBlock, elseBlock; };
 struct WhileStmt { ExprPtr condition; Block body; };
 struct ForStmt { std::string name; ExprPtr from, to; Block body; Symbol* symbol = nullptr; };
 struct ReturnStmt { ExprPtr value; };  // value may be null
 struct BlockStmt { Block body; };
+struct BreakStmt {};
+struct ContinueStmt {};
 struct FnStmt { std::unique_ptr<Function> function; Symbol* symbol = nullptr; };
 struct StructStmt { std::string name; std::vector<Param> fields; };
 
 using StmtNode = std::variant<LetStmt, AssignStmt, ExprStmt, IfStmt, WhileStmt, ForStmt,
-                              ReturnStmt, BlockStmt, FnStmt, StructStmt>;
+                              ReturnStmt, BlockStmt, FnStmt, StructStmt, BreakStmt, ContinueStmt>;
 
 struct Stmt {
   Loc loc;

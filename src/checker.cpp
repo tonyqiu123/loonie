@@ -4,6 +4,7 @@
 #include <format>
 #include <map>
 #include <set>
+#include <utility>
 
 namespace loonie {
 namespace {
@@ -88,6 +89,7 @@ void Checker::restore(Names names) {
   scopes_.assign(1, std::move(names.variables));
   structs_ = std::move(names.structs);
   returnTypes_.clear();
+  loops_.clear();
 }
 
 // Struct names first and fields second, so structs can refer to each other.
@@ -214,6 +216,7 @@ const Type* Checker::signature(const Function& fn) {
 void Checker::functionBody(Function& fn, const Type* type) {
   returnTypes_.push_back(type->returnType);
   scopes_.emplace_back();
+  auto outerLoops = std::exchange(loops_, {});  // break cannot leave a function
   for (size_t i = 0; i < fn.params.size(); ++i) {
     Param& param = fn.params[i];
     param.symbol = declare(param.loc, param.name, type->params[i], Symbol::Kind::Variable);
@@ -223,6 +226,7 @@ void Checker::functionBody(Function& fn, const Type* type) {
     throw CompileError(fn.loc, std::format("'{}' can reach its end without returning {}", fn.name,
                                            type->returnType->name));
   }
+  loops_ = std::move(outerLoops);
   scopes_.pop_back();
   returnTypes_.pop_back();
 }
@@ -274,7 +278,18 @@ bool Checker::check(AssignStmt& n, Loc loc) {
       throw CompileError(n.target->loc, "strings cannot be changed in place");
     }
   }
-  expect(*n.value, type, what);
+  if (!n.compound) {
+    expect(*n.value, type, what);
+  } else if (auto* name = std::get_if<Name>(&n.target->node)) {
+    // A variable can be read twice without harm, so x += e becomes x = x + e.
+    auto [op, opLoc] = *n.compound;
+    auto old = std::make_unique<Expr>(Expr{n.target->loc, Name{name->name}});
+    n.value = std::make_unique<Expr>(Expr{opLoc, Binary{op, std::move(old), std::move(n.value)}});
+    n.compound.reset();
+    infer(*n.value);
+  } else {
+    binaryType(n.compound->op, type, infer(*n.value, type), n.compound->loc);
+  }
   return false;
 }
 
@@ -292,8 +307,10 @@ bool Checker::check(IfStmt& n, Loc) {
 
 bool Checker::check(WhileStmt& n, Loc) {
   expect(*n.condition, types_.boolType, "the condition");
-  block(n.body);
-  return false;
+  bool hasBreak = loopBody(n.body);
+  // Nothing comes after `while true` unless a break leaves it.
+  const auto* literal = std::get_if<BoolLit>(&n.condition->node);
+  return literal && literal->value && !hasBreak;
 }
 
 bool Checker::check(ForStmt& n, Loc loc) {
@@ -301,7 +318,7 @@ bool Checker::check(ForStmt& n, Loc loc) {
   expect(*n.to, types_.intType, "the end of the range");
   scopes_.emplace_back();
   n.symbol = declare(loc, n.name, types_.intType, Symbol::Kind::LoopVariable);
-  block(n.body);
+  loopBody(n.body);
   scopes_.pop_back();
   return false;
 }
@@ -335,6 +352,26 @@ bool Checker::check(FnStmt& n, Loc loc) {
 }
 
 bool Checker::check(StructStmt&, Loc) { return false; }
+
+// Returns whether a `break` in the body leaves this loop.
+bool Checker::loopBody(Block& body) {
+  loops_.push_back(false);
+  block(body);
+  bool hasBreak = loops_.back();
+  loops_.pop_back();
+  return hasBreak;
+}
+
+bool Checker::check(BreakStmt&, Loc loc) {
+  if (loops_.empty()) throw CompileError(loc, "'break' outside of a loop");
+  loops_.back() = true;
+  return true;
+}
+
+bool Checker::check(ContinueStmt&, Loc loc) {
+  if (loops_.empty()) throw CompileError(loc, "'continue' outside of a loop");
+  return true;
+}
 
 // --- Expressions ---
 
@@ -400,20 +437,24 @@ const Type* Checker::infer(Binary& n, Loc loc, const Type*) {
   bool rightFirst = std::holds_alternative<NilLit>(n.left->node);
   Expr& first = rightFirst ? *n.right : *n.left;
   Expr& second = rightFirst ? *n.left : *n.right;
-  const Type* type = infer(first);
-  infer(second, type);
-  if (first.type != second.type) {
-    bool mixed = first.type->isNumber() && second.type->isNumber();
+  infer(second, infer(first));
+  return binaryType(n.op, n.left->type, n.right->type, loc);
+}
+
+// The type of `left op right`, or an error if the operator does not allow them.
+const Type* Checker::binaryType(BinaryOp op, const Type* left, const Type* right, Loc loc) {
+  if (left != right) {
+    bool mixed = left->isNumber() && right->isNumber();
     throw CompileError(
-        loc, std::format("operator '{}' cannot combine {} and {}", spelling(n.op),
-                         n.left->type->name, n.right->type->name),
+        loc,
+        std::format("operator '{}' cannot combine {} and {}", spelling(op), left->name, right->name),
         mixed ? "there are no implicit conversions: use float(...) or int(...)" : "");
   }
-  if (!supports(n.op, type)) {
-    throw CompileError(loc, std::format("operator '{}' does not work on {}", spelling(n.op),
-                                        type->name));
+  if (!supports(op, left)) {
+    throw CompileError(loc, std::format("operator '{}' does not work on {}", spelling(op),
+                                        left->name));
   }
-  return isComparison(n.op) ? types_.boolType : type;
+  return isComparison(op) ? types_.boolType : left;
 }
 
 const Type* Checker::infer(Index& n, Loc, const Type*) {

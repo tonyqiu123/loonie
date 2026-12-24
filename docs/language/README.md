@@ -1,0 +1,13 @@
+# The Loonie language
+
+Loonie is statically typed: every mistake about types is found before the program starts.
+Types are inferred inside functions and written out in signatures. Ints, floats and bools
+are copied. Strings never change. Arrays and structs are references.
+
+1. [Basics](basics.md): values, variables, operators, strings, printing
+2. [Control flow](control-flow.md): `if`, `while`, `for`, `break` and `continue`
+3. [Functions](functions.md): declarations, functions as values, closures
+4. [Arrays and structs](data.md)
+
+Every example in this guide is a test. `tests/guide.py` runs it, with and without
+optimizations and under GC stress, and compares the output.

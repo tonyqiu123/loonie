@@ -1,0 +1,7 @@
+error: operator '+' cannot combine int and float
+ --> compound_type.loonie:2:3
+  |
+2 | n += 2.5;
+  |   ^~
+  = help: there are no implicit conversions: use float(...) or int(...)
+exit code 65

@@ -66,6 +66,9 @@ class Checker {
   bool check(BlockStmt& n, Loc loc);
   bool check(FnStmt& n, Loc loc);
   bool check(StructStmt& n, Loc loc);
+  bool check(BreakStmt& n, Loc loc);
+  bool check(ContinueStmt& n, Loc loc);
+  bool loopBody(Block& body);
 
   // Expressions
   const Type* inferAllowVoid(Expr& e, const Type* expected);
@@ -79,6 +82,7 @@ class Checker {
   const Type* infer(Name& n, Loc loc, const Type* expected);
   const Type* infer(Unary& n, Loc loc, const Type* expected);
   const Type* infer(Binary& n, Loc loc, const Type* expected);
+  const Type* binaryType(BinaryOp op, const Type* left, const Type* right, Loc loc);
   const Type* infer(Call& n, Loc loc, const Type* expected);
   const Type* infer(Index& n, Loc loc, const Type* expected);
   const Type* infer(Field& n, Loc loc, const Type* expected);
@@ -95,6 +99,9 @@ class Checker {
   std::vector<Scope> scopes_{1};
   Structs structs_;
   std::vector<const Type*> returnTypes_;  // one per function being checked
+  // The loops around this point within the current function, innermost last.
+  // Each entry says whether a `break` leaves that loop.
+  std::vector<bool> loops_;
 };
 
 }  // namespace loonie

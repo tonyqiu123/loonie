@@ -30,6 +30,11 @@ class Compiler {
     std::vector<int> jumps;  // instructions to patch once it is
   };
 
+  struct Loop {
+    Label& breakTarget;
+    Label& continueTarget;
+  };
+
   // The state of one function while its body is being compiled.
   struct FunctionState {
     Proto* proto;
@@ -41,6 +46,7 @@ class Compiler {
     std::vector<Reg> temporaries;
     std::vector<bool> isRef;
     std::unordered_map<const Symbol*, Reg> captureIndex;
+    std::vector<Loop> loops;  // innermost last
   };
 
   // Gives back the registers taken since its creation when it leaves scope.
@@ -84,6 +90,7 @@ class Compiler {
   void statements(const Block& stmts);
   void compile(const LetStmt& n, Loc loc);
   void compile(const AssignStmt& n, Loc loc);
+  Reg assignedValue(const AssignStmt& n, Instr load);
   void compile(const ExprStmt& n, Loc loc, bool echo = false);
   void compile(const IfStmt& n, Loc loc);
   void compile(const WhileStmt& n, Loc loc);
@@ -92,6 +99,9 @@ class Compiler {
   void compile(const BlockStmt& n, Loc loc);
   void compile(const FnStmt& n, Loc loc);
   void compile(const StructStmt&, Loc) {}
+  void compile(const BreakStmt& n, Loc loc);
+  void compile(const ContinueStmt& n, Loc loc);
+  void loopBody(const Block& body, Label& breakTarget, Label& continueTarget);
 
   // Expressions. value() returns the register that holds the result: the
   // variable's own register if there is one, or else a new temporary.

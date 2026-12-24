@@ -1,0 +1,7 @@
+error: the end of the range must be int, but this is float
+ --> inclusive_range_type.loonie:1:14
+  |
+1 | for i in 0..=2.5 { print(i); }
+  |              ^~~
+  = help: use int(...) to convert a float, which drops the fraction
+exit code 65

@@ -1,0 +1,6 @@
+fn f(x: int) -> int {
+  while true {
+    if x > 3 { break; }
+    x += 1;
+  }
+}

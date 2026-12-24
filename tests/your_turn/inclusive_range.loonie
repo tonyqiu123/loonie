@@ -1,0 +1,32 @@
+// 1..=3 also runs with 3.
+for i in 1..=3 { print("up to", i); }
+for i in 3..=3 { print("once", i); }
+for i in 4..=3 { print("never", i); }
+
+// The end is evaluated once, before the first round.
+fn end() -> int {
+  print("end");
+  return 2;
+}
+for i in 0..=end() { print("round", i); }
+
+// continue still counts up, and break still leaves.
+for i in 0..=9 {
+  if i % 2 == 0 { continue; }
+  if i == 7 { break; }
+  print("odd", i);
+}
+
+// The largest int. Nothing comes after it, so the loop has to stop there.
+let most = 9223372036854775807;
+let rounds = 0;
+for i in most - 2..=most { rounds += 1; }
+print("rounds", rounds);
+
+// Every round has its own variable for a closure to keep.
+let printers: [fn() -> int] = [];
+for i in 1..=3 { push(printers, fn() -> int { return i * i; }); }
+for i in 0..len(printers) { print("square", printers[i]()); }
+
+// The other kind of range is not affected.
+for i in 1..3 { print("below", i); }

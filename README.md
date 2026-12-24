@@ -94,10 +94,14 @@ error: argument 1 of 'half' must be float, but this is int
 - Types: `int` (64 bits, wraps around), `float`, `bool`, `string`, arrays `[T]`, structs,
   and functions `fn(T) -> R`. A struct variable can be `nil`.
 - `let` infers its type. Function parameters and return types are written out.
-- `if`, `while`, `for i in a..b`, `return`, blocks, and `&&` and `||` that stop early.
+- `if`, `while`, `for i in a..b`, `break`, `continue`, `return`, blocks, and `&&` and `||`
+  that stop early. `x += 1` works on variables, array items and fields.
 - Functions are values. They can be nested, and closures share the variables they capture.
 - Builtins: `print`, `len`, `push`, `pop`, `str`, `int`, `float`, `sqrt`, `clock`.
 - `[0; n]` makes an array of `n` zeros. `Point(1.0, 2.0)` makes a struct.
+
+The [language guide](docs/language/README.md) has all of it, with examples that are run as
+tests.
 
 ## Build and run
 
@@ -179,8 +183,7 @@ no failure.
 
 ## Known limits
 
-- No modules, generics, maps, methods, `break` or `continue`. The last two are an
-  [exercise](docs/YOUR_TURN.md).
+- No modules, generics, maps or methods yet.
 - A function can use at most 255 registers. An array literal or a long expression is fine;
   about 250 variables alive at once are not.
 - Strings are bytes, not Unicode characters, and they can be compared only for equality.

@@ -281,12 +281,27 @@ void Compiler::compile(const AssignStmt& n, Loc loc) {
   } else if (const auto* index = std::get_if<Index>(&n.target->node)) {
     Reg array = value(*index->object);
     Reg position = value(*index->index);
-    emit(Instr::abc(Op::SET_INDEX, array, position, value(*n.value)), n.target->loc);
+    Reg source = assignedValue(n, Instr::abc(Op::GET_INDEX, 0, array, position));
+    emit(Instr::abc(Op::SET_INDEX, array, position, source), n.target->loc);
   } else {
     const auto& field = std::get<Field>(n.target->node);
     Reg object = value(*field.object);
-    emit(Instr::abc(Op::SET_FIELD, object, field.slot, value(*n.value)), n.target->loc);
+    Reg source = assignedValue(n, Instr::abc(Op::GET_FIELD, 0, object, field.slot));
+    emit(Instr::abc(Op::SET_FIELD, object, field.slot, source), n.target->loc);
   }
+}
+
+// The new value for an item or a field. `x.f += e` reads the old value with
+// `load` before it evaluates `e`.
+Reg Compiler::assignedValue(const AssignStmt& n, Instr load) {
+  if (!n.compound) return value(*n.value);
+  const Type* type = n.target->type;
+  Reg old = takeTemporary(type);
+  emit(Instr::abc(load.op(), old, load.b(), load.c()), n.target->loc);
+  Reg amount = value(*n.value);
+  Reg result = takeTemporary(type);
+  emit(Instr::abc(arithmeticOp(n.compound->op, type), result, old, amount), n.compound->loc);
+  return result;
 }
 
 void Compiler::compile(const ExprStmt& n, Loc loc, bool echo) {
@@ -306,12 +321,27 @@ void Compiler::compile(const IfStmt& n, Loc loc) {
 
 // The test sits below the body, so each round costs one jump and not two.
 void Compiler::compile(const WhileStmt& n, Loc loc) {
-  Label top, test;
+  Label top, test, end;
   emitJump(Op::JUMP, 0, test, loc);
   bind(top);
-  block(n.body);
+  loopBody(n.body, end, test);
   bind(test);
   jumpIf(*n.condition, true, top);
+  bind(end);
+}
+
+void Compiler::loopBody(const Block& body, Label& breakTarget, Label& continueTarget) {
+  fn_->loops.push_back({breakTarget, continueTarget});
+  block(body);
+  fn_->loops.pop_back();
+}
+
+void Compiler::compile(const BreakStmt&, Loc loc) {
+  emitJump(Op::JUMP, 0, fn_->loops.back().breakTarget, loc);
+}
+
+void Compiler::compile(const ContinueStmt&, Loc loc) {
+  emitJump(Op::JUMP, 0, fn_->loops.back().continueTarget, loc);
 }
 
 void Compiler::compile(const ForStmt& n, Loc loc) {
@@ -322,12 +352,13 @@ void Compiler::compile(const ForStmt& n, Loc loc) {
   valueInto(*n.to, limit);
   n.symbol->slot = i;
 
-  Label top, end;
+  Label top, next, end;
   Reg enter = takeTemporary(types_.boolType);
   emit(Instr::abc(Op::LT_I, enter, i, limit), loc);
   emitJump(Op::JUMP_IF_FALSE, enter, end, loc);
   bind(top);
-  block(n.body);
+  loopBody(n.body, end, next);
+  bind(next);
   emit(Instr::abc(Op::FOR_LOOP, i, limit), loc);
   emitJump(Op::JUMP, 0, top, loc);
   bind(end);

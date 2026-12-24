@@ -40,6 +40,18 @@ InfixRule infixRule(Tok kind) {
   }
 }
 
+// The operator in `x += 1`, or nothing if this is not a compound assignment.
+std::optional<BinaryOp> compoundOperator(Tok kind) {
+  switch (kind) {
+    case Tok::PlusEqual: return BinaryOp::Add;
+    case Tok::MinusEqual: return BinaryOp::Sub;
+    case Tok::StarEqual: return BinaryOp::Mul;
+    case Tok::SlashEqual: return BinaryOp::Div;
+    case Tok::PercentEqual: return BinaryOp::Mod;
+    default: return std::nullopt;
+  }
+}
+
 class Parser {
  public:
   Parser(const std::vector<Token>& tokens, bool lastSemicolonOptional)
@@ -139,6 +151,14 @@ class Parser {
         semicolon("the return statement");
         return makeStmt(loc, ReturnStmt{std::move(value)});
       }
+      case Tok::Break:
+        advance();
+        semicolon("'break'");
+        return makeStmt(loc, BreakStmt{});
+      case Tok::Continue:
+        advance();
+        semicolon("'continue'");
+        return makeStmt(loc, ContinueStmt{});
       case Tok::LeftBrace: return makeStmt(loc, BlockStmt{block()});
       case Tok::Struct: throw CompileError(loc, "a struct can only be declared at the top level");
       case Tok::Fn:
@@ -201,15 +221,22 @@ class Parser {
   StmtPtr expressionStatement() {
     Loc loc = peek().loc;
     ExprPtr expr = expression();
-    if (at(Tok::Equal)) {
-      Loc equal = advance().loc;
+    std::optional<BinaryOp> op = compoundOperator(peek().kind);
+    if (op || at(Tok::Equal)) {
+      const Token& equal = advance();
+      AssignStmt assign;
+      if (op) assign.compound = {*op, equal.loc};
       bool canAssign = std::holds_alternative<Name>(expr->node) ||
                        std::holds_alternative<Index>(expr->node) ||
                        std::holds_alternative<Field>(expr->node);
-      if (!canAssign) throw CompileError(equal, "the left side of '=' cannot be assigned to");
-      ExprPtr value = expression();
+      if (!canAssign) {
+        throw CompileError(equal.loc, std::format("the left side of '{}' cannot be assigned to",
+                                                  equal.text));
+      }
+      assign.target = std::move(expr);
+      assign.value = expression();
       semicolon("the assignment");
-      return makeStmt(loc, AssignStmt{std::move(expr), std::move(value)});
+      return makeStmt(loc, std::move(assign));
     }
     semicolon("the expression");
     return makeStmt(loc, ExprStmt{std::move(expr)});

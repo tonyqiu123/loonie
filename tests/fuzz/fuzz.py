@@ -35,6 +35,7 @@ class Generator:
         self.names = 0
         self.scopes = [[]]  # lists of (name, type, may be assigned)
         self.loops = 0  # loops and lambdas around the current position
+        self.can_break = False  # directly inside a loop, and not in a function inside it
         self.lambdas = 0
         self.functions = []  # (name, parameter types, return type)
 
@@ -71,7 +72,9 @@ class Generator:
         self.lambdas += 1
         self.scopes.append([(name, "int", True)])
         loops, self.loops = self.loops, 2  # no loops inside, so calls stay cheap
+        can_break, self.can_break = self.can_break, False
         body = self.block(1, 2)
+        self.can_break = can_break
         result = self.expr("int", 1)
         self.loops = loops
         self.lambdas -= 1
@@ -141,15 +144,17 @@ class Generator:
     def block(self, low, high, loop=False):
         self.scopes.append([])
         self.loops += loop
+        can_break, self.can_break = self.can_break, self.can_break or loop
         body = " ".join(self.statement() for _ in range(self.rng.randint(low, high)))
+        self.can_break = can_break
         self.loops -= loop
         self.scopes.pop()
         return body
 
     def statement(self):
         r = self.rng
-        kind = r.choice(["let", "let", "assign", "assign", "if", "for", "while", "print", "push",
-                         "item", "field", "block", "local"])
+        kind = r.choice(["let", "let", "assign", "assign", "compound", "if", "for", "while", "print",
+                         "push", "item", "field", "block", "local", "leave"])
         depth = r.randint(1, 3)
         if kind in ("for", "while") and self.loops >= 2:
             kind = "print"
@@ -158,6 +163,10 @@ class Generator:
             name = self.pick(type_, assignable=True)
             if name:
                 return f"{name} = {self.expr(type_, depth)};"
+        if kind == "compound" and (statement := self.compound_assignment(depth)):
+            return statement
+        if kind == "leave" and self.can_break:
+            return f"if {self.expr('bool', depth)} {{ {r.choice(['break', 'continue'])}; }}"
         if kind == "if":
             other = f" else {{ {self.block(0, 2)} }}" if r.random() < 0.5 else ""
             return f"if {self.expr('bool', depth)} {{ {self.block(1, 3)} }}{other}"
@@ -193,6 +202,22 @@ class Generator:
             self.declare(name, type_)
             return f"let {name} = {value};"
         return f"print({', '.join(self.expr(r.choice(self.TYPES), depth) for _ in range(r.randint(1, 3)))});"
+
+    def compound_assignment(self, depth):
+        r = self.rng
+        type_ = r.choice(["int", "float", "string"])
+        # A string that adds to itself in a loop would explode.
+        operators = {"int": "+-*/%", "float": "+-*/", "string": "+"}[type_]
+        targets = [self.pick(type_, assignable=True)] if type_ != "string" or not self.loops else []
+        if type_ == "int":
+            targets += [f"{name}[0]" for name in [self.pick("[int]")] if name]
+            targets += [f"{name}.a" for name in [self.pick("Pair")] if name]
+        targets = [t for t in targets if t]
+        if not targets:
+            return None
+        operator = r.choice(operators)
+        value = r.choice(["1", "3", "-1", "10"]) if operator in "/%" and type_ == "int" else self.expr(type_, depth)
+        return f"{r.choice(targets)} {operator}= {value};"
 
     def program(self):
         parts = ["struct Pair { a: int, b: string, next: Pair }"]

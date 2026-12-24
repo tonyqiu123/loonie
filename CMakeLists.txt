@@ -9,7 +9,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 option(LOONIE_SANITIZE "Build with AddressSanitizer and UBSan" OFF)
-option(LOONIE_BREAK_CONTINUE "Run the tests for break and continue (docs/YOUR_TURN.md)" OFF)
+option(LOONIE_INCLUSIVE_RANGE "Run the tests for a..=b (docs/YOUR_TURN.md)" OFF)
 option(LOONIE_COMPARE_CONSTANT "Run the tests for JUMP_LT_INT (docs/YOUR_TURN.md)" OFF)
 option(LOONIE_SWITCH_DISPATCH "Use a switch in the VM instead of computed goto" OFF)
 
@@ -72,12 +72,28 @@ foreach(program ${rejected})
   add_golden_test(${program} default)
 endforeach()
 
+# The examples in the language guide are programs too.
+file(GLOB guides CONFIGURE_DEPENDS docs/language/*.md)
+list(FILTER guides EXCLUDE REGEX "README.md$")
+foreach(guide ${guides})
+  cmake_path(GET guide STEM name)
+  foreach(mode default no-opt gc-stress)
+    set(flags)
+    if(NOT mode STREQUAL "default")
+      set(flags --${mode})
+    endif()
+    add_test(NAME guide.${name}.${mode}
+      COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/tests/guide.py
+        $<TARGET_FILE:loonie> ${guide} ${flags})
+  endforeach()
+endforeach()
+
 # Tests for the two features that docs/YOUR_TURN.md leaves open. They are listed
 # as disabled until the matching option is turned on.
-file(GLOB break_continue CONFIGURE_DEPENDS tests/your_turn/*.loonie)
-foreach(program ${break_continue})
+file(GLOB open_programs CONFIGURE_DEPENDS tests/your_turn/*.loonie)
+foreach(program ${open_programs})
   add_golden_test(${program} default no-opt gc-stress)
-  if(NOT LOONIE_BREAK_CONTINUE)
+  if(NOT LOONIE_INCLUSIVE_RANGE)
     cmake_path(GET program STEM name)
     set_tests_properties(golden.${name}.default golden.${name}.no-opt golden.${name}.gc-stress
       PROPERTIES DISABLED TRUE)

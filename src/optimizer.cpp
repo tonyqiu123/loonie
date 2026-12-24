@@ -186,6 +186,8 @@ class Folder {
   void fold(BlockStmt& n) { block(n.body); }
   void fold(FnStmt& n) { block(n.function->body); }
   void fold(StructStmt&) {}
+  void fold(BreakStmt&) {}
+  void fold(ContinueStmt&) {}
 
   bool repl_;
   bool onlyDeclarationsSoFar_ = true;
@@ -233,9 +235,11 @@ void removeDeadCode(Block& block) {
   Block kept;
   for (auto& stmt : block) {
     if (!isNeeded(*stmt)) continue;
-    bool returns = std::holds_alternative<ReturnStmt>(stmt->node);
+    bool leaves = std::holds_alternative<ReturnStmt>(stmt->node) ||
+                  std::holds_alternative<BreakStmt>(stmt->node) ||
+                  std::holds_alternative<ContinueStmt>(stmt->node);
     kept.push_back(std::move(stmt));
-    if (returns) break;
+    if (leaves) break;
   }
   block = std::move(kept);
 }

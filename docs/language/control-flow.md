@@ -1,0 +1,124 @@
+# Control flow
+
+## if
+
+The condition is a bool. The braces are required, the parentheses are not.
+
+```loonie
+fn size(n: int) -> string {
+  if n < 10 {
+    return "small";
+  } else if n < 100 {
+    return "medium";
+  }
+  return "large";
+}
+print(size(5), size(50), size(500));
+```
+
+```output
+small medium large
+```
+
+## while
+
+```loonie
+let n = 27;
+let steps = 0;
+while n != 1 {
+  if n % 2 == 0 { n /= 2; } else { n = 3 * n + 1; }
+  steps += 1;
+}
+print(steps);
+```
+
+```output
+111
+```
+
+## for
+
+`for i in a..b` runs with `a`, then `a + 1`, and so on, and stops before `b`. Both ends are
+evaluated once. The loop variable cannot be assigned to, and every round has its own, so a
+closure can keep it.
+
+```loonie
+let sum = 0;
+for i in 1..5 { sum += i; }
+print(sum);
+```
+
+```output
+10
+```
+
+## break and continue
+
+`break` leaves the innermost loop. `continue` starts its next round.
+
+```loonie
+for i in 0..10 {
+  if i % 2 == 0 { continue; }
+  if i > 7 { break; }
+  print(i);
+}
+```
+
+```output
+1
+3
+5
+7
+```
+
+Outside of a loop they are an error. A function inside a loop is not in that loop:
+
+```loonie
+for i in 0..3 {
+  let stop = fn() { break; };
+  stop();
+}
+```
+
+```output
+error: 'break' outside of a loop
+ --> example.loonie:2:21
+  |
+2 |   let stop = fn() { break; };
+  |                     ^~~~~
+```
+
+## Every path has to return
+
+A function with a return type must return on every path. The checker knows that nothing
+comes after `while true` if no `break` leaves it:
+
+```loonie
+fn firstPower(above: int) -> int {
+  let power = 1;
+  while true {
+    if power > above { return power; }
+    power *= 2;
+  }
+}
+print(firstPower(1000));
+```
+
+```output
+1024
+```
+
+```loonie
+fn sign(n: int) -> int {
+  if n > 0 { return 1; }
+  if n < 0 { return -1; }
+}
+```
+
+```output
+error: 'sign' can reach its end without returning int
+ --> example.loonie:1:4
+  |
+1 | fn sign(n: int) -> int {
+  |    ^~~~
+```

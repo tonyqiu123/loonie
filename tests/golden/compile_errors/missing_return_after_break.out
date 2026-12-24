@@ -1,0 +1,6 @@
+error: 'f' can reach its end without returning int
+ --> missing_return_after_break.loonie:1:4
+  |
+1 | fn f(x: int) -> int {
+  |    ^
+exit code 65

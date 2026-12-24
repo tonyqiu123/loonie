@@ -10,8 +10,8 @@ namespace loonie {
 // a later line may assign to them.
 void foldConstants(Block& program, bool repl);
 
-// Removes statements after a return, branches whose condition is a literal, and
-// variables that constant folding has replaced everywhere.
+// Removes statements after a return, break or continue, branches whose condition
+// is a literal, and variables that constant folding has replaced everywhere.
 void removeDeadCode(Block& program);
 
 }  // namespace loonie

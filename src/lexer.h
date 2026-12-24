@@ -24,6 +24,8 @@ namespace loonie {
   X(While, "while")      \
   X(For, "for")          \
   X(In, "in")            \
+  X(Break, "break")      \
+  X(Continue, "continue")\
   X(Return, "return")    \
   X(True, "true")        \
   X(False, "false")      \
@@ -40,6 +42,11 @@ namespace loonie {
   X(DotDot, "..")        \
   X(Dot, ".")            \
   X(Arrow, "->")         \
+  X(PlusEqual, "+=")     \
+  X(MinusEqual, "-=")    \
+  X(StarEqual, "*=")     \
+  X(SlashEqual, "/=")    \
+  X(PercentEqual, "%=")  \
   X(Plus, "+")           \
   X(Minus, "-")          \
   X(Star, "*")           \

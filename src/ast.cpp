@@ -99,7 +99,7 @@ class Dumper {
     nest("Let " + n.name, [&] { expr(*n.init); });
   }
   void dump(const AssignStmt& n) {
-    nest("Assign", [&] {
+    nest(n.compound ? std::format("Assign {}=", spelling(n.compound->op)) : "Assign", [&] {
       expr(*n.target);
       expr(*n.value);
     });
@@ -136,6 +136,8 @@ class Dumper {
   void dump(const BlockStmt& n) {
     nest("Block", [&] { block(n.body); });
   }
+  void dump(const BreakStmt&) { line("Break"); }
+  void dump(const ContinueStmt&) { line("Continue"); }
   void dump(const FnStmt& n) { function("Fn", *n.function); }
   void dump(const StructStmt& n) {
     std::string fields;

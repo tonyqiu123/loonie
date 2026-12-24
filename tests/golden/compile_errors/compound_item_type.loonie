@@ -1,0 +1,2 @@
+let items = ["a"];
+items[0] -= "a";

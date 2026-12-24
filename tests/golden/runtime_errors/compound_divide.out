@@ -1,0 +1,8 @@
+runtime error: division by zero
+ --> compound_divide.loonie:3:11
+  |
+3 | shares[1] /= people;
+  |           ^~
+stack trace, most recent call first:
+  at script (compound_divide.loonie:3:11)
+exit code 70

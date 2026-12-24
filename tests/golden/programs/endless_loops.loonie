@@ -1,0 +1,25 @@
+// Nothing comes after `while true` without a break, so no return is missing.
+fn firstPower(above: int) -> int {
+  let power = 1;
+  while true {
+    if power > above { return power; }
+    power *= 2;
+  }
+}
+
+// A break that leaves only an inner loop does not count.
+fn collatz(n: int) -> int {
+  let steps = 0;
+  while true {
+    while n % 2 == 0 {
+      if n == 0 { break; }
+      n /= 2;
+      steps += 1;
+    }
+    if n == 1 { return steps; }
+    n = 3 * n + 1;
+    steps += 1;
+  }
+}
+
+print(firstPower(1000), collatz(27));

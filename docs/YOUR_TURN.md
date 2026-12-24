@@ -14,50 +14,45 @@ ctest --test-dir build -j4
 Work on a branch for each feature. If you move lines around, `python3 docs/check_refs.py
 --fix` repairs the line numbers in the walkthrough.
 
-## 1. `break` and `continue`
+## 1. Inclusive ranges: `a..=b`
 
-About 70 lines over nine files, but most files need only a few lines. You will touch every stage
-once, which makes it the better one to do first.
+About 25 lines in four files. `for i in 1..=3` runs with 1, 2 and 3. It looks like a change
+to one comparison. It is not, and finding out why is the point.
 
 Turn on the tests and watch them fail:
 
 ```
-cmake -S . -B build -DLOONIE_BREAK_CONTINUE=ON
+cmake -S . -B build -DLOONIE_INCLUSIVE_RANGE=ON
 cmake --build build -j4
-ctest --test-dir build -R "break|continue" --output-on-failure
+ctest --test-dir build -R "inclusive_range" --output-on-failure
 ```
 
-They are in `tests/your_turn/`: one program that uses both in every way, and two that must
-be rejected with a clear error.
+They are in `tests/your_turn/`: one program that uses the new range in every way, and one
+that must be rejected with a clear error.
 
 ### Steps
 
-1. **Lexer** (`src/lexer.h`). Add two lines to the token table. Nothing else is needed.
-2. **Tree** (`src/ast.h`, `src/ast.cpp`). Add `struct BreakStmt {};` and
-   `struct ContinueStmt {};`, and put both in the `StmtNode` variant. Now build. The
-   compiler lists every pass that does not handle them yet. That list is your to-do list.
-3. **Parser** (`src/parser.cpp`). Add two cases to `statement()`. Look at how `return`
-   handles its semicolon.
-4. **Checker** (`src/checker.h`, `src/checker.cpp`). `break` outside of a loop is an error:
-   `'break' outside of a loop`. Keep a count of the loops around the current statement.
-   *Hint:* a function inside a loop is not in that loop. What must happen to the count in
-   `functionBody`, and what afterwards?
-5. **Optimizer** (`src/optimizer.cpp`). The folder has nothing to do for them, but it needs
-   to say so.
-6. **Compiler** (`src/compiler.h`, `src/compiler.cpp`). Both are a plain `JUMP`. The
-   question is where to. Keep a stack of loops in `FunctionState`, each with a label for
-   `break` and one for `continue`.
-   *Hint 1:* a `Label` may be used before it is bound. That is what `emitJump` and `bind`
-   are for.
-   *Hint 2:* in a `for` loop, `continue` must still count up. Which instruction does it
-   have to land on?
-   *Hint 3:* in a `while` loop, `continue` must still test the condition.
+1. **Lexer** (`src/lexer.h`). Add one line to the token table.
+   *Hint:* read the comment above `symbol()` in `src/lexer.cpp`. Where in the table does the
+   line have to go?
+2. **Tree** (`src/ast.h`). `ForStmt` has to remember which kind of range it is.
+3. **Parser** (`src/parser.cpp`). `forStatement()` accepts either token.
+4. **Checker**. Nothing to do. Why?
+5. **Compiler** (`src/compiler.cpp`). Look at the bytecode of a loop first:
+   `build/loonie --no-opt --dump-bytecode` on a file with `for i in 0..3 { print(i); }`. There
+   are two tests, one before the first round and one after each round. Both must change.
+   *Hint 1:* `FOR_LOOP` adds 1 and then asks `i < limit`. Which round gets lost?
+   *Hint 2:* `for i in a..b + 1` is the first idea everyone has. The test program has a loop
+   that ends at 9223372036854775807. What does `b + 1` give there?
+   *Hint 3:* no new instruction is needed, if you ask the question before you count up.
+   *Hint 4:* `continue` must still count up. Check where its label is bound.
 
 ### Questions to answer for yourself
 
-- Why does the VM need no change at all?
-- Why is it safe to jump out of a block without freeing its registers?
-- Could dead code removal treat `break` like `return`? Where would you add that?
+- Why can a normal `a..b` loop never overflow? (There is a comment in `src/vm.cpp`.)
+- What does your loop cost per round, compared with a normal one? Measure it. Would a new
+  instruction be worth it?
+- How would you add a step, as in `for i in 0..100 by 5`? What about a step of -1?
 
 ## 2. One more peephole rule: `JUMP_LT_INT`
 

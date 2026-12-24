@@ -1,0 +1,65 @@
+// Every operator, on a variable.
+let n = 5;
+n += 7;
+n -= 2;
+n *= 9;
+n /= 4;
+n %= 8;
+print(n);
+let f = 1.5;
+f += 1.0;
+f *= 4.0;
+f -= 0.5;
+f /= 2.0;
+print(f);
+let s = "ab";
+s += "cd";
+s += s;
+print(s);
+
+// The parts of the target run once, and before the value.
+struct Box { count: int, name: string, inner: Box }
+fn note(text: string, value: int) -> int {
+  print("evaluate", text);
+  return value;
+}
+let items = [1, 2, 3];
+items[note("index", 1)] += note("value", 40);
+print(items);
+fn pickBox(box: Box) -> Box {
+  print("evaluate box");
+  return box;
+}
+let box = Box(1, "x", Box(2, "y", nil));
+pickBox(box).inner.count *= 21;
+box.name += "!";
+box.inner.name += box.name;
+print(box);
+
+// The old value is read before the value on the right is computed.
+fn bump(list: [int]) -> int {
+  list[0] = 100;
+  return 1;
+}
+let list = [5];
+list[0] += bump(list);
+print(list);
+
+// On a variable that a closure shares, and on a global.
+let total = 0;
+fn add(amount: int) { total += amount; }
+fn counter() -> fn() -> int {
+  let count = 0;
+  return fn() -> int { count += 1; return count; };
+}
+let next = counter();
+for i in 0..5 { add(next()); }
+print(total);
+
+// Nested items.
+let grid = [[1, 2], [3, 4]];
+for i in 0..2 { for j in 0..2 { grid[i][j] *= grid[1 - i][1 - j]; } }
+print(grid);
+let words = ["a", "b"];
+for i in 0..3 { words[i % 2] += str(i); }
+print(words);

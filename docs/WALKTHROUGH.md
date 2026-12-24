@@ -27,7 +27,7 @@ prints 5, 10 and 15.
 
 ## 1. Lexer: text to tokens
 
-[`tokenize` src/lexer.h:76](../src/lexer.h#L76) splits the text
+[`tokenize` src/lexer.h:83](../src/lexer.h#L83) splits the text
 into tokens. Line 9 becomes `let`, `limit`, `=`, `2`, `+`, `1`, `;`. Each token
 remembers its kind, its text, and its line, column and length. The position is kept
 through all later stages, which is how an error can point at the right place.
@@ -35,7 +35,7 @@ through all later stages, which is how an error can point at the right place.
 ## 2. Parser: tokens to a tree
 
 Statements are read by one function per kind. Expressions use Pratt parsing in
-[`expression` src/parser.cpp:275](../src/parser.cpp#L275). This is the tree
+[`expression(int` src/parser.cpp:302](../src/parser.cpp#L302). This is the tree
 for lines 9 to 15 (`loonie --no-opt --dump-ast`):
 
 ```
@@ -236,7 +236,7 @@ node in place, and that is all constant folding has to do
 
 **5. How does a Pratt parser get precedence right?**
 `expression(p)` reads one operand and then keeps absorbing operators as long as they bind
-tighter than `p` ([`expression` src/parser.cpp:275](../src/parser.cpp#L275)). For
+tighter than `p` ([`expression(int` src/parser.cpp:302](../src/parser.cpp#L302)). For
 the right side of an operator it calls itself with that operator's own precedence. So `*`
 grabs its operand before `+` can, and equal operators stop the inner call, which makes
 them left associative.
@@ -244,7 +244,7 @@ them left associative.
 **6. How does type inference work, and where does it stop?**
 Types flow up: a literal has a type, an operator computes its type from its operands, and
 a `let` takes the type of its initializer
-([`Checker::check(LetStmt` src/checker.cpp:247](../src/checker.cpp#L247)). It stops at
+([`Checker::check(LetStmt` src/checker.cpp:251](../src/checker.cpp#L251)). It stops at
 functions, because parameters and return types must be written out. That keeps errors
 close to their cause and lets each body be checked alone, with no unification as in
 Hindley-Milner.
@@ -252,7 +252,7 @@ Hindley-Milner.
 **7. Then how do `[]` and `nil` get a type?**
 They have none of their own, so the checker passes the expected type down to them: from a
 type annotation, a parameter, a field, a return type, or the other side of `==`
-([`Checker::infer(NilLit` src/checker.cpp:362](../src/checker.cpp#L362)). If nothing is
+([`Checker::infer(NilLit` src/checker.cpp:399](../src/checker.cpp#L399)). If nothing is
 expected, as in `let x = nil;`, that is an error with a hint to add a type.
 
 **8. Why are there no implicit conversions?**
@@ -327,7 +327,7 @@ and the register for the result. A call to a top-level function names it directl
 creates no closure.
 
 **18. How are `&&` and `||` compiled?**
-As jumps. [`Compiler::jumpIf` src/compiler.cpp:370](../src/compiler.cpp#L370)
+As jumps. [`Compiler::jumpIf` src/compiler.cpp:401](../src/compiler.cpp#L401)
 means "go to this label if the expression equals this bool". For `a && b` that should jump
 when false, it emits two such jumps, one per side. `!` only flips the bool, so it costs
 nothing at run time.
