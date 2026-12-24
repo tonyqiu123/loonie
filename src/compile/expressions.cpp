@@ -102,10 +102,6 @@ void Compiler::compile(const StringLit& n, const Expr& e, Reg dst) {
   loadConstant(dst, Value::ofRef(constant), e.type, e.loc);
 }
 
-void Compiler::compile(const NilLit&, const Expr& e, Reg dst) {
-  emit(Instr::abx(Op::LOAD_INT, dst, 0), e.loc);
-}
-
 void Compiler::compile(const EnumLit& n, const Expr& e, Reg dst) {
   if (e.type->form != EnumForm::Object) {
     if (n.args.empty()) {

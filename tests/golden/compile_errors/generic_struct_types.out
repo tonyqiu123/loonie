@@ -7,7 +7,7 @@ error[E204]: unknown type 'Missing'
 error[E311]: the type arguments of 'Endless' never stop growing
  --> generic_struct_types.loonie:3:27
   |
-3 | struct Endless<T> { next: Endless<[T]> }
+3 | struct Endless<T> { next: Endless<[T]>? }
   |                           ^~~~~~~
   = help: a generic function or type uses itself with a larger type each time
 
@@ -23,14 +23,14 @@ error[E202]: struct 'Pair' is already declared
 error[E312]: 'Box' takes 1 type argument, but got 0
  --> generic_struct_types.loonie:6:8
   |
-6 | let a: Box = nil;
+6 | let a: Box = 1;
   |        ^~~
   = help: it is declared as Box<T>
 
 error[E312]: 'Box' takes 1 type argument, but got 2
  --> generic_struct_types.loonie:7:8
   |
-7 | let b: Box<int, int> = nil;
+7 | let b: Box<int, int> = 1;
   |        ^~~
   = help: it is declared as Box<T>
 
@@ -53,12 +53,12 @@ error[E206]: 'Pair' is a struct, not a value
    |         ^~~~
    = help: create one with Pair(...)
 
-error[E306]: cannot tell which struct this nil stands for
+error[E306]: cannot tell what 'T' is for this use of 'None'
   --> generic_struct_types.loonie:11:14
    |
-11 | let g = Pair(nil, 1);
-   |              ^~~
-   = help: write the type, as in let node: Node = nil;
+11 | let g = Pair(None, 1);
+   |              ^~~~
+   = help: write it out, as in Option<...>.None
 
 error[E302]: operator '==' cannot combine Pair<int, int> and Pair<int, string>
   --> generic_struct_types.loonie:12:18

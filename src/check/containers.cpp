@@ -35,7 +35,7 @@ ExprPtr Checker::itemOf(ExprPtr object, const syntax::Index& n, const syntax::Ex
     int method = itemMethod(type, "at", 2);
     const Type* want = method < 0 ? types_.errorType : signatureFor(method, type)->params[1];
     ExprPtr index = expect(*n.index, want, "the index");
-    if (index->type->hasError) return makeExpr(e, types_.errorType, NilLit{});
+    if (index->type->hasError) return placeholder(e, types_.errorType);
     return callItem(std::move(object), std::move(index), e);
   }
   ExprPtr index = expect(*n.index, types_.intType, "the index");

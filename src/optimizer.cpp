@@ -62,7 +62,7 @@ class Folder {
     }
   }
 
-  // Works from the leaves up. Literals and nil have nothing to fold.
+  // Works from the leaves up. Literals have nothing to fold.
   void fold(Expr& e) {
     std::visit([&](auto& node) { fold(node, e); }, e.node);
   }
@@ -76,7 +76,6 @@ class Folder {
   void fold(FloatLit&, Expr&) {}
   void fold(BoolLit&, Expr&) {}
   void fold(StringLit&, Expr&) {}
-  void fold(NilLit&, Expr&) {}
   void fold(EnumLit& n, Expr&) {
     for (auto& arg : n.args) fold(*arg);
   }

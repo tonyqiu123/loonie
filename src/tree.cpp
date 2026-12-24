@@ -74,7 +74,6 @@ class Dumper {
   void dump(const FloatLit& n) { line(std::format("Float {}", n.value)); }
   void dump(const BoolLit& n) { line(std::format("Bool {}", n.value)); }
   void dump(const StringLit& n) { line(std::format("String \"{}\"", n.value)); }
-  void dump(const NilLit&) { line("Nil"); }
   void dump(const EnumLit& n) { list("Variant " + type_->variants[n.variant].name, n.args); }
   void dump(const Name& n) { line("Name " + n.symbol->name); }
   void dump(const Unary& n) { tree(std::format("Unary {}", spelling(n.op)), {n.operand.get()}); }

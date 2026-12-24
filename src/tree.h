@@ -55,7 +55,6 @@ struct IntLit { int64_t value; };  // also a char, see Expr::type
 struct FloatLit { double value; };
 struct BoolLit { bool value; };
 struct StringLit { std::string value; };
-struct NilLit {};
 struct EnumLit { int variant; std::vector<ExprPtr> args; };
 
 // A declared variable or function. The checker owns the symbols and links every
@@ -112,7 +111,7 @@ struct Call {
   int library = -1;
 };
 
-using ExprNode = std::variant<IntLit, FloatLit, BoolLit, StringLit, NilLit, EnumLit, Name, Unary,
+using ExprNode = std::variant<IntLit, FloatLit, BoolLit, StringLit, EnumLit, Name, Unary,
                               Binary, Call, Index, Field, ArrayLit, ArrayFill, Lambda, BlockExpr>;
 
 struct Expr {

@@ -108,9 +108,10 @@ bool TypeTable::isNeverNull(const Type* type) {
   switch (type->kind) {
     case Type::Kind::String:
     case Type::Kind::Array:
-    case Type::Kind::Function: return true;
+    case Type::Kind::Function:
+    case Type::Kind::Struct: return true;
     case Type::Kind::Enum: return formOf(*type) == EnumForm::Object;
-    default: return false;  // a struct can be nil
+    default: return false;
   }
 }
 

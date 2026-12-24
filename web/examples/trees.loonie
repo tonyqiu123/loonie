@@ -1,15 +1,15 @@
 // Builds many short-lived trees. The line above the output says how often the
 // garbage collector ran. In the bytecode, brass lanes are the references it follows.
-struct Tree { left: Tree, right: Tree }
+struct Tree { left: Tree?, right: Tree? }
 
 fn build(depth: int) -> Tree {
-  if depth == 0 { return Tree(nil, nil); }
-  return Tree(build(depth - 1), build(depth - 1));
+  if depth == 0 { return Tree(None, None); }
+  return Tree(Some(build(depth - 1)), Some(build(depth - 1)));
 }
 
 fn count(tree: Tree) -> int {
-  if tree == nil { return 0; }
-  return 1 + count(tree.left) + count(tree.right);
+  let Tree(Some(left), Some(right)) = tree else { return 1; };
+  return 1 + count(left) + count(right);
 }
 
 let kept = build(12);

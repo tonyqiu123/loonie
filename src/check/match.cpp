@@ -282,7 +282,7 @@ Block Checker::takeApart(const syntax::Pattern& pattern, ExprPtr value,
 ExprPtr Checker::infer(const syntax::Try& n, const syntax::Expr& e, const Type*) {
   ExprPtr operand = infer(*n.operand);
   const Type* type = operand->type;
-  if (type->hasError) return makeExpr(e, types_.errorType, NilLit{});
+  if (type->hasError) return placeholder(e, types_.errorType);
   bool isOption = type->is(Kind::Enum) && type->declaration == option_;
   bool isResult = type->is(Kind::Enum) && type->declaration == result_;
   if (!isOption && !isResult) {
@@ -290,7 +290,7 @@ ExprPtr Checker::infer(const syntax::Try& n, const syntax::Expr& e, const Type*)
                     std::format("'?' needs an Option or a Result, but this is {}", type->name)});
   }
   const Type* returns = returnTypes_.empty() ? nullptr : returnTypes_.back();
-  if (returns && returns->hasError) return makeExpr(e, types_.errorType, NilLit{});
+  if (returns && returns->hasError) return placeholder(e, types_.errorType);
   bool canReturn = returns && returns->declaration == type->declaration &&
                    (isOption || returns->args[1] == type->args[1]);
   if (!canReturn) {

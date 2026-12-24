@@ -18,7 +18,8 @@ s += s;
 print(s);
 
 // The parts of the target run once, and before the value.
-struct Box { count: int, name: string, inner: Box }
+struct Part { count: int, name: string }
+struct Box { name: string, inner: Part }
 fn note(text: string, value: int) -> int {
   print("evaluate", text);
   return value;
@@ -30,7 +31,7 @@ fn pickBox(box: Box) -> Box {
   print("evaluate box");
   return box;
 }
-let box = Box(1, "x", Box(2, "y", nil));
+let box = Box("x", Part(2, "y"));
 pickBox(box).inner.count *= 21;
 box.name += "!";
 box.inner.name += box.name;

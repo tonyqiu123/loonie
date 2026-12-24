@@ -57,7 +57,6 @@ struct StringLit { std::string value; };
 // f"a {x} b": the texts before, between and after the values, one more than there
 // are values.
 struct Interpolation { std::vector<std::string> texts; std::vector<ExprPtr> values; };
-struct NilLit {};
 struct Name { std::string name; std::vector<Type> typeArgs; std::string module; };  // see Path
 struct Unary { UnaryOp op; ExprPtr operand; };
 struct Binary { BinaryOp op; ExprPtr left, right; };
@@ -72,7 +71,7 @@ struct Lambda { std::unique_ptr<Function> function; };
 struct Match { ExprPtr subject; std::vector<Arm> arms; };
 struct Try { ExprPtr operand; };  // operand?
 
-using ExprNode = std::variant<IntLit, FloatLit, BoolLit, CharLit, StringLit, Interpolation, NilLit,
+using ExprNode = std::variant<IntLit, FloatLit, BoolLit, CharLit, StringLit, Interpolation,
                               Name, Unary, Binary, Call, Index, Slice, Field, ArrayLit, TupleLit,
                               ArrayFill, Lambda, Match, Try>;
 

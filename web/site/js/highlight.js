@@ -4,7 +4,7 @@
 
 export const keywords = new Set([
   "import", "let", "const", "fn", "extern", "struct", "if", "else", "while", "for", "in", "break", "continue", "return",
-  "true", "false", "nil", "enum", "match", "impl", "interface",
+  "true", "false", "enum", "match", "impl", "interface",
 ]);
 
 const types = new Set(["int", "float", "bool", "char", "string", "void"]);

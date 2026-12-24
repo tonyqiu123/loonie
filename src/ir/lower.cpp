@@ -480,7 +480,6 @@ class Lowering {
     if (isNew) module_->strings.push_back(n.value);
     return emit(Op::String, Ty::Ref, {}, found->second, e.loc);
   }
-  Instr* lower(const NilLit&, const Expr& e) { return emit(Op::Const, Ty::Ref, {}, 0, e.loc); }
 
   Instr* lower(const Name& n, const Expr& e) {
     return read(n.symbol, e.loc);

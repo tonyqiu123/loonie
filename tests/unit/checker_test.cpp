@@ -173,12 +173,9 @@ TEST(checker_rewrites_shorthand) {
            "          Name c : char\n");
 }
 
-TEST(checker_passes_types_down_to_nil_and_empty_arrays) {
-  CHECK_EQ(errorOf("struct N { next: N } let a = [N(nil), nil]; let b: [[int]] = [[], [1]];"),
-           "no error");
-  CHECK_EQ(errorOf("struct N { next: N } fn f() -> N { return nil; } f() == nil; nil != f();"),
-           "no error");
-  CHECK_EQ(errorOf("nil == nil;"), "cannot tell which struct this nil stands for");
+TEST(checker_passes_types_down_to_empty_arrays) {
+  CHECK_EQ(errorOf("let a = [[1], []]; let b: [[int]] = [[], [1]];"), "no error");
+  CHECK_EQ(errorOf("[] == [];"), "cannot tell the element type of this empty array");
 }
 
 TEST(checker_compares_structs_by_declaration) {

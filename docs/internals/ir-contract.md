@@ -81,7 +81,7 @@ its types, as in `extern fn assert(condition: bool);`. Both back ends call the s
 | Form | When | Value |
 |---|---|---|
 | `Index` | no variant has a payload | an int, the number of the variant |
-| `Nullable` | two variants, one empty, the other with one reference that is never nil | nil for the empty variant, otherwise the payload itself |
+| `Nullable` | two variants, one empty, the other with one reference that is never null | null for the empty variant, otherwise the payload itself |
 | `Object` | all others | a struct object of the type `Variant::layout`: field 0 is the number, the payload starts at field 1. An empty variant is one constant object outside the heap |
 
 An enum object never changes after it was made: nothing writes to its number or its payload,
@@ -103,7 +103,7 @@ The checker turns nested patterns, literals, guards and structs into `MatchStmt`
 variables (`src/check/lower_match.cpp`). Three consequences:
 
 - A `LetStmt` can have no `init`. The variable gets its value from assignments, and always has
-  one before it is read. A reference starts as nil, for the collector.
+  one before it is read. A reference starts as null, for the collector.
 - `return`, `break` and `continue` can stand inside a `BlockExpr`, in the middle of an
   expression. The rest of that expression is then never evaluated.
 - Control never reaches the end of a function that returns a value, but the statements alone

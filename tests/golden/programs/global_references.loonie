@@ -1,13 +1,13 @@
 // Objects that only a top-level variable keeps alive, while functions make garbage.
-struct Entry { name: string, next: Entry }
+struct Entry { name: string, next: Entry? }
 
 let names = ["n" + str(1), "n" + str(2)];
-let head: Entry = nil;
+let head: Entry? = None;
 let label = "label " + str(len(names));
 let twice = fn(n: int) -> int { return n * len(names); };
 
 fn add(name: string) {
-  head = Entry("<" + name + ">", head);
+  head = Some(Entry("<" + name + ">", head));
   push(names, name + "!");
 }
 
@@ -18,10 +18,10 @@ fn makeGarbage(n: int) -> int {
 }
 
 fn show() {
-  let entry = head;
-  while entry != nil {
+  let rest = head;
+  while let Some(entry) = rest {
     print(entry.name);
-    entry = entry.next;
+    rest = entry.next;
   }
   print(names, label, twice(10));
 }
@@ -30,6 +30,6 @@ for i in 0..3 { add("item " + str(i)); }
 print(makeGarbage(1000));
 show();
 label = label + " changed";
-head = nil;
+head = None;
 print(makeGarbage(1000));
 show();

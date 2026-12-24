@@ -505,7 +505,8 @@ error[E305]: cannot index into int
 
 ## E306: a type that cannot be inferred
 
-`[]` and `nil` have no type of their own. It has to come from the place where they are used.
+`[]` and `None` do not say what they could contain. It has to come from the place where they are
+used.
 
 ```loonie
 let items = [];
@@ -533,20 +534,6 @@ error[E307]: this call does not return a value
   |
 2 | let x = greet();
   |         ^~~~~
-```
-
-## E308: nil where it does not fit
-
-```loonie
-let x: int = nil;
-```
-
-```output
-error[E308]: only structs can be nil, but int is expected here
- --> example.loonie:1:14
-  |
-1 | let x: int = nil;
-  |              ^~~
 ```
 
 ## E309: something that cannot change
@@ -686,6 +673,23 @@ error[E315]: Square does not fit Shape, which 'show' needs
 4 | show(Square(2.0));
   | ^~~~
   = help: it has no fn area(self) -> float
+```
+
+## E316: a type that nobody can make a value of
+
+Making the first `Node` would take another one.
+
+```loonie
+struct Node { value: int, next: Node }
+```
+
+```output
+error[E316]: making a Node takes another Node, so there can never be one
+ --> example.loonie:1:8
+  |
+1 | struct Node { value: int, next: Node }
+  |        ^~~~
+  = help: write ? behind the type of a part that may be missing, as in next: Node?
 ```
 
 ## E401: a path without a return

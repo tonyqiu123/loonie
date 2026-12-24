@@ -1,0 +1,56 @@
+error[E316]: making a Node takes another Node, so there can never be one
+ --> endless_structs.loonie:2:8
+  |
+2 | struct Node { value: int, next: Node }
+  |        ^~~~
+  = help: write ? behind the type of a part that may be missing, as in next: Node?
+
+error[E316]: making a Husband takes another Husband, so there can never be one
+ --> endless_structs.loonie:3:8
+  |
+3 | struct Husband { wife: Wife }
+  |        ^~~~~~~
+  = help: write ? behind the type of a part that may be missing, as in next: Node?
+
+error[E316]: making a Wife takes another Wife, so there can never be one
+ --> endless_structs.loonie:4:8
+  |
+4 | struct Wife { husband: Husband }
+  |        ^~~~
+  = help: write ? behind the type of a part that may be missing, as in next: Node?
+
+error[E316]: making a Chain takes another Chain, so there can never be one
+ --> endless_structs.loonie:5:6
+  |
+5 | enum Chain { Link(Chain), Links(int, Chain) }
+  |      ^~~~~
+  = help: write ? behind the type of a part that may be missing, as in next: Node?
+
+error[E316]: making a Wrapped takes another Wrapped, so there can never be one
+ --> endless_structs.loonie:6:8
+  |
+6 | struct Wrapped { inside: (int, Wrapped) }
+  |        ^~~~~~~
+  = help: write ? behind the type of a part that may be missing, as in next: Node?
+
+error[E316]: making a Box takes another Box, so there can never be one
+ --> endless_structs.loonie:7:8
+  |
+7 | struct Box<T> { value: T, other: Box<T> }
+  |        ^~~
+  = help: write ? behind the type of a part that may be missing, as in next: Node?
+
+error[E201]: undefined name 'nil'
+  --> endless_structs.loonie:16:9
+   |
+16 | let a = nil;
+   |         ^~~
+   = help: a value that may be missing has a type such as int?, and is Some(x) or None
+
+error[E201]: undefined name 'null'
+  --> endless_structs.loonie:17:17
+   |
+17 | let b: string = null;
+   |                 ^~~~
+   = help: a value that may be missing has a type such as int?, and is Some(x) or None
+exit code 65

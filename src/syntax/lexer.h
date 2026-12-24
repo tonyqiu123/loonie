@@ -45,7 +45,6 @@ namespace loonie {
   X(Return, "return")            \
   X(True, "true")                \
   X(False, "false")              \
-  X(Nil, "nil")                  \
   X(LeftParen, "(")              \
   X(RightParen, ")")             \
   X(LeftBracket, "[")            \

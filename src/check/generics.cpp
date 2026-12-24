@@ -65,7 +65,9 @@ bool Checker::acceptsTypeArguments(Declaration& decl, const Types& args, Loc loc
   if (decl.isEndless || std::ranges::any_of(args, &Type::hasError)) return false;
   size_t length = 0;
   for (const Type* arg : args) length += arg->name.size();
-  if (length <= kLongestName) return true;
+  // The prelude only wraps what the program gives it, as in Option<Endless<[T]>>, so the
+  // type of the program should reach its limit first.
+  if (length <= (canReplace(decl.loc) ? 2 * kLongestName : kLongestName)) return true;
   decl.isEndless = true;
   isQuiet_ = false;
   error({Code::EndlessTypes, loc,
@@ -145,15 +147,20 @@ const Type* Checker::substitute(const Type* type, const Declaration& decl, const
 }
 
 // Compares `type` with `pattern`, which can contain the generic's parameters, and
-// fills in the ones in `args` that are not known yet. False if they do not fit.
-bool Checker::match(const Type* pattern, const Type* type, const Declaration& decl, Types& args) {
+// fills in the ones in `args` that are not known yet. False if they do not fit. A hint can
+// also be a type of which only a part is known, such as Pair<int, _>.
+bool Checker::match(const Type* pattern, const Type* type, const Declaration& decl, Types& args,
+                    bool isHint) {
   if (type->hasError || pattern->hasError || type->is(Kind::Unknown)) return true;
   if (!pattern->hasParameter && !type->hasUnknown) return type == pattern;
   if (pattern->is(Kind::Parameter)) {
     for (size_t i = 0; i < args.size(); ++i) {
       if (decl.params[i] != pattern) continue;
       if (type->is(Kind::Void)) return false;
-      if (type->hasUnknown) return true;
+      if (type->hasUnknown) {
+        if (isHint && !args[i]) args[i] = type;
+        return true;
+      }
       if (!args[i]) args[i] = type;
       return args[i] == type || args[i]->hasError;
     }
@@ -163,17 +170,17 @@ bool Checker::match(const Type* pattern, const Type* type, const Declaration& de
   auto all = [&](const Types& patterns, const Types& types) {
     if (patterns.size() != types.size()) return false;
     for (size_t i = 0; i < types.size(); ++i) {
-      if (!match(patterns[i], types[i], decl, args)) return false;
+      if (!match(patterns[i], types[i], decl, args, isHint)) return false;
     }
     return true;
   };
   switch (type->kind) {
-    case Kind::Array: return match(pattern->element, type->element, decl, args);
+    case Kind::Array: return match(pattern->element, type->element, decl, args, isHint);
     case Kind::Struct:
     case Kind::Enum: return all(pattern->args, type->args);
     case Kind::Function:
       return all(pattern->params, type->params) &&
-             match(pattern->returnType, type->returnType, decl, args);
+             match(pattern->returnType, type->returnType, decl, args, isHint);
     default: return type == pattern;
   }
 }

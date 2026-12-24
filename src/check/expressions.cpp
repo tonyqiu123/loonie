@@ -22,7 +22,7 @@ std::string conversionHelp(const Type* want, const Type* got) {
 
 ExprPtr Checker::fail(const syntax::Expr& e, Diagnostic diagnostic) {
   error(std::move(diagnostic));
-  return makeExpr(e, types_.errorType, NilLit{});
+  return placeholder(e, types_.errorType);
 }
 
 ExprPtr Checker::inferAllowVoid(const syntax::Expr& e, const Type* expected) {
@@ -94,19 +94,6 @@ ExprPtr Checker::infer(const syntax::Interpolation& n, const syntax::Expr& e, co
   return result;
 }
 
-ExprPtr Checker::infer(const syntax::NilLit&, const syntax::Expr& e, const Type* expected) {
-  if (!expected || expected->hasUnknown) {
-    return fail(e, {Code::UnclearType, e.loc, "cannot tell which struct this nil stands for",
-                    "write the type, as in let node: Node = nil;"});
-  }
-  if (!expected->is(Kind::Struct) && !expected->hasError) {
-    return fail(e, {Code::UnexpectedNil, e.loc,
-                    std::format("only structs can be nil, but {} is expected here",
-                                expected->name)});
-  }
-  return makeExpr(e, expected, NilLit{});
-}
-
 ExprPtr Checker::infer(const syntax::Name& n, const syntax::Expr& e, const Type* expected) {
   if (std::optional<Callee> callee = calleeOf(e, expected)) return valueOf(*callee, e, expected);
   Symbol* symbol = lookup(n);
@@ -123,7 +110,7 @@ ExprPtr Checker::infer(const syntax::Name& n, const syntax::Expr& e, const Type*
                     "put the call into a function, as in fn(x) => ..."});
   }
   if (symbol->kind != Symbol::Kind::Constant) return makeExpr(e, symbol->type, Name{symbol});
-  ExprPtr value = makeExpr(e, symbol->type, NilLit{});
+  ExprPtr value = placeholder(e, symbol->type);
   std::visit(
       [&](const auto& literal) {
         if constexpr (std::is_assignable_v<ExprNode&, decltype(literal)>) value->node = literal;
@@ -140,7 +127,7 @@ ExprPtr Checker::infer(const syntax::Field& n, const syntax::Expr& e, const Type
 ExprPtr Checker::fieldOf(ExprPtr object, const syntax::Field& n, const syntax::Expr& e,
                          bool isCall) {
   const Type* type = object->type;
-  if (type->hasError) return makeExpr(e, types_.errorType, NilLit{});
+  if (type->hasError) return placeholder(e, types_.errorType);
   Candidates known;
   for (size_t i = 0; i < type->fields.size(); ++i) {
     const FieldInfo& field = type->fields[i];

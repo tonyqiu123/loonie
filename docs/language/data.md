@@ -121,18 +121,8 @@ print(p, length(Point(3.0, 4.0)), p == same, p == Point(5.0, 4.0));
 Point(x: 5.0, y: 4.0) 5.0 true false
 ```
 
-A struct variable can be `nil`. The type of `nil` has to be clear from its surroundings.
-
-```loonie
-struct Node { value: int, next: Node }
-let list: Node = nil;
-for i in 0..3 { list = Node(i, list); }
-print(list);
-```
-
-```output
-Node(value: 2, next: Node(value: 1, next: Node(value: 0, next: nil)))
-```
+A struct that contains another one of its kind needs an [`Option`](enums.md#option-a-value-that-may-be-missing)
+for it, as in `struct Node { value: int, next: Node? }`.
 
 ## Containers of your own
 

@@ -110,6 +110,14 @@ void Checker::declareTypes(const syntax::Block& program) {
     completeType(declarations_[number], number);
     recordType(declarations_[number]);
   }
+  for (int number : found) {
+    const Declaration& decl = declarations_[number];
+    Types asking;
+    if (canExist(decl.gives, asking)) continue;
+    error({Code::CannotExist, decl.loc,
+           std::format("making a {0} takes another {0}, so there can never be one", decl.name),
+           "write ? behind the type of a part that may be missing, as in next: Node?"});
+  }
 }
 
 // In the order of the source, so a constant can use the ones above it.
@@ -249,7 +257,7 @@ ExprPtr Checker::undefined(const syntax::Expr& e, const syntax::Name& n) {
   }
   if (!n.module.empty()) {
     unknownInModule(e.loc, n.module, n.name);
-    return makeExpr(e, types_.errorType, NilLit{});
+    return placeholder(e, types_.errorType);
   }
   if (builtinNamed(name)) {
     return fail(e, {Code::NotAValue, e.loc, std::format("builtin '{}' can only be called", name)});
@@ -271,6 +279,9 @@ ExprPtr Checker::undefined(const syntax::Expr& e, const syntax::Name& n) {
   names_.variables[name] = &symbols_.back();
   std::string help = suggestFor({e.loc, name}, known);
   if (inConstant_ && help.empty()) help = "a constant can only use the constants above it";
+  if (name == "nil" || name == "null") {
+    help = "a value that may be missing has a type such as int?, and is Some(x) or None";
+  }
   return fail(e, {Code::UndefinedName, e.loc, std::format("undefined name '{}'", name), help});
 }
 

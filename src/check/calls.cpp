@@ -52,7 +52,7 @@ ExprPtr Checker::infer(const syntax::Call& n, const syntax::Expr& e, const Type*
     }
     // Look for errors in the arguments all the same.
     for (const auto& arg : n.args) infer(*arg, types_.errorType);
-    return makeExpr(e, types_.errorType, NilLit{});
+    return placeholder(e, types_.errorType);
   }
   auto args = arguments(n, e.loc, name ? name->name : "this function", type->params);
   const auto* symbol = std::get_if<Name>(&callee->node);

@@ -1,0 +1,17 @@
+// Nobody can make the first one of these.
+struct Node { value: int, next: Node }
+struct Husband { wife: Wife }
+struct Wife { husband: Husband }
+enum Chain { Link(Chain), Links(int, Chain) }
+struct Wrapped { inside: (int, Wrapped) }
+struct Box<T> { value: T, other: Box<T> }
+
+// These are fine.
+struct List { next: List? }
+struct Tree { children: [Tree] }
+struct Lazy { next: fn() -> Lazy }
+enum Expr { Number(int), Add(Expr, Expr) }
+struct Holder { expr: Expr }
+
+let a = nil;
+let b: string = null;

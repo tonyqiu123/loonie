@@ -174,6 +174,34 @@ error[E302]: operator '+' cannot combine Option<int> and int
   |                ^
 ```
 
+There is no `nil` or `null` in Loonie. Where every reference can be missing, the compiler cannot
+say which ones are, so the check is forgotten in one place and the program stops in another. Here
+a `Node` is always a node, and only a `Node?` has to be looked into first. A type that contains
+itself needs one, or nobody could ever make the first value:
+
+```loonie
+struct Node { value: int, next: Node? }
+
+fn sum(list: Node?) -> int {
+  let total = 0;
+  while let Some(node) = list {
+    total += node.value;
+    list = node.next;
+  }
+  return total;
+}
+
+let list: Node? = None;
+for i in 1..4 { list = Some(Node(i, list)); }
+print(sum(list));
+print(list);
+```
+
+```output
+6
+Some(Node(value: 3, next: Some(Node(value: 2, next: Some(Node(value: 1, next: None))))))
+```
+
 ## One pattern: if let, while let, let ... else
 
 `if let` runs its block if the pattern fits. `while let` goes on for as long as it does.
@@ -253,4 +281,5 @@ pointer and the other one is the reference itself, so a `string?` takes no more 
 string. Every other variant with values is an object on the heap that never changes, and an
 empty variant exists only once.
 
-`==` works on enums without values inside. Use `match` for the others.
+`==` works on enums without values inside, and on `Option` and `Result` if it works on what they
+contain. Another enum needs a method `equals`, see [methods](methods.md#operators).

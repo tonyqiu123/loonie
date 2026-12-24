@@ -88,18 +88,9 @@ ExprPtr Checker::infer(const syntax::Binary& n, const syntax::Expr& e, const Typ
     right = expect(*n.right, types_.boolType, what);
     return makeExpr(e, types_.boolType, Binary{n.op, std::move(left), std::move(right)});
   }
-  if (std::holds_alternative<syntax::NilLit>(n.left->node)) {
-    // In `nil == x` the right side has to be typed first.
-    right = infer(*n.right);
-    left = infer(*n.left, right->type);
-  } else {
-    left = infer(*n.left);
-    right = infer(*n.right, left->type);
-  }
-  // Nothing has a method, so comparing with nil always asks about the object itself.
-  bool hasNil = std::holds_alternative<NilLit>(left->node) ||
-                std::holds_alternative<NilLit>(right->node);
-  int method = hasNil ? -1 : comparisonMethod(n.op, left->type);
+  left = infer(*n.left);
+  right = infer(*n.right, left->type);
+  int method = comparisonMethod(n.op, left->type);
   if (method >= 0 && left->type == right->type) {
     return compareWith(method, n.op, std::move(left), std::move(right), e);
   }

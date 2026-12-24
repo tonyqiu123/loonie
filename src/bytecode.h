@@ -32,7 +32,7 @@ namespace loonie {
 #define LOONIE_OPCODES(X)                                                      \
   /* Moving values */                                                          \
   X(LOAD_CONST, "wK")                                                          \
-  X(LOAD_INT, "wI") /* also bools and nil */                                   \
+  X(LOAD_INT, "wI") /* also bools */                                           \
   X(MOVE, "wr")                                                                \
   X(GET_GLOBAL, "wG")                                                          \
   X(SET_GLOBAL, "rG")                                                          \
@@ -184,7 +184,7 @@ struct Proto {
   // Which registers hold references. A register keeps one kind for the whole
   // function, so one list per function is enough for the garbage collector.
   std::vector<Reg> refRegisters;
-  // refRegisters without the parameters. Set to nil on entry, so the collector
+  // refRegisters without the parameters. Set to null on entry, so the collector
   // never sees a leftover from an earlier call.
   std::vector<Reg> clearOnEntry;
   // Registers that only ever hold unnamed intermediate results. The instruction

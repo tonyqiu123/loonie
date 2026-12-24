@@ -157,7 +157,7 @@ them have to print the same, down to the position of a run-time error.
 | Mark-sweep | Reference counting, copying | It handles cycles and never moves an object. The cost is a pause that grows with the heap. |
 | Captured variables are copied, or put in a heap cell if they change | Lua's open upvalues | It is decided at compile time and needs no work when a function returns. |
 | Types are inferred only inside functions | Hindley-Milner | Errors stay close to their cause, and signatures document the code. |
-| Structs can be `nil`, checked at run time | Option types | No narrowing rules are needed in the checker. The cost is a run-time error that a stricter language would catch earlier. |
+| What may be missing is an `Option` | A `nil` that every struct can be, as in the first version | The type says where to look, and forgetting it does not compile. An `Option` of a reference is one pointer, so it takes no room. The cost is a `Some(...)` around the parts of a list. |
 | `match` becomes a decision tree | Testing one arm after the other | No enum is looked at twice, and the same tree proves that nothing is forgotten. The cost is an algorithm of about 300 lines. |
 | `std::variant` for the syntax tree | Classes with visitors | A pass that forgets a node type does not compile. |
 | Two trees, one as written and one with types | One tree that the checker fills in | The back ends see no shorthand, and one function can be checked for several sets of types. The cost is that the tree is built twice. |

@@ -115,7 +115,7 @@ ExprPtr Checker::callMethod(int number, std::vector<ExprPtr> args, const syntax:
   Types typeArgs(decl.params.size());
   match(decl.self, args[0]->type, decl, typeArgs);
   Symbol* copy = functionCopy(number, typeArgs, e.loc);
-  if (!copy) return makeExpr(e, types_.errorType, NilLit{});
+  if (!copy) return placeholder(e, types_.errorType);
   ExprPtr function = makeExpr(e, copy->type, Name{copy});
   return makeExpr(e, copy->type->returnType,
                   Call{Call::Target::TopLevelFunction, std::move(function), std::move(args)});
