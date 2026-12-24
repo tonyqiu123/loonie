@@ -7,18 +7,22 @@ namespace loonie {
 
 Json place(Loc loc) { return Json::Array{loc.line, loc.column, loc.length}; }
 
-bool isInProgram(Loc loc) { return loc.line > 0 && loc.file > 0; }
+// The prelude is file 0 of every session. explain() adds the program next, and only then
+// come the files that it imports.
+constexpr int kProgram = 1;
 
-bool isInPrelude(Loc loc) { return loc.line > 0 && loc.file == 0; }
+bool isInProgram(Loc loc) { return loc.line > 0 && loc.file == kProgram; }
 
-void FunctionList::add(Json::Object function, bool isPrelude) {
-  if (isPrelude) function.push_back({"prelude", true});
-  (isPrelude ? prelude_ : program_).push_back(std::move(function));
+bool isImported(Loc loc) { return loc.line > 0 && loc.file != kProgram; }
+
+void FunctionList::add(Json::Object function, bool isImported) {
+  if (isImported) function.push_back({"imported", true});
+  (isImported ? imported_ : program_).push_back(std::move(function));
 }
 
 Json::Array FunctionList::take() && {
-  program_.insert(program_.end(), std::make_move_iterator(prelude_.begin()),
-                  std::make_move_iterator(prelude_.end()));
+  program_.insert(program_.end(), std::make_move_iterator(imported_.begin()),
+                  std::make_move_iterator(imported_.end()));
   return std::move(program_);
 }
 

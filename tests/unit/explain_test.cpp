@@ -101,7 +101,7 @@ TEST(explain_native_stages) {
         std::string::npos);
 }
 
-TEST(explain_prelude_functions) {
+TEST(explain_imported_functions) {
   // Comparing arrays calls a function of the prelude. It comes last, and its places are not
   // places in this text.
   Json result = explain(Source{"test", "print([1] == [2]);\n"});
@@ -109,13 +109,18 @@ TEST(explain_prelude_functions) {
     for (const Json& version : stage(result, index)["versions"].asArray()) {
       const Json::Array& functions = version["functions"].asArray();
       CHECK(functions.front().dump().find("\"at\":[1,") != std::string::npos);
-      CHECK(functions.front().dump().find("\"prelude\"") == std::string::npos);
+      CHECK(functions.front().dump().find("\"imported\"") == std::string::npos);
       if (functions.size() < 2) continue;  // it was inlined
-      CHECK(functions.back()["prelude"].asBool());
+      CHECK(functions.back()["imported"].asBool());
       CHECK(functions.back().dump().find("\"at\"") == std::string::npos);
     }
   }
   CHECK_EQ(stage(result, 2)["versions"].asArray()[0]["functions"].asArray().size(), 2u);
+
+  Json importing = explain(Source{"test", "import std.math;\nprint(math.gcd(12, 18));\n"});
+  const Json::Array& functions = stage(importing, 2)["versions"].asArray()[0]["functions"].asArray();
+  CHECK_EQ(functions.front()["name"].asString(), "script");
+  CHECK(functions.back()["imported"].asBool());
 }
 
 TEST(explain_passes_have_notes) {

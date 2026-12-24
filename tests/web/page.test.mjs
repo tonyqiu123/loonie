@@ -70,9 +70,9 @@ test("a listing without registers or positions is drawn too", () => {
   assert.ok(!html.includes("undefined") && !html.includes("<svg"));
 });
 
-test("functions of the prelude are folded", () => {
+test("functions of the library are folded", () => {
   const rows = [{ text: "ret" }];
-  const functions = [{ name: "script", rows }, { name: "[int].equals", prelude: true, rows }];
+  const functions = [{ name: "script", rows }, { name: "[int].equals", imported: true, rows }];
   const html = renderVersion({ id: "ir", title: "SSA form", unit: "instructions", versions: [{ count: 2, functions }] }, 0, true);
   assert.equal(html.match(/<details/g).length, 1);
   assert.match(html, /<summary>\[int\]\.equals/);

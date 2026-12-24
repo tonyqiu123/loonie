@@ -151,6 +151,15 @@ TEST(format_methods) {
            "fn max<T: Ordered + Equal>(a: T) -> T { return a; }\n");
 }
 
+TEST(format_imports) {
+  CHECK_EQ(formatted("import a . b;import a.b as c{ x,Y , };let p:c . Y=c.f( 1 );"),
+           "import a.b;\nimport a.b as c { x, Y };\nlet p: c.Y = c.f(1);\n");
+  std::string name(40, 'x');
+  CHECK_EQ(formatted("import a { " + name + ", " + name + "y, " + name + "z };"),
+           "import a {\n  " + name + ",\n  " + name + "y,\n  " + name + "z,\n};\n");
+  CHECK_EQ(formatted("extern  fn sin( x:float )->float;"), "extern fn sin(x: float) -> float;\n");
+}
+
 TEST(format_newer_syntax) {
   CHECK_EQ(formatted("const N=0xff;for i , x in items[ 1 .. ]{x+=~i<<2;}"),
            "const N = 0xff;\nfor i, x in items[1..] { x += ~i << 2; }\n");

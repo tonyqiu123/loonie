@@ -144,7 +144,7 @@ error[E401]: 'sign' can reach its end without returning int
 
 `panic(message)` ends the program with a run-time error. It is for what can only be a mistake
 in the program itself. A function that can fail for other reasons gives back a
-[Result](enums.md#result) instead.
+[Result](enums.md#result-and--errors-that-travel) instead.
 
 ```loonie
 fn average(numbers: [float]) -> float {

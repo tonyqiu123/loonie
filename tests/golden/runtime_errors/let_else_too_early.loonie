@@ -1,5 +1,8 @@
 // The match has not found a text yet when size() reads it.
-fn find(n: int) -> string? { if n > 0 { return Some("found"); } return None; }
+fn find(n: int) -> string? {
+  if n > 0 { return Some("found"); }
+  return None;
+}
 let Some(word) = find(1) else { panic("no word"); };
 print(word);
 let Some(text) = find(0) else { panic(f"no text of size {size()}"); };

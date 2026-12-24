@@ -93,7 +93,7 @@ Module describeModule(const ir::Module& module) {
     functions.add({{"name", function->name},
                    {"note", signature + ", " + plural(function->blocks.size(), "block")},
                    {"rows", std::move(listing.rows)}},
-                  isInPrelude(function->loc));
+                  isImported(function->loc));
     instructions += listing.instructions;
   }
   return {std::move(functions).take(), instructions};
@@ -102,9 +102,9 @@ Module describeModule(const ir::Module& module) {
 void addAssembly(Stage& stage, std::string name, std::string note, const ir::Module& module,
                  const native::Target& target) {
   // The generated code of a function has nothing but the name in common with it.
-  std::set<std::string> prelude;
+  std::set<std::string> imported;
   for (const auto& function : module.functions) {
-    if (isInPrelude(function->loc)) prelude.insert(function->name);
+    if (isImported(function->loc)) imported.insert(function->name);
   }
   FunctionList functions;
   size_t instructions = 0;
@@ -114,7 +114,7 @@ void addAssembly(Stage& stage, std::string name, std::string note, const ir::Mod
     functions.add({{"name", part.name},
                    {"note", plural(listing.instructions, "instruction")},
                    {"rows", std::move(listing.rows)}},
-                  prelude.contains(part.name));
+                  imported.contains(part.name));
     instructions += listing.instructions;
   }
   stage.add(std::move(name), std::move(note), "functions", std::move(functions).take(), instructions);

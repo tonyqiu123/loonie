@@ -11,6 +11,7 @@ import argparse
 import pathlib
 import random
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -58,14 +59,25 @@ def main():
 
     programs = [p for folder in FOLDERS for p in sorted((ROOT / folder).glob("**/*.loonie"))]
     with tempfile.TemporaryDirectory() as folder:
-        copy = pathlib.Path(folder) / "program.loonie"
+        copies = pathlib.Path(folder)
+        for name in FOLDERS:
+            shutil.copytree(ROOT / name, copies / name)
+        # All of them first, because some import others.
         for program in programs:
+            copy = copies / program.relative_to(ROOT)
             copy.write_text(format_twice(args.loonie, program.read_text(), program.name))
+        for program in programs:
             before = loonie(args.loonie, str(program))
-            after = loonie(args.loonie, str(copy))
+            after = loonie(args.loonie, str(copies / program.relative_to(ROOT)))
             # The errors name lines, which may have moved.
             if before[:2] != after[:2]:
                 sys.exit(f"{program.name}: the formatted program prints something else")
+
+    # The standard library does not run on its own.
+    library = sorted((ROOT / "std").glob("**/*.loonie"))
+    for program in library:
+        format_twice(args.loonie, program.read_text(), program.name)
+    programs += library
 
     rng = random.Random(args.seed)
     scrambled = 0
