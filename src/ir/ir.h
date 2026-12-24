@@ -266,6 +266,9 @@ void redirect(Block* from, Block* to, Block* target,
               const std::function<Instr*(const Instr*)>& valueOf);
 // Turns the branch at the end of `block` into a jump to one of its successors.
 void branchToJump(Block* block, size_t taken);
+// Takes instruction number `at` out of its block, and moves all that follow it to a new one,
+// which it returns. The first block has no terminator then.
+Block* splitAt(Function& function, Block* block, size_t at);
 
 // --- Text form ---
 

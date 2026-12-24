@@ -6,6 +6,7 @@
 #include "opt/cfg.h"
 #include "opt/checks.h"
 #include "opt/dce.h"
+#include "opt/equality.h"
 #include "opt/gvn.h"
 #include "opt/inline.h"
 #include "opt/licm.h"
@@ -50,6 +51,8 @@ const std::vector<Pass> kPipeline = {
     // Which variant an enum is may be a constant now, or depend on the way taken only.
     {"sccp", propagateConstants},
     {"simplify-cfg", simplifyCfg},
+    // Leaves tests that the next pass skips, so that a text of the wrong length costs one.
+    {"string-equality", compareInPlace},
     {"jump-threading", threadJumps},
     {"simplify-cfg", simplifyCfg},
     {"string-building", buildStrings},

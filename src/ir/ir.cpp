@@ -91,6 +91,18 @@ void disconnect(Block* from, Block* to) {
   }
 }
 
+Block* splitAt(Function& function, Block* block, size_t at) {
+  Block* after = function.addBlock();
+  after->isRare = block->isRare;
+  after->instrs.assign(block->instrs.begin() + at + 1, block->instrs.end());
+  block->instrs.resize(at);
+  for (Instr* instr : after->instrs) instr->block = after;
+  after->succs = std::move(block->succs);
+  block->succs.clear();
+  for (Block* succ : after->succs) std::ranges::replace(succ->preds, block, after);
+  return after;
+}
+
 void redirect(Block* from, Block* to, Block* target,
               const std::function<Instr*(const Instr*)>& valueOf) {
   auto position = std::ranges::find(from->succs, to) - from->succs.begin();

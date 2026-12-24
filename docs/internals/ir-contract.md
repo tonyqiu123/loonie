@@ -153,6 +153,7 @@ listed program that starts to work fails the test too, so the list can only shri
 | `inline` | Copies small functions into their callers, and a small recursive one once into itself. |
 | `loop-rotation` | Moves the test of a loop to its end, with a copy in front. If there are several ways back to the test, they meet there first. |
 | `scalar-replacement` | Replaces an object by its fields if it never leaves the function. |
+| `string-equality` | Compares a string with a literal in place: first the length, then the bytes. Only for a longer literal of the same length it still calls the runtime. |
 | `jump-threading` | Skips a test for control that comes from where its outcome is known. |
 | `string-building` | Lets a loop that appends to a string write into one buffer, and makes the string at the end. |
 | `licm` | Moves work out of loops. |

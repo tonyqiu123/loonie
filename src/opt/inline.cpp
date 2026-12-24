@@ -169,15 +169,7 @@ class Inliner {
       args.erase(args.begin());
     }
 
-    // What follows the call moves to a block of its own.
-    Block* after = function.addBlock();
-    after->instrs.assign(block->instrs.begin() + at + 1, block->instrs.end());
-    block->instrs.resize(at);
-    for (Instr* instr : after->instrs) instr->block = after;
-    after->succs = std::move(block->succs);
-    block->succs.clear();
-    for (Block* succ : after->succs) std::ranges::replace(succ->preds, block, after);
-
+    Block* after = splitAt(function, block, at);
     int site = static_cast<int>(function.inlineSites.size());
     function.inlineSites.push_back({callee.index, call->loc, call->inlinedAt});
     int firstNested = site + 1;

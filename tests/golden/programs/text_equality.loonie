@@ -1,0 +1,70 @@
+// Compiled code compares with a literal in place: the length, and the bytes of a short one.
+// Every literal here meets texts that are the same, shorter, longer, or differ in one byte.
+fn which(text: string) -> string {
+  return match text {
+    "" => "nothing",
+    "a" => "one",
+    "if" => "two",
+    "é" => "two bytes above 127",
+    "let" => "three",
+    "else" => "four",
+    "while" => "five",
+    "return" => "six",
+    _ => "something else",
+  };
+}
+for text in [
+  "",
+  "a",
+  "b",
+  "if",
+  "it",
+  "of",
+  "é",
+  "è",
+  "let",
+  "lit",
+  "bet",
+  "les",
+  "else",
+  "elsf",
+] {
+  print(text, "is", which(text));
+}
+for text in ["while", "whale", "whil", "whiles", "return", "Return", "returns", "\0", "a\0"] {
+  print(len(text), "is", which(text));
+}
+
+// Texts that are parts of others, or that have just been made.
+let line = "if else while return";
+let found: [string] = [];
+for from in 0..len(line) {
+  for to in from..len(line) + 1 {
+    let word = which(line[from..to]);
+    if word != "something else" && word != "nothing" { push(found, line[from..to]); }
+  }
+}
+print(found);
+print(which("el" + "se"), which("wh" + "i" + "le"), which(str(1)));
+
+// The literal on the left, `!=`, and the result as a value.
+fn count(words: [string]) -> int {
+  let n = 0;
+  for word in words {
+    if "x" == word { n += 1; }
+    if word != "yes" { n += 10; }
+    let isLong = word == "a long literal";
+    if isLong || "" == word { n += 100; }
+  }
+  return n;
+}
+print(count(["x", "yes", "a long literal", "a long Literal", "", "no"]));
+
+// In the condition of a loop, and where the outcome is known.
+let steps = 0;
+let state = "start";
+while state != "end" {
+  steps += 1;
+  state = if state == "start" { "middle" } else { "end" };
+}
+print(steps, "same" == "same", "same" == "some");

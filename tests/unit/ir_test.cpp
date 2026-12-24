@@ -723,7 +723,7 @@ TEST(constants_stay_in_front_of_a_loop) {
   const native::Target& target = native::arm64(native::Target::System::Linux);
   native::MFunction f = selected(
       "fn f(words: [string], n: int) -> int { for i, w in words {\n"
-      "if len(w) == n { return i; } if w == \"text\" { n -= 1; } } return n; }"
+      "if len(w) == n { return i; } if w == \"longer text\" { n -= 1; } } return n; }"
       " print(f([], 1)); print(f([\"a\"], 2));", target);
   native::allocateRegisters(f, target);
   size_t inLoop = 0, elsewhere = 0;
@@ -868,6 +868,27 @@ TEST(coalesce_loop_variable) {
   CHECK(f.blocks[1].phis.empty());
   CHECK_EQ(f.blocks[1].instrs[1].def, f.blocks[1].instrs[1].a);
   CHECK_EQ(f.blocks[0].instrs[0].def, f.blocks[1].instrs[1].def);
+}
+
+TEST(equality_with_a_literal_happens_in_place) {
+  auto counts = [](const std::string& test) {
+    std::string dump = dumpOf("fn f(s: string, t: string) -> bool { return " + test + "; }", "f");
+    auto count = [&](const std::string& what) {
+      int n = 0;
+      for (size_t at = 0; (at = dump.find(what, at)) != std::string::npos; ++at) ++n;
+      return n;
+    };
+    return std::format("{} lengths, {} bytes, {} calls", count("= string.len"),
+                       count("= string.byte"), count("runtime StringEqual"));
+  };
+  CHECK_EQ(counts("s == \"\""), "1 lengths, 0 bytes, 0 calls");
+  CHECK_EQ(counts("s == \"abcd\""), "1 lengths, 4 bytes, 0 calls");
+  CHECK_EQ(counts("\"abc\" != s"), "1 lengths, 3 bytes, 0 calls");
+  CHECK_EQ(counts("s == \"abcde\""), "1 lengths, 0 bytes, 1 calls");
+  // The length is only read once.
+  CHECK_EQ(counts("s == \"abcde\" || s == \"vwxyz!\""), "1 lengths, 0 bytes, 2 calls");
+  CHECK_EQ(counts("s == t"), "0 lengths, 0 bytes, 1 calls");
+  CHECK_EQ(counts("\"ab\" == \"ac\""), "0 lengths, 0 bytes, 0 calls");
 }
 
 TEST(ir_inverse_replaces_a_division) {

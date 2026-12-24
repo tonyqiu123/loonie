@@ -193,9 +193,17 @@ class Numbering {
 
   // Constant strings are known at compile time.
   Instr* readString(const Instr& instr, const MakeConst& makeConst) const {
-    if (instr.op != Op::StringLen && instr.op != Op::StringByte) return nullptr;
+    bool compares = instr.op == Op::Runtime &&
+                    static_cast<runtime::Fn>(instr.imm) == runtime::Fn::StringEqual;
+    if (!compares && instr.op != Op::StringLen && instr.op != Op::StringByte) return nullptr;
     if (instr.args[0]->op != Op::String) return nullptr;
-    const std::string& text = function_.module->strings[instr.args[0]->imm];
+    const std::vector<std::string>& strings = function_.module->strings;
+    const std::string& text = strings[instr.args[0]->imm];
+    if (compares) {
+      const Instr* other = instr.args[1];
+      if (other->op != Op::String) return nullptr;
+      return makeConst(Ty::I64, text == strings[other->imm] ? 1 : 0);
+    }
     if (instr.op == Op::StringLen) return makeConst(Ty::I64, std::ssize(text));
     const Instr* index = instr.args[2];
     // An index out of range is behind a check that fails.

@@ -357,15 +357,8 @@ class Builder {
   void build(const Append& append) {
     at_ = append.concat;
     output_ = append.concat->block;
-    // What follows moves to a block of its own.
-    Block* after = function_.addBlock();
     auto position = std::ranges::find(output_->instrs, append.concat);
-    after->instrs.assign(position + 1, output_->instrs.end());
-    output_->instrs.erase(position, output_->instrs.end());
-    for (Instr* instr : after->instrs) instr->block = after;
-    after->succs = std::move(output_->succs);
-    output_->succs.clear();
-    for (Block* succ : after->succs) std::ranges::replace(succ->preds, output_, after);
+    Block* after = splitAt(function_, output_, position - output_->instrs.begin());
 
     Parts parts = parts_.at(append.concat->args[0]);
     for (Instr* piece : append.pieces) add(parts, piece);

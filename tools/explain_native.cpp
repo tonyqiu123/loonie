@@ -38,6 +38,8 @@ constexpr std::array kPassNotes = {
                               "round. A copy of the test stays in front."},
     PassNote{"scalar-replacement", "Objects that never leave the function are replaced by their "
                                    "contents, so they need no memory."},
+    PassNote{"string-equality", "A comparison with a text looks at the length first, which nearly "
+                                "always settles it, and at the bytes of a short text."},
     PassNote{"jump-threading", "Where the way here settles a test, control goes straight on to "
                                "the right side."},
     PassNote{"string-building", "A loop that only appends to a string writes into one buffer. The "
