@@ -1,5 +1,7 @@
 #include <algorithm>
 #include <iostream>
+#include <iterator>
+#include <set>
 
 #include "ir/dominators.h"
 #include "ir/ir.h"
@@ -8,6 +10,7 @@
 #include "native/coalesce.h"
 #include "native/regalloc.h"
 #include "native/select.h"
+#include "opt/pipeline.h"
 #include "opt/strength.h"
 #include "test.h"
 #include "tree.h"
@@ -134,6 +137,119 @@ TEST(ir_mem2reg_makes_no_phi_for_a_dead_variable) {
       "fn f(a: int) -> int { let x = 1; if a > 0 { x = 2; print(a); } return a; } print(f(1));",
       "f");
   CHECK(dump.find("phi") == std::string::npos);
+}
+
+namespace {
+size_t count(const std::string& text, std::string_view word) {
+  size_t n = 0;
+  for (size_t at = 0; (at = text.find(word, at)) != std::string::npos; ++at) ++n;
+  return n;
+}
+}  // namespace
+
+namespace {
+// The function f after some passes only, and without what nobody uses.
+std::string dumpAfter(std::set<std::string> passes, const std::string& text) {
+  passes.insert("dce");
+  native::BuildOptions options;
+  options.passes.verify = true;
+  std::ranges::set_difference(
+      opt::passNames(), passes,
+      std::inserter(options.passes.disabled, options.passes.disabled.end()));
+  Session session({}, std::cout);
+  auto module = native::compileToIr(session, session.add("test", text), options);
+  for (const auto& function : module->functions) {
+    if (function->name != "f") continue;
+    std::string out;
+    for (const ir::Line& line : ir::describe(*function)) out += line.text + "\n";
+    return out;
+  }
+  throw std::runtime_error("there is no function f");
+}
+
+std::string numbered(const std::string& function) {
+  return dumpAfter({"gvn"}, "struct P { x: int, y: int } fn change(p: P) { p.x = 7; } " + function);
+}
+}  // namespace
+
+TEST(gvn_calculates_once) {
+  std::string dump = numbered("fn f(a: int, b: int) -> int { return a * b ^ (b * a + 1); }");
+  CHECK_EQ(count(dump, "= mul "), 1u);
+  // What only one of two ways calculates is not there on the other one.
+  dump = numbered("fn f(a: int, b: int) -> int { if a > b { print(a * b); } return a * b; }");
+  CHECK_EQ(count(dump, "= mul "), 2u);
+  // But what comes in front of both is.
+  dump = numbered("fn f(a: int, b: int) -> int { let c = a * b; if a > b { print(a * b); }"
+                  " return a * b - c / 2; }");
+  CHECK_EQ(count(dump, "= mul "), 1u);
+}
+
+TEST(gvn_reads_memory_once) {
+  auto reads = [](const std::string& body) {
+    return count(numbered("fn f(p: P, q: P) -> int { " + body + " }"), "= field.get P.x");
+  };
+  CHECK_EQ(reads("return p.x * 3 ^ p.x;"), 1u);
+  CHECK_EQ(reads("p.x = q.y; return p.x;"), 0u);               // it was just written
+  CHECK_EQ(reads("let a = p.x; p.y = 1; return a * 3 ^ p.x;"), 1u);  // another field
+  // Both could be the same object, and a function can write to all it gets.
+  CHECK_EQ(reads("let a = p.x; q.x = 1; return a ^ p.x;"), 2u);
+  CHECK_EQ(reads("let a = p.x; change(q); return a ^ p.x;"), 2u);
+  // The first round reads what was there before the loop, the second one does not.
+  CHECK_EQ(reads("let a = p.x; for i in 0..9 { a = a * 3 ^ p.x; q.x = i; } return a;"), 2u);
+  CHECK_EQ(reads("let a = p.x; for i in 0..9 { a = a * 3 ^ p.x; q.y = i; } return a;"), 1u);
+  // One of two ways writes.
+  CHECK_EQ(reads("let a = p.x; if a > 3 { q.x = 1; } return a ^ p.x;"), 2u);
+}
+
+TEST(gvn_checks_once) {
+  auto checks = [](const std::string& body, const std::string& check) {
+    return count(numbered("fn f(xs: [int], i: int) -> int { " + body + " }"), "= check." + check);
+  };
+  CHECK_EQ(checks("return xs[i] ^ xs[i] * 3;", "index"), 1u);
+  CHECK_EQ(checks("let a = xs[i]; xs[i] = 4; return a ^ xs[i];", "index"), 1u);
+  CHECK_EQ(checks("let a = xs[i]; pop(xs); return a ^ xs[i];", "index"), 2u);  // it is shorter now
+  CHECK_EQ(checks("return 100 / i ^ 101 % i;", "nonzero"), 1u);
+  CHECK_EQ(checks("if i != 0 { return 100 / i; } return 0;", "nonzero"), 0u);
+  CHECK_EQ(checks("if i == 0 { return 100 / i; } return 0;", "nonzero"), 1u);
+  CHECK_EQ(checks("if i != 1 { return 100 / i; } return 0;", "nonzero"), 1u);
+}
+
+// x would only change if it had changed before. A pass that needs a proof for each step in turn
+// cannot see that, one that believes it until something speaks against it can.
+TEST(sccp_constant_in_a_loop) {
+  std::string text = "fn f(n: int) -> int { let x = 1; for i in 0..n { if x != 1 { x = i; } }"
+                     " return x; }";
+  auto returnsPhi = [](const std::string& dump) { return count(dump, "= phi ") > 1; };
+  CHECK(returnsPhi(dumpAfter({"gvn", "simplify-cfg"}, text)));
+  std::string dump = dumpAfter({"sccp", "simplify-cfg"}, text);
+  CHECK(!returnsPhi(dump));  // only i is left
+  CHECK_EQ(count(dump, "branch "), count(dumpAfter({"simplify-cfg"}, "fn f(n: int) -> int {"
+                                                   " for i in 0..n { } return 1; }"), "branch "));
+}
+
+TEST(sccp_follows_only_ways_that_are_taken) {
+  auto after = [](const std::string& body) {
+    return dumpAfter({"sccp", "simplify-cfg"}, "fn f(n: int) -> int { " + body + " }");
+  };
+  std::string dump = after("let a = 6; let b = 1; if a * 7 == 42 { b = 2; } else { b = n; }"
+                           " return b * 10;");
+  CHECK_EQ(count(dump, "branch "), 0u);
+  CHECK_EQ(count(dump, "= const 20"), 1u);
+  // Both ways lead to the same number, whichever is taken.
+  dump = after("let b = 0; if n > 3 { b = 2; print(n); } else { b = 1 + 1; } return b * 10;");
+  CHECK_EQ(count(dump, "branch "), 1u);
+  CHECK_EQ(count(dump, "= const 20"), 1u);
+  dump = after("let b = 0; if n > 3 { b = 2; print(n); } else { b = 3; } return b * 10;");
+  CHECK_EQ(count(dump, "= mul "), 1u);
+}
+
+// The error has to come when the program runs, and only if it gets there.
+TEST(sccp_leaves_checks_that_fail) {
+  std::string dump = dumpAfter({"sccp", "simplify-cfg"},
+                               "fn f(n: int) -> int { let zero = 0; if n > 3 { return 5 / zero; }"
+                               " return 5 / (zero + 5); }");
+  CHECK_EQ(count(dump, "= check.nonzero "), 1u);
+  CHECK_EQ(count(dump, "= const 1\n"), 1u);
 }
 
 namespace {
@@ -343,14 +459,6 @@ TEST(strings_that_are_made_every_time) {
   CHECK(makesStrings("fn f(n: int) -> string { let t = \"\"; for i in 0..n { t = \"a\" + t; }"
                      " return t; }"));
 }
-
-namespace {
-size_t count(const std::string& text, std::string_view word) {
-  size_t n = 0;
-  for (size_t at = 0; (at = text.find(word, at)) != std::string::npos; ++at) ++n;
-  return n;
-}
-}  // namespace
 
 // `find` tells by its result which way it took, and the caller asks for it again.
 TEST(threading_result_of_an_inlined_function) {
