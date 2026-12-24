@@ -45,7 +45,7 @@ std::vector<std::string> testsIn(const Source& source) {
 std::string errorsIn(const Source& source) {
   Session session({}, std::cout);
   try {
-    session.compile(session.add(source.name, source.text));
+    session.compile(session.add(source.name, source.text, source.directory));
     return "";
   } catch (const CompileError& error) {
     return format(error, session.program().sources);
@@ -73,7 +73,7 @@ bool runTest(const Source& source, const std::string& name) {
   auto start = std::chrono::steady_clock::now();
   try {
     Session session({}, printed);
-    session.run(session.add(source.name, std::move(program)));
+    session.run(session.add(source.name, std::move(program), source.directory));
   } catch (const RuntimeError& e) {
     error = e.format();
   }

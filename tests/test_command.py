@@ -13,34 +13,35 @@ FILES = {
     "stack_test.loonie": """\
 let items = [1, 2];
 
-fn check(ok: bool) { if !ok { print([0][1]); } }
-
 fn testPush() {
   push(items, 3);
-  check(len(items) == 3);
+  assert(len(items) == 3);
 }
 
-fn testStartsFresh() { check(len(items) == 2); }
+fn testStartsFresh() { assert(len(items) == 2); }
 
 fn testPops() {
   print("popped", pop(items));
-  check(len(items) == 2);
+  assert(len(items) == 2);
 }
 
-fn testNumber(n: int) { check(false); }
+fn testNumber(n: int) { assert(false); }
 """,
     "type_test.loonie": "fn testNothing() { let x: int = true; }\n",
+    "import_test.loonie": "import lib.numbers;\nfn testTwice() { assert(numbers.twice(2) == 4); }\n",
     # Not a test file, so it only runs when it is named.
     "other.loonie": "fn testOther() {}\n",
 }
 
 FOLDER = """\
+DIR/import_test.loonie
+  ok      testTwice (T ms)
 DIR/stack_test.loonie
   ok      testPush (T ms)
   ok      testStartsFresh (T ms)
   FAILED  testPops (T ms)
     popped 2
-    runtime error: index 1 is out of range for an array of length 1
+    runtime error: assertion failed
 """
 
 TYPE_ERROR = """\
@@ -65,12 +66,13 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         for name, text in FILES.items():
             (pathlib.Path(folder) / name).write_text(text)
+        (pathlib.Path(folder) / "lib").mkdir()
+        (pathlib.Path(folder) / "lib/numbers.loonie").write_text("fn twice(n: int) -> int { return 2 * n; }\n")
 
         code, output = run(loonie, folder, folder)
         expect(code == 1 and output.startswith(FOLDER) and TYPE_ERROR in output, output)
-        expect(output.endswith("2 passed, 2 failed\n") and "other" not in output, output)
-        # The trace leads from the failed check to the test.
-        expect("at check (" in output and "at testPops (" in output, output)
+        expect(output.endswith("3 passed, 2 failed\n") and "other" not in output, output)
+        expect("assert(len(items) == 2);" in output and "at testPops (" in output, output)
 
         code, output = run(loonie, folder, "--filter", "Push", f"{folder}/stack_test.loonie")
         expect(code == 0 and output.endswith("1 passed, 0 failed\n"), output)
