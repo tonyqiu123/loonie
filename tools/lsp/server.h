@@ -46,6 +46,7 @@ class Server {
   void publish(const std::string& uri, Json diagnostics);
 
   std::function<void(const Json&)> send_;
+  std::string root_;  // the folder that is open in the editor, with a / at its end, or ""
   std::map<std::string, Document> documents_;  // by URI
   bool shutDown_ = false;
   bool done_ = false;

@@ -706,7 +706,7 @@ A second search in the server would be a second set of rules for scopes, methods
 variants, and some day the two would disagree. Completion uses the same trick from the other
 side: it puts a name that does not exist at the cursor, and the names that the checker would
 suggest are the ones that can stand there ([`Json completions`
-tools/lsp/completion.cpp:107](../tools/lsp/completion.cpp#L107)).
+tools/lsp/completion.cpp:125](../tools/lsp/completion.cpp#L125)).
 
 **49. Can a rename break a program?**
 Two declarations can end up with the same name, and then the program may still compile and do

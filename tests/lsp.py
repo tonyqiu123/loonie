@@ -86,6 +86,31 @@ def imports(server):
         expect(error["message"].startswith("lib/units.loonie:2: "), answer)
 
 
+def imports_from_a_subfolder(command):
+    """An open file is not always the main one. Imports are found up to the open folder."""
+    with tempfile.TemporaryDirectory(prefix="loonie lsp ") as name:
+        folder = pathlib.Path(name).resolve()
+        (folder / "lib").mkdir()
+        library = folder / "lib/units.loonie"
+        library.write_text("// Units.\n\nfn half(x: int) -> int { return x / 2; }\n")
+        document = {"uri": (folder / "lib/more.loonie").as_uri()}
+        text = "import lib.units;\nfn quarter(x: int) -> int { return units.half(units.half(x)); }\n"
+        server = Server(command)
+        server.send(request(1, "initialize", rootUri=folder.as_uri(), capabilities={}))
+        server.receive()
+        server.send(notification("textDocument/didOpen", textDocument={**document, "text": text}))
+        answer = server.receive()
+        expect(answer["params"]["diagnostics"] == [], answer)
+        on_module = {"textDocument": document, "position": {"line": 1, "character": 37}}
+        server.send(request(2, "textDocument/definition", **on_module))
+        answer = server.receive()
+        expect(answer["result"]["uri"] == library.as_uri(), answer)
+        server.send(request(3, "textDocument/hover", **on_module))
+        answer = server.receive()
+        expect(answer["result"]["contents"]["value"].endswith("```\nUnits.\n"), answer)
+        server.finish()
+
+
 def main():
     # Somebody who tries it by hand should not be left waiting.
     usage = subprocess.run([sys.argv[1], "lsp", "--help"], capture_output=True, text=True,
@@ -115,6 +140,7 @@ def main():
     expect(answer["id"] == 2 and answer["result"] is None, answer)
 
     imports(server)
+    imports_from_a_subfolder(sys.argv[1])
 
     server.send(request(3, "shutdown") + notification("exit"))
     answer = server.receive()

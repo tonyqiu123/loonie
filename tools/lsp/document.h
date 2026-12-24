@@ -19,7 +19,8 @@ class Refusal : public std::runtime_error {
 
 class Document {
  public:
-  Document(std::string uri, std::string text);
+  // `root` is the folder that is open in the editor, with a / at its end, or "".
+  Document(std::string uri, std::string text, const std::string& root);
   Document(const Document&) = delete;
   Document& operator=(const Document&) = delete;
 
@@ -45,6 +46,8 @@ class Document {
   Word wordAt(const Json& position) const;
   // Null for a file that is not on disk, such as those of the standard library.
   Json location(Loc loc) const;
+  // What the program says about it in a comment, or "".
+  std::string commentOn(const Declared& declared) const;
   // Every place in this file with a name for this declaration, in order.
   std::vector<Loc> placesOf(const Declared& declared) const;
   Loc inThisFile(const Diagnostic& error) const;

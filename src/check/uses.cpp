@@ -66,11 +66,17 @@ void Checker::recordType(const Declaration& decl) {
   std::string inside;
   std::string name = decl.name + listOf(decl.typeParams);
   if (decl.structure) {
+    bool hasPrivate = false;
     for (const FieldInfo& field : decl.gives->fields) {
       std::string text = std::format("{}: {}", field.name, field.type->name);
       record(Kind::Field, {field.loc, field.name}, std::format("{}.{}", decl.name, text));
-      inside += (inside.empty() ? " " : ", ") + text;
+      if (field.name.starts_with('_')) {
+        hasPrivate = true;
+      } else {
+        inside += (inside.empty() ? " " : ", ") + text;
+      }
     }
+    if (hasPrivate) inside += inside.empty() ? " ..." : ", ...";
     record(Kind::Struct, {decl.loc, decl.name}, std::format("struct {} {{{} }}", name, inside));
     return;
   }

@@ -10,6 +10,7 @@
 #include "check/builtins.h"
 #include "lsp/analysis.h"
 #include "lsp/positions.h"
+#include "standard_library.h"
 #include "syntax/lexer.h"
 
 // The checker knows what exists wherever it finds a name that does not, because it suggests
@@ -23,8 +24,8 @@ constexpr std::array kUnknownNames = {"loonie_completes_this", "Loonie_completes
 
 // Numbers from the protocol.
 enum class ItemKind {
-  Method = 2, Function = 3, Field = 5, Variable = 6, Interface = 8, Enum = 13, Keyword = 14,
-  EnumMember = 20, Constant = 21, Struct = 22, TypeParameter = 25,
+  Method = 2, Function = 3, Field = 5, Variable = 6, Interface = 8, Module = 9, Enum = 13,
+  Keyword = 14, EnumMember = 20, Constant = 21, Struct = 22, TypeParameter = 25,
 };
 
 ItemKind itemKind(Declared::Kind kind) {
@@ -39,6 +40,7 @@ ItemKind itemKind(Declared::Kind kind) {
     case Declared::Kind::Field: return ItemKind::Field;
     case Declared::Kind::Interface: return ItemKind::Interface;
     case Declared::Kind::TypeParameter: return ItemKind::TypeParameter;
+    case Declared::Kind::Module: return ItemKind::Module;
   }
   return ItemKind::Variable;
 }
@@ -78,8 +80,10 @@ std::vector<std::string> endings(std::string_view line) {
 using Items = std::map<std::string, Json>;
 
 // What the checker would have suggested for `unknown`, written in place of the word between
-// `begin` and `end`. Nothing if this makes no sense there, as in a comment.
-Items suggestions(const Source& source, size_t begin, size_t end, const std::string& unknown) {
+// `begin` and `end`. Nothing if this makes no sense there, as in a comment. A name that is no
+// member of something can also be the one of a module.
+Items suggestions(const Source& source, size_t begin, size_t end, const std::string& unknown,
+                  bool isMember) {
   Source changed = source;
   changed.text.replace(begin, end - begin, unknown);
   Analysis analysis = analyze(changed);
@@ -99,6 +103,20 @@ Items suggestions(const Source& source, size_t begin, size_t end, const std::str
                          declaration.file == analysis.file ? '0' : '1');
     }
   }
+  for (const auto& [place, declared] : analysis.uses.declarations) {
+    if (isMember || declared.kind != Declared::Kind::Module) continue;
+    items[declared.name] = item(declared.name, ItemKind::Module, declared.text, '0');
+  }
+  return items;
+}
+
+// What can follow `import std.`
+Items standardModules() {
+  Items items;
+  for (const StandardFile& file : standardFiles()) {
+    std::string name(file.name);
+    if (!isPrelude(file)) items[name] = item(name, ItemKind::Module, "import std." + name, '0');
+  }
   return items;
 }
 
@@ -110,9 +128,10 @@ Json completions(const Source& source, size_t begin, size_t end) {
   bool isMember = line.ends_with('.');
 
   Items items;
+  if (line == "import std.") items = standardModules();
   for (std::string unknown : std::span(kUnknownNames).first(isMember ? 2 : 1)) {
     for (const std::string& ending : endings(line)) {
-      Items found = suggestions(source, begin, end, unknown + ending);
+      Items found = suggestions(source, begin, end, unknown + ending, isMember);
       if (found.empty()) continue;
       items.merge(found);
       break;

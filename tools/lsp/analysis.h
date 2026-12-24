@@ -1,6 +1,7 @@
 // Everything the compiler can say about one version of a file.
 #pragma once
 
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -18,6 +19,8 @@ struct Analysis {
   Uses uses;
   Sources sources;  // this file, the ones that it imports, and the prelude
   int file = 0;     // the number of this one
+  // From the name of a module, where it is imported, to the number of its file.
+  std::map<Place, int> modules;
 
   // Where the name at this place is declared, which can be the place itself. Null if
   // there is no name, or if it means nothing.

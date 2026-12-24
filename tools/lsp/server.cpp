@@ -1,6 +1,7 @@
 #include "lsp/server.h"
 
 #include "format.h"
+#include "lsp/uri.h"
 
 namespace loonie::lsp {
 namespace {
@@ -55,7 +56,9 @@ void Server::handle(const Json& message) {
 
 // --- Starting and stopping ---
 
-Json Server::initialize(const Json&) {
+Json Server::initialize(const Json& params) {
+  if (params["rootUri"].isString()) root_ = pathOf(params["rootUri"].asString());
+  if (!root_.empty() && !root_.ends_with('/')) root_ += '/';
   constexpr int kFullText = 1;  // the editor sends the whole text after a change
   return Json::Object{{"capabilities",
                        Json::Object{{"textDocumentSync", kFullText},
@@ -89,7 +92,7 @@ const Document* Server::document(const Json& params) const {
 
 void Server::open(const std::string& uri, std::string text) {
   documents_.erase(uri);
-  auto [entry, _] = documents_.try_emplace(uri, uri, std::move(text));
+  auto [entry, _] = documents_.try_emplace(uri, uri, std::move(text), root_);
   publish(uri, entry->second.diagnostics());
 }
 

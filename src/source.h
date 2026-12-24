@@ -48,6 +48,8 @@ class Sources {
   std::shared_ptr<const Source> add(std::string name, std::string text,
                                     std::string directory = "");
   std::shared_ptr<const Source> operator[](int file) const { return all_.at(file); }
+  auto begin() const { return all_.begin(); }
+  auto end() const { return all_.end(); }
 
  private:
   std::vector<std::shared_ptr<const Source>> all_;

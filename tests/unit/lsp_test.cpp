@@ -251,6 +251,26 @@ TEST(lsp_rename_refused) {
   CHECK_EQ(renamed("let a = 1 |+ 2;", "b"), "there is no name here that could be changed");
 }
 
+// The name of a file is a name like others, in expressions, types and texts.
+TEST(lsp_modules) {
+  std::string hover = hoverAt("import std.random as dice;\nfn f(r: d|ice.Random) {}");
+  CHECK_EQ(hover.substr(0, 45), "import std.random as dice\nRandom numbers. The");
+  CHECK_EQ(hoverAt("import std.math;\nlet math2 = 1;\nprint(f\"{m|ath.PI}\");").substr(0, 15),
+           "import std.math");
+  // A field is not a module.
+  CHECK_EQ(hoverAt("import std.math;\nstruct P { math: [int] }\nprint(P([1]).ma|th.len());"),
+           "P.math: [int]");
+  AtCursor at("import std.math;\nprint(math.gcd(1, 2), ma|th.PI);");
+  CHECK_EQ(showRange(at.ask("definition")["result"]["range"]), "0:11-0:15");
+  Json context = Json::Object{{"includeDeclaration", true}};
+  CHECK_EQ(placesIn(at.ask("references", {{"context", context}})["result"]),
+           "0:11-0:15 1:6-1:10 1:22-1:26");
+  CHECK_EQ(renamed("import std.random as di|ce;\nlet r = dice.Random.new(1);", "chance"),
+           "import std.random as chance;\nlet r = chance.Random.new(1);");
+  CHECK_EQ(renamed("import std.math;\nprint(m|ath.PI);", "numbers"),
+           "'math' is the name of a file. To call it something else here, write import std.math as numbers;");
+}
+
 // What the editor offers, without words of the language: "x: int, y: float"
 std::string completionsAt(const std::string& text) {
   Json answer = AtCursor(text).ask("completion");
@@ -277,6 +297,9 @@ TEST(lsp_completion) {
   CHECK_EQ(completionsAt("let a = 1;\nfn f(b: string) {\n  let a = 2.5;\n  |\n}\nlet c = 3;"),
            "a: float, b: string, fn f(b: string)");
   CHECK_EQ(completionsAt("// a comment |\nlet x = 1;"), "");
+  CHECK_EQ(completionsAt("import std.math as m;\nlet x = 1;\nprint(|);"), "import std.math as m, x: int");
+  CHECK_EQ(completionsAt("struct P { x: int, _y: int }\nfn f(p: |) {}"), "struct P { x: int, ... }");
+  CHECK(completionsAt("import std.|").starts_with("import std.heap, import std.io, "));
 }
 
 TEST(lsp_completion_of_words) {

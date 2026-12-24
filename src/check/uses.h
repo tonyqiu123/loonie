@@ -19,7 +19,7 @@ struct Place {
 
 struct Declared {
   enum class Kind { Variable, Constant, Function, Method, Struct, Enum, Variant, Field, Interface,
-                    TypeParameter };
+                    TypeParameter, Module };
   Kind kind;
   std::string name;
   std::string text;  // in the words of the language, as in fn area(self) -> float

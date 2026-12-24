@@ -16,10 +16,13 @@ namespace {
 
 constexpr int kError = 1;  // a number from the protocol
 
-Source sourceOf(const std::string& uri, std::string text) {
+// Imports are looked for next to the file and in the folders above, up to the one that its
+// name starts at. That is the open folder, because nobody knows which file is the main one.
+Source sourceOf(const std::string& uri, std::string text, const std::string& root) {
   std::string path = pathOf(uri);
-  size_t name = path.rfind('/') + 1;
-  return {path.substr(name), std::move(text), 0, path.substr(0, name)};
+  size_t folder = path.rfind('/') + 1;
+  bool isInside = !root.empty() && path.starts_with(root);
+  return {path.substr(isInside ? root.size() : folder), std::move(text), 0, path.substr(0, folder)};
 }
 
 // The page about this kind of error.
@@ -44,11 +47,19 @@ std::string commentAbove(const Source& source, int line) {
   return comment;
 }
 
+// What a file says about itself in its first lines. A comment without an empty line behind
+// it is about the first declaration.
+std::string commentAtTop(const Source& source) {
+  int line = 1;
+  while (source.line(line).starts_with("//")) ++line;
+  return source.line(line).empty() ? commentAbove(source, line) : "";
+}
+
 }  // namespace
 
-Document::Document(std::string uri, std::string text)
+Document::Document(std::string uri, std::string text, const std::string& root)
     : uri_(std::move(uri)),
-      source_(sourceOf(uri_, std::move(text))),
+      source_(sourceOf(uri_, std::move(text), root)),
       positions_(source_.text),
       analysis_(analyze(source_)) {}
 
@@ -135,18 +146,26 @@ Json Document::formatted() const {
 
 // --- One name ---
 
+std::string Document::commentOn(const Declared& declared) const {
+  switch (declared.kind) {
+    case Declared::Kind::Variable:
+    case Declared::Kind::TypeParameter:
+    case Declared::Kind::Field:
+    case Declared::Kind::Variant: return "";  // it may share its line with others
+    case Declared::Kind::Module: {
+      auto file = analysis_.modules.find(declared.loc);
+      return file == analysis_.modules.end() ? "" : commentAtTop(*analysis_.sources[file->second]);
+    }
+    default: return commentAbove(*analysis_.sources[declared.loc.file], declared.loc.line);
+  }
+}
+
 Json Document::hover(const Json& position) const {
   Word word = wordAt(position);
   const Declared* declared = analysis_.declarationOf(word.loc);
   if (!declared) return {};
   std::string text = "```loonie\n" + declared->text + "\n```";
-  using Kind = Declared::Kind;
-  bool hasOwnLine = declared->kind != Kind::Variable && declared->kind != Kind::TypeParameter &&
-                    declared->kind != Kind::Field && declared->kind != Kind::Variant;
-  if (hasOwnLine) {
-    std::string comment = commentAbove(*analysis_.sources[declared->loc.file], declared->loc.line);
-    if (!comment.empty()) text += "\n" + comment;
-  }
+  if (std::string comment = commentOn(*declared); !comment.empty()) text += "\n" + comment;
   return Json::Object{
       {"contents", Json::Object{{"kind", "markdown"}, {"value", std::move(text)}}},
       {"range", positions_.range(word.loc)}};
@@ -154,7 +173,13 @@ Json Document::hover(const Json& position) const {
 
 Json Document::definition(const Json& position) const {
   const Declared* declared = analysis_.declarationOf(wordAt(position).loc);
-  return declared ? location(declared->loc) : Json();
+  if (!declared) return {};
+  // A module leads to its file, or to the import if the file is not on disk.
+  if (auto file = analysis_.modules.find(declared->loc); file != analysis_.modules.end()) {
+    Json start = location({1, 1, 0, file->second});
+    if (!start.isNull()) return start;
+  }
+  return location(declared->loc);
 }
 
 std::vector<Loc> Document::placesOf(const Declared& declared) const {
@@ -193,6 +218,10 @@ Json Document::rename(const Json& position, const std::string& name) const {
   if (!declared) throw Refusal("there is no name here that could be changed");
   if (declared->loc.file != analysis_.file) {
     throw Refusal(std::format("'{}' is declared in another file, so rename it there", declared->name));
+  }
+  if (declared->kind == Declared::Kind::Module && declared->text.find(" as ") == std::string::npos) {
+    throw Refusal(std::format("'{}' is the name of a file. To call it something else here, write {} as {};",
+                              declared->name, declared->text, name));
   }
   std::vector<Loc> places = placesOf(*declared);
   if (std::string problem = problemWithRename(source_, analysis_, places, name); !problem.empty()) {
