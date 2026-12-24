@@ -95,8 +95,9 @@ if(EMSCRIPTEN)
   add_executable(loonie_web web/wasm.cpp)
   target_link_libraries(loonie_web PRIVATE loonie_tools)
   target_compile_options(loonie_web PRIVATE -Wno-dollar-in-identifier-extension)
+  # The stack has to be large enough for everything that the checker calls too deep.
   target_link_options(loonie_web PRIVATE -O3 -sMODULARIZE -sEXPORT_ES6 -sALLOW_MEMORY_GROWTH
-    -sSTACK_SIZE=1MB -sENVIRONMENT=web,worker,node -sEXPORTED_RUNTIME_METHODS=ccall)
+    -sSTACK_SIZE=4MB -sENVIRONMENT=web,worker,node -sEXPORTED_RUNTIME_METHODS=ccall)
   set_target_properties(loonie_web PROPERTIES OUTPUT_NAME loonie)
   return()
 endif()
