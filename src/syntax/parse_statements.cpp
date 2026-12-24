@@ -151,8 +151,11 @@ void Parser::skipToNextStatement(size_t start) {
 
 Position Parser::end() const {
   if (pos_ == 0) return begin();
-  Loc last = tokens_[pos_ - 1].loc;
-  return {last.line, last.column + last.length};
+  const Token& last = tokens_[pos_ - 1];
+  auto lines = static_cast<int>(std::ranges::count(last.text, '\n'));
+  if (lines == 0) return {last.loc.line, last.loc.column + last.loc.length};
+  auto length = static_cast<int>(last.text.size() - last.text.rfind('\n'));  // of `...`
+  return {last.loc.line + lines, length};
 }
 
 ExprPtr Parser::make(Position begin, Loc loc, ExprNode node) const {

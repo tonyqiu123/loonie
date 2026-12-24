@@ -1,0 +1,11 @@
+// Strings in backquotes mean exactly what is between them.
+let empty = ``;
+let path = `C:\temp\new "folder" {x} // no comment`;
+print(len(empty), path, len(path));
+let poem = `one
+  two
+
+three`;
+print(poem.lines(), poem == "one\n  two\n\nthree");
+print(match "a\"b" { `a"b` => "same", _ => "other" });
+print(`x`[0], f"{`y`}");

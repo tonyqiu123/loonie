@@ -1,0 +1,6 @@
+error[E102]: this string has no closing '`'
+ --> raw_string_open.loonie:1:12
+  |
+1 | let open = `it starts here
+  |            ^~~~~~~~~~~~~~~
+exit code 65

@@ -25,7 +25,8 @@ error[E101]: unexpected character 'é'
 
 ## E102: a string without an end
 
-A string has to end on the line where it starts. Use `\n` for a line break.
+A string has to end on the line where it starts. Use `\n` for a line break, or write the string
+in backquotes, which can go over several lines.
 
 ```loonie
 print("abc);
