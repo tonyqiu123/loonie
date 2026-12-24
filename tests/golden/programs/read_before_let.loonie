@@ -1,0 +1,31 @@
+// These functions run before the let statements of the variables that they mention, but
+// they do not get as far as reading them. Nothing may move the reads in front of the loops.
+print(letters(10), sum(10), fields(10));
+
+struct Box { items: [int] }
+let text = "abc";
+let numbers = [7, 8];
+let box = Box([4, 5, 6]);
+
+fn letters(rounds: int) -> int {
+  let total = 0;
+  for i in 0..rounds {
+    if i > 100 { total += len(text) + int(text[1]); }
+  }
+  return total;
+}
+fn sum(rounds: int) -> int {
+  let total = 0;
+  for i in 0..rounds {
+    if i > 100 { total += len(numbers) + numbers[1]; }
+  }
+  return total;
+}
+fn fields(rounds: int) -> int {
+  let total = 0;
+  for i in 0..rounds {
+    if i > 100 { total += len(box.items) + box.items[2]; }
+  }
+  return total;
+}
+print(letters(200), sum(200), fields(200));

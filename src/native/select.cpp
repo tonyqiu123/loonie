@@ -56,10 +56,30 @@ class Selector {
         for (size_t i = 0; i < instr->args.size(); ++i) {
           const Instr* arg = instr->args[i];
           users_[arg->id].push_back(instr);
-          const ir::Block* at = instr->op == Op::Phi ? block->preds[i] : block.get();
-          if (isSharedConstant(arg, at)) shared_.insert(arg);
         }
       }
+    }
+    for (const auto& block : source_.blocks) {
+      for (const Instr* instr : block->instrs) {
+        for (size_t i = 0; i < instr->args.size(); ++i) {
+          const Instr* arg = instr->args[i];
+          if (instr->op == Op::Phi) {
+            if (isSharedConstant(arg, block->preds[i])) shared_.insert(arg);
+          } else if (arg->isConst()) {
+            shareConstant(arg, instr);
+          }
+        }
+      }
+    }
+  }
+
+  // The code of a folded comparison is at the branches that it decides, and those can be
+  // in a loop that the comparison itself is not in.
+  void shareConstant(const Instr* constant, const Instr* user) {
+    if (isComparison(user) && isFolded(user)) {
+      for (const Instr* next : users_[user->id]) shareConstant(constant, next);
+    } else if (isSharedConstant(constant, user->block)) {
+      shared_.insert(constant);
     }
   }
 

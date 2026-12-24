@@ -1,0 +1,26 @@
+// The comparisons do not depend on the loops, so they move in front of them, but the
+// branches that they decide stay inside. The constants are too large for one instruction.
+fn floats(x: float, rounds: int) -> int {
+  let total = 0;
+  for i in 0..rounds {
+    if x == 0.1 { total += i; } else { total -= 1; }
+    if !(x < 123.456) { total += 1000; }
+  }
+  return total;
+}
+fn ints(x: int, rounds: int) -> int {
+  let total = 0;
+  for i in 0..rounds {
+    for j in 0..i {
+      if x > 81985529216486895 { total += j; } else { total -= 1; }
+      if !(x == 1311768467463790320) { total += 100; }
+    }
+  }
+  return total;
+}
+// Called like this, the functions are not copied into the script, where the arguments
+// are known and the comparisons would be done at compile time.
+let f = [floats][0];
+let g = [ints][0];
+print(f(0.1, 5), f(0.5, 5), f(500.0, 5));
+print(g(1, 5), g(1311768467463790320, 5), g(81985529216486896, 5));

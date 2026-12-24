@@ -55,6 +55,9 @@ bool canRunEarly(const Instr& instr) {
     case Op::Div:
     case Op::Mod: return instr.args[1]->isConst() || instr.args[1]->op == Op::CheckNonZero;
     case Op::FieldGet: return isNeverNil(instr.args[0]);
+    // Before its let statement a global contains null, and whatever reads through that
+    // would be moved next. Its check has to come first.
+    case Op::GlobalGet: return instr.ty != ir::Ty::Ref;
     case Op::StringByte:
     case Op::ItemGet: return instr.args[2]->op == Op::CheckIndex;
     default: return instr.has(ir::kPure | ir::kRead);

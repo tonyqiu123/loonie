@@ -427,7 +427,15 @@ class Generator:
             "fn apply<T, U>(x: T, f: fn(T) -> U) -> U { return f(x); }",
             "fn choose<T>(first: bool, a: T, b: T) -> T { if first { return a; } return [b][0]; }",
         ]
-        for _ in range(self.rng.randint(0, 3)):
+        # Some programs call a function in front of the let statements of the variables that
+        # it uses. It mentions them where it does not always get, or it would stop at once.
+        calls_early = self.rng.random() < 0.3
+        if calls_early:
+            for type_ in self.rng.sample(self.TYPES, 4):
+                name = self.fresh("v")
+                parts.append(f"let {name} = {self.expr(type_, 2)};")
+                self.declare(name, type_)
+        for _ in range(self.rng.randint(calls_early, 3)):
             if self.rng.random() < 0.5:
                 parts.append(self.statement())
             params = [(self.fresh("a"), self.rng.choice(self.TYPES)) for _ in range(self.rng.randint(0, 3))]
@@ -438,7 +446,12 @@ class Generator:
                 result = self.rng.choice([result, "T"])
             self.scopes.append([(n, t, True) for n, t in params])
             self.loops += 1
-            body = self.block(1, 4)
+            if calls_early:
+                name = self.fresh("i")
+                body = (f"for {name} in 0..3 {{ if {name} > {self.rng.randint(1, 3)} "
+                        f"{{ {self.block(1, 3)} }} }}")
+            else:
+                body = self.block(1, 4)
             value = params[-1][0] if result == "T" else self.expr(result, 2)
             self.loops -= 1
             self.scopes.pop()
@@ -447,6 +460,13 @@ class Generator:
             parts.append(f"fn {name}{'<T>' if is_generic else ''}({signature}) -> {result} "
                          f"{{ {body} return {value}; }}")
             self.functions.append((name, [t for _, t in params], result))
+        if calls_early:
+            scopes, self.scopes = self.scopes, [[]]
+            functions, self.functions = self.functions, []
+            name, params, _ = self.rng.choice(functions)
+            arguments = ", ".join(self.expr("int" if t == "T" else t, 1) for t in params)
+            self.scopes, self.functions = scopes, functions
+            parts.insert(0, f"print({name}({arguments}));")
         parts += [self.statement() for _ in range(self.rng.randint(3, 12))]
         return "\n".join(parts) + "\n"
 
