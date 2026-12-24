@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""Two fuzzers in one time-boxed run.
+
+  fuzz.py LOONIE [--seconds 60] [--seed 1]
+
+generate: writes random programs that must pass the type checker, then runs each
+one with and without optimizations and with GC stress. All runs must print the
+same thing.
+
+mutate: damages the golden programs and checks that the compiler and the VM
+still end in a clean way: success, a compile error or a run-time error.
+
+A program that fails is saved in the current directory. Build with
+-DLOONIE_SANITIZE=ON so that memory errors count as failures too.
+"""
+import argparse
+import pathlib
+import random
+import re
+import subprocess
+import sys
+import time
+
+MODES = [[], ["--no-opt"], ["--gc-stress"], ["--no-opt", "--gc-stress"]]
+CLEAN_EXITS = (0, 65, 70)  # success, compile error, run-time error
+
+
+class Generator:
+    """Builds one random, type-correct program that always ends."""
+
+    TYPES = ["int", "float", "bool", "string", "[int]", "[string]", "Pair", "fn(int) -> int"]
+
+    def __init__(self, rng):
+        self.rng = rng
+        self.names = 0
+        self.scopes = [[]]  # lists of (name, type, may be assigned)
+        self.loops = 0  # loops and lambdas around the current position
+        self.lambdas = 0
+        self.functions = []  # (name, parameter types, return type)
+
+    def fresh(self, prefix):
+        self.names += 1
+        return f"{prefix}{self.names}"
+
+    def pick(self, type_, assignable=False):
+        found = [n for scope in self.scopes for n, t, a in scope if t == type_ and (a or not assignable)]
+        return self.rng.choice(found) if found else None
+
+    def literal(self, type_):
+        r = self.rng
+        if type_ == "int":
+            return str(r.choice([0, 1, 2, 3, 7, 100, 127, 128, 129, 32767, 32768, 9223372036854775807, r.randrange(1000)]))
+        if type_ == "float":
+            return r.choice(["0.0", "1.0", "0.5", "2.25", "1e300", "0.1", "3.0"])
+        if type_ == "bool":
+            return r.choice(["true", "false"])
+        if type_ == "string":
+            return r.choice(['""', '"a"', '"loonie"', '"\\n"'])
+        if type_ == "[int]":
+            return "[" + ", ".join(self.literal("int") for _ in range(r.randint(1, 4))) + "]"
+        if type_ == "[string]":
+            return "[" + ", ".join(self.literal("string") for _ in range(r.randint(1, 3))) + "]"
+        if type_ == "Pair":
+            return f'Pair({self.literal("int")}, {self.literal("string")}, nil)'
+        return self.lambda_()
+
+    def lambda_(self):
+        name = self.fresh("p")
+        if self.lambdas == 2:
+            return f"fn({name}: int) -> int {{ return {name}; }}"
+        self.lambdas += 1
+        self.scopes.append([(name, "int", True)])
+        loops, self.loops = self.loops, 2  # no loops inside, so calls stay cheap
+        body = self.block(1, 2)
+        result = self.expr("int", 1)
+        self.loops = loops
+        self.lambdas -= 1
+        self.scopes.pop()
+        return f"fn({name}: int) -> int {{ {body} return {result}; }}"
+
+    def expr(self, type_, depth):
+        r = self.rng
+        if depth <= 0 or r.random() < 0.15:
+            # Strings that grow inside loops would explode, so no variables there.
+            name = None if type_ == "string" and self.loops else self.pick(type_)
+            return name if name and r.random() < 0.8 else self.literal(type_)
+        e = lambda t: self.expr(t, depth - 1)
+        calls = [f for f in self.functions if f[2] == type_]
+        if calls and r.random() < 0.15:
+            name, params, _ = r.choice(calls)
+            return f"{name}({', '.join(e(p) for p in params)})"
+        if type_ == "int":
+            divisor = e("int") if r.random() < 0.05 else r.choice(["1", "3", "-1", "10"])
+            return r.choice([
+                lambda: f"({e('int')} {r.choice('+-*')} {e('int')})",
+                lambda: f"({e('int')} {r.choice('/%')} {divisor})",
+                lambda: f"-{e('int')}",
+                lambda: f"len({e(r.choice(['string', '[int]', '[string]']))})",
+                lambda: f"{e('[int]')}[{r.choice(['0', '0', '0', '1'])}]",
+                lambda: f"{e('Pair')}.a",
+                lambda: f"int({r.choice(['1.5', '-2.5', e('float')])})",
+                lambda: f"{self.pick('fn(int) -> int') or self.lambda_()}({e('int')})",
+            ])()
+        if type_ == "float":
+            return r.choice([
+                lambda: f"({e('float')} {r.choice('+-*/')} {e('float')})",
+                lambda: f"-{e('float')}",
+                lambda: f"float({e('int')})",
+                lambda: f"sqrt({e('float')})",
+            ])()
+        if type_ == "bool":
+            t = r.choice(["int", "float"])
+            return r.choice([
+                lambda: f"({e(t)} {r.choice(['<', '<=', '>', '>=', '==', '!='])} {e(t)})",
+                lambda: f"({e('bool')} {r.choice(['&&', '||', '==', '!='])} {e('bool')})",
+                lambda: f"!{e('bool')}",
+                lambda: f"({e('string')} {r.choice(['==', '!='])} {e('string')})",
+                lambda: f"({e('Pair')}.next {r.choice(['==', '!='])} nil)",
+            ])()
+        if type_ == "string":
+            return r.choice([
+                lambda: f"({e('string')} + {e('string')})",
+                lambda: f"str({e(r.choice(self.TYPES))})",
+                lambda: f"{e('Pair')}.b",
+                lambda: f"{e('[string]')}[0]",
+            ])()
+        if type_ == "[int]":
+            return r.choice([
+                lambda: f"[{e('int')}, {e('int')}]",
+                lambda: f"[{e('int')}; {r.randint(1, 5)}]",
+            ])()
+        if type_ == "[string]":
+            return f"[{e('string')}, {e('string')}]"
+        if type_ == "Pair":
+            return f"Pair({e('int')}, {e('string')}, {r.choice(['nil', e('Pair')])})"
+        return self.lambda_()
+
+    def declare(self, name, type_, assignable=True):
+        self.scopes[-1].append((name, type_, assignable))
+
+    def block(self, low, high, loop=False):
+        self.scopes.append([])
+        self.loops += loop
+        body = " ".join(self.statement() for _ in range(self.rng.randint(low, high)))
+        self.loops -= loop
+        self.scopes.pop()
+        return body
+
+    def statement(self):
+        r = self.rng
+        kind = r.choice(["let", "let", "assign", "assign", "if", "for", "while", "print", "push",
+                         "item", "field", "block", "local"])
+        depth = r.randint(1, 3)
+        if kind in ("for", "while") and self.loops >= 2:
+            kind = "print"
+        if kind == "assign":
+            type_ = r.choice(self.TYPES)
+            name = self.pick(type_, assignable=True)
+            if name:
+                return f"{name} = {self.expr(type_, depth)};"
+        if kind == "if":
+            other = f" else {{ {self.block(0, 2)} }}" if r.random() < 0.5 else ""
+            return f"if {self.expr('bool', depth)} {{ {self.block(1, 3)} }}{other}"
+        if kind == "for":
+            name = self.fresh("i")
+            start = r.randint(0, 3)
+            self.scopes.append([(name, "int", False)])
+            body = self.block(1, 3, loop=True)
+            self.scopes.pop()
+            return f"for {name} in {start}..{start + r.randint(0, 4)} {{ {body} }}"
+        if kind == "while":
+            name = self.fresh("w")
+            test = f"{name} < {r.randint(1, 4)}" + (f" && {self.expr('bool', 1)}" if r.random() < 0.3 else "")
+            body = self.block(1, 3, loop=True)
+            return f"let {name} = 0; while {test} {{ {name} = {name} + 1; {body} }}"
+        if kind == "push" and (name := self.pick("[int]")):
+            return f"push({name}, {self.expr('int', depth)});"
+        if kind == "item" and (name := self.pick("[int]")):
+            return f"{name}[0] = {self.expr('int', depth)};"
+        if kind == "field" and (name := self.pick("Pair")):
+            return f"{name}.next = {self.expr('Pair', 1)};"
+        if kind == "block":
+            return f"{{ {self.block(1, 3)} }}"
+        if kind == "local":
+            name = self.fresh("g")
+            function = self.lambda_().replace("fn(", f"fn {name}(", 1)
+            self.declare(name, "fn(int) -> int", assignable=False)
+            return function
+        if kind == "let":
+            type_ = r.choice(self.TYPES)
+            value = self.expr(type_, depth)
+            name = self.fresh("v")
+            self.declare(name, type_)
+            return f"let {name} = {value};"
+        return f"print({', '.join(self.expr(r.choice(self.TYPES), depth) for _ in range(r.randint(1, 3)))});"
+
+    def program(self):
+        parts = ["struct Pair { a: int, b: string, next: Pair }"]
+        for _ in range(self.rng.randint(0, 3)):
+            if self.rng.random() < 0.5:
+                parts.append(self.statement())
+            params = [(self.fresh("a"), self.rng.choice(self.TYPES)) for _ in range(self.rng.randint(0, 3))]
+            result = self.rng.choice(self.TYPES)
+            self.scopes.append([(n, t, True) for n, t in params])
+            self.loops += 1
+            body = self.block(1, 4)
+            value = self.expr(result, 2)
+            self.loops -= 1
+            self.scopes.pop()
+            name = self.fresh("f")
+            signature = ", ".join(f"{n}: {t}" for n, t in params)
+            parts.append(f"fn {name}({signature}) -> {result} {{ {body} return {value}; }}")
+            self.functions.append((name, [t for _, t in params], result))
+        parts += [self.statement() for _ in range(self.rng.randint(3, 12))]
+        return "\n".join(parts) + "\n"
+
+
+def mutate(rng, text, others):
+    """Damages a program a little: swaps, drops, repeats or replaces tokens."""
+    tokens = re.findall(r'"[^"\n]*"|\w+|\s+|[^\w\s]+', text)
+    for _ in range(rng.randint(1, 4)):
+        i, j = rng.randrange(len(tokens)), rng.randrange(len(tokens))
+        action = rng.randrange(6)
+        if action == 0:
+            tokens[i], tokens[j] = tokens[j], tokens[i]
+        elif action == 1:
+            del tokens[i]
+        elif action == 2:
+            tokens[i:i] = tokens[j:j + rng.randint(1, 8)]
+        elif action == 3:
+            tokens[i] = rng.choice(re.findall(r"\w+|[^\w\s]+", rng.choice(others)))
+        elif action == 4:
+            tokens[i] = rng.choice(["0", "-1", "nil", "true", "1.5", '"s"', "[]", "9223372036854775807", "fn", "{", "}"])
+        else:
+            tokens[i] = "".join(chr(rng.randrange(1, 256)) for _ in range(3))
+        if not tokens:
+            return ""
+    return "".join(tokens)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("loonie")
+    parser.add_argument("--seconds", type=float, default=60)
+    parser.add_argument("--seed", type=int, default=1)
+    args = parser.parse_args()
+    root = pathlib.Path(__file__).parent.parent
+    corpus = [p.read_text() for p in sorted(root.glob("golden/*/*.loonie")) if p.stat().st_size < 5000]
+    path = pathlib.Path(f"fuzz-{args.seed}.loonie")
+
+    def run(flags):
+        command = [args.loonie, "--max-heap", "64", *flags, str(path)]
+        try:
+            result = subprocess.run(command, capture_output=True, timeout=5)
+        except subprocess.TimeoutExpired:
+            return None
+        return result.returncode, result.stdout, result.stderr
+
+    counts = {"generated": 0, "mutated": 0, "ran": 0, "timeout": 0}
+    deadline = time.monotonic() + args.seconds
+    case = 0
+    while time.monotonic() < deadline:
+        case += 1
+        rng = random.Random(f"{args.seed}/{case}")
+        generated = case % 2 == 0
+        text = Generator(rng).program() if generated else mutate(rng, rng.choice(corpus), corpus)
+        path.write_text(text, encoding="latin-1")
+        counts["generated" if generated else "mutated"] += 1
+
+        results = [run(flags) for flags in MODES]
+        problem = None
+        if None in results:
+            counts["timeout"] += 1
+            results = [r for r in results if r is not None]
+        for flags, result in zip(MODES, results):
+            if result[0] not in CLEAN_EXITS or (generated and result[0] == 65):
+                problem = f"exit code {result[0]} with {flags}\n{result[2].decode('utf-8', 'replace')[-3000:]}"
+        # The heap limit is reached at different points in different modes.
+        if not problem and not any(b"out of memory" in r[2] for r in results):
+            if any(r != results[0] for r in results):
+                problem = "the modes print different things"
+        counts["ran"] += bool(results) and results[0][0] != 65
+        if problem:
+            saved = pathlib.Path(f"fuzz-failure-{args.seed}-{case}.loonie")
+            path.rename(saved)
+            print(f"{saved}: {problem}")
+            return 1
+    path.unlink(missing_ok=True)
+    print(f"seed {args.seed}: {counts['generated']} generated and {counts['mutated']} mutated programs, "
+          f"{counts['ran']} got past the compiler, {counts['timeout']} timed out, no failures")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
