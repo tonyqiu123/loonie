@@ -58,6 +58,9 @@ def main():
         return 0
     program = pathlib.Path(target)
     expected = program.with_suffix(".out").read_text()
+    if program.parent.name != "compile_errors" and expected.endswith("exit code 65\n"):
+        print("this program does not compile, so it tests nothing")
+        return 1
     actual = run(loonie, program, flags)
     if "--native" in flags:
         listed = (pathlib.Path(__file__).parent / "native/unsupported.txt").read_text().split()

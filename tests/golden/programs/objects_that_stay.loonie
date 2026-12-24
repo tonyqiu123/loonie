@@ -78,14 +78,13 @@ fn steps(n: int) -> float {
 }
 print(steps(3), steps(10), steps(1000));
 
-// Structs that can be nil, and one that escapes in the end.
+// Structs that can be missing, and one that escapes in the end.
 fn last(n: int) -> Point {
-  let found: Point = nil;
+  let found: Point? = None;
   for i in 0..n {
-    if i % 7 == 3 { found = Point(i, n); }
+    if i % 7 == 3 { found = Some(Point(i, n)); }
   }
-  if found == nil { return Point(-1, -1); }
-  return found;
+  return found.or(Point(-1, -1));
 }
 print(last(3), last(30));
 
@@ -106,9 +105,9 @@ print(shared(0), shared(10));
 
 // The check still stops the program at the right place.
 fn broken(n: int) -> int {
-  let p: Point = nil;
-  if n > 5 { p = Point(n, n); }
-  return p.x;
+  let p: Point? = None;
+  if n > 5 { p = Some(Point(n, n)); }
+  return p.unwrap().x;
 }
 print(broken(6));
 print(broken(5));
