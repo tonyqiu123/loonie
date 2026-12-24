@@ -1,0 +1,92 @@
+// Loops with several ways back to their test, and functions where the way without any work ends
+// in the same return as the others.
+
+// The rounds end in two places, and both change what the test reads.
+fn steps(start: int) -> int {
+  let n = start;
+  let count = 0;
+  while n != 1 {
+    count += 1;
+    if n % 2 == 0 {
+      n = n / 2;
+      continue;
+    }
+    if n > 500000000 { print("large", n); }
+    n = 3 * n + 1;
+  }
+  return count;
+}
+print(steps(1), steps(27), steps(97), steps(113383));
+
+// The values change places, but only in one kind of round.
+fn swapped(rounds: int) -> string {
+  let a = 1;
+  let b = 2;
+  let text = "";
+  while a + b < rounds {
+    if a < b {
+      let old = a;
+      a = b;
+      b = old;
+      continue;
+    }
+    text += str(a) + "," + str(b) + " ";
+    b = b + 3;
+  }
+  return text + str(a - b);
+}
+print(swapped(0));
+print(swapped(20));
+
+// The end of the inner loop is a way back to the outer one.
+fn nested(limit: int) -> int {
+  let i = 0;
+  let sum = 0;
+  while i < limit {
+    i += 1;
+    if i % 3 == 0 { continue; }
+    let j = i;
+    while j > 0 {
+      j -= 1;
+      if j % 2 == 0 { continue; }
+      if j > 7 { break; }
+      sum += j * i;
+    }
+  }
+  return sum;
+}
+print(nested(0), nested(1), nested(20));
+
+fn ackermann(m: int, n: int) -> int {
+  if m == 0 { return n + 1; }
+  if n == 0 { return ackermann(m - 1, 1); }
+  return ackermann(m - 1, ackermann(m, n - 1));
+}
+print(ackermann(0, 5), ackermann(1, 0), ackermann(2, 3), ackermann(3, 4));
+
+// Every kind of value goes through the shared return.
+fn longer(text: string, times: int) -> string {
+  let result = text;
+  if times > 0 { result = longer(text + str(times), times - 1) + "."; }
+  return result;
+}
+print(longer("a", 0), longer("b", 4));
+
+fn halved(x: float, times: int) -> float {
+  let result = x * 0.5;
+  if times > 0 { result = halved(result, times - 1) + x; }
+  return result;
+}
+print(halved(3.0, 0), halved(3.0, 5));
+
+fn countdown(n: int, seen: [int]) {
+  if n > 0 {
+    push(seen, n);
+    countdown(n - 1, seen);
+    push(seen, -n);
+  }
+}
+let seen: [int] = [];
+countdown(0, seen);
+countdown(3, seen);
+print(seen);

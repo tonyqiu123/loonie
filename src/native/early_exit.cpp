@@ -8,6 +8,8 @@
 namespace loonie::native {
 namespace {
 
+constexpr size_t kMostCopied = 4;  // instructions of a return
+
 bool needsFrame(const MInstr& instr) {
   switch (instr.op) {
     case MOp::Call:
@@ -24,33 +26,92 @@ bool needsFrame(const MBlock& block) {
   return std::ranges::any_of(block.instrs, [](const MInstr& instr) { return needsFrame(instr); });
 }
 
-// The blocks that no way from the start leads to through a frame, and that have a way to a
-// return without one.
-std::vector<bool> findEarlyBlocks(const std::vector<MBlock>& blocks) {
-  std::vector<bool> early(blocks.size());
-  auto isEarly = [&](int b) { return early[b]; };
+// The blocks that no way from the start leads to through a frame.
+std::vector<bool> findFrontBlocks(const std::vector<MBlock>& blocks) {
+  std::vector<bool> front(blocks.size());
   for (size_t b = 0; b < blocks.size(); ++b) {
     const std::vector<int>& preds = blocks[b].preds;
     // A predecessor that comes later is not marked yet, so loops are left out.
-    early[b] = preds.empty() == (b == 0) && std::ranges::all_of(preds, isEarly) &&
+    front[b] = preds.empty() == (b == 0) &&
+               std::ranges::all_of(preds, [&](int pred) { return front[pred]; }) &&
                !needsFrame(blocks[b]);
   }
+  return front;
+}
+
+// Those that have a way to a return without a frame.
+std::vector<bool> findEarlyBlocks(const std::vector<MBlock>& blocks) {
+  std::vector<bool> early = findFrontBlocks(blocks);
   for (size_t b = blocks.size(); b-- > 0;) {
     bool returns = blocks[b].instrs.back().op == MOp::Return;
-    if (!returns && std::ranges::none_of(blocks[b].succs, isEarly)) early[b] = false;
+    bool leadsToReturn =
+        std::ranges::any_of(blocks[b].succs, [&](int succ) { return early[succ]; });
+    if (!returns && !leadsToReturn) early[b] = false;
   }
   return early;
+}
+
+template <typename Rename>
+void renameUses(MInstr& instr, const Rename& rename) {
+  for (Reg* reg : {&instr.a, &instr.b, &instr.c, &instr.d}) rename(*reg);
+  for (Reg& reg : instr.keepAlive) rename(reg);
+}
+
+// Puts a copy of block `b`, which returns, at the end of its predecessor number `edge`, in
+// place of the jump.
+void returnInstead(MFunction& function, int b, size_t edge) {
+  MBlock& block = function.blocks[b];
+  MBlock& pred = function.blocks[block.preds[edge]];
+  std::unordered_map<Reg, Reg> copyOf;
+  auto rename = [&](Reg& reg) {
+    if (auto found = copyOf.find(reg); found != copyOf.end()) reg = found->second;
+  };
+  for (MPhi& phi : block.phis) {
+    copyOf[phi.def] = phi.args[edge];
+    phi.args.erase(phi.args.begin() + edge);
+  }
+  pred.instrs.pop_back();
+  for (MInstr copy : block.instrs) {
+    renameUses(copy, rename);
+    if (copy.def >= kFirstVirtual) {
+      Reg def = function.newRegister(function.floatRegister(copy.def),
+                                     function.isRef[copy.def - kFirstVirtual],
+                                     function.holdsPair(copy.def));
+      copyOf[copy.def] = def;
+      copy.def = def;
+    }
+    pred.instrs.push_back(std::move(copy));
+  }
+  pred.succs.clear();
+  block.preds.erase(block.preds.begin() + edge);
+}
+
+// Often all ways through a function end in the same block, so that some of them come from a
+// frame and others do not. The others get a return of their own if it is short.
+void separateReturns(MFunction& function) {
+  std::vector<bool> front = findFrontBlocks(function.blocks);
+  for (size_t b = 0; b < function.blocks.size(); ++b) {
+    const MBlock& block = function.blocks[b];
+    bool isShort = block.instrs.size() <= kMostCopied && !needsFrame(block);
+    if (front[b] || block.instrs.back().op != MOp::Return || !isShort) continue;
+    for (size_t edge = block.preds.size(); edge-- > 0;) {
+      int pred = block.preds[edge];
+      bool onlyJumps = function.blocks[pred].succs.size() == 1;
+      if (front[pred] && onlyJumps) returnInstead(function, static_cast<int>(b), edge);
+    }
+  }
 }
 
 }  // namespace
 
 void separateEarlyExit(MFunction& function) {
   std::vector<MBlock>& blocks = function.blocks;
-  std::vector<bool> early = findEarlyBlocks(blocks);
-  if (!early[0]) return;
   // Without calls there is no frame to avoid.
   bool hasFrame = std::ranges::any_of(blocks, [](const MBlock& b) { return needsFrame(b); });
   if (!hasFrame) return;
+  separateReturns(function);
+  std::vector<bool> early = findEarlyBlocks(blocks);
+  if (!early[0]) return;
 
   std::unordered_map<Reg, Reg> later;  // the second register of a value
   auto rename = [&](Reg& reg) {
@@ -77,10 +138,7 @@ void separateEarlyExit(MFunction& function) {
   }
   for (size_t b = 0; b < blocks.size(); ++b) {
     if (early[b]) continue;
-    for (MInstr& instr : blocks[b].instrs) {
-      for (Reg* reg : {&instr.a, &instr.b, &instr.c, &instr.d}) rename(*reg);
-      for (Reg& reg : instr.keepAlive) rename(reg);
-    }
+    for (MInstr& instr : blocks[b].instrs) renameUses(instr, rename);
     for (MPhi& phi : blocks[b].phis) {
       for (size_t p = 0; p < phi.args.size(); ++p) {
         if (!early[blocks[b].preds[p]]) rename(phi.args[p]);

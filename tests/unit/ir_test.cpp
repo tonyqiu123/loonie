@@ -576,6 +576,18 @@ TEST(rotation_moves_the_test_to_the_end) {
   CHECK_EQ(count(dump, "branch "), 2u);
 }
 
+// Two ways lead back to the test at the top. They meet at the copy of it at the end, and the
+// first one is in front of the loop.
+TEST(rotation_joins_the_ways_back) {
+  std::string text = "fn f(n: int) -> int { while true { if n < 2 { return n; }"
+                     " if n & 1 == 0 { print(n); n = n >> 1; continue; } n = n - 3; } }";
+  auto branches = [&](std::set<std::string> passes) {
+    return count(dumpAfter(std::move(passes), text), "branch ");
+  };
+  CHECK_EQ(branches({"simplify-cfg"}), 2u);
+  CHECK_EQ(branches({"simplify-cfg", "loop-rotation"}), 3u);
+}
+
 // Besides the lines that only describe it, the program is the same.
 TEST(debug_information_changes_no_code) {
   std::string text = "fn half(x: int) -> int { return x / 2; } fn sum(xs: [int]) -> int {"
@@ -704,6 +716,9 @@ TEST(early_exit_makes_no_frame) {
        {native::Target::System::MacOS, native::Target::System::Linux}) {
     for (const native::Target* target : {&native::arm64(system), &native::x64(system)}) {
       check("fn f(n: int) -> int { if n < 2 { return n; } return f(n - 1) + f(n - 2); }"
+            " print(f(9));", *target, true);
+      // Both ways end in the same return.
+      check("fn f(n: int) -> int { let r = n; if n > 1 { r = f(n - 1) + f(n - 2); } return r; }"
             " print(f(9));", *target, true);
       // The test itself needs a call.
       check("fn g(n: int) -> int { return if n < 2 { n } else { g(n - 1) + g(n - 2) }; }"

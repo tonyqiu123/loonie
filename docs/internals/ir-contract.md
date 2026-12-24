@@ -137,7 +137,7 @@ listed program that starts to work fails the test too, so the list can only shri
 | Lower | `ir/lower.cpp` | Turns the tree into a graph of blocks. Loops get their test at the end and a copy of it in front. Variables are still loads and stores. |
 | Optimize | `opt/` | SSA form, then the passes below. `--dump-ir` shows the IR after each one, `--no-pass NAME` leaves one out, `--verify-ir` checks the graph after each. |
 | Select | `native/select.cpp` | Chooses machine operations with any number of registers. |
-| Separate early exits | `native/early_exit.cpp` | Finds the blocks in front of the first call from which the function can return. They run before it makes its stack frame. |
+| Separate early exits | `native/early_exit.cpp` | Finds the blocks in front of the first call from which the function can return. They run before it makes its stack frame. A short return that they share with the rest is copied for them. |
 | Coalesce | `native/coalesce.cpp` | Gives the values that a phi merges one register if they are never needed at the same time, so that nothing has to be copied. |
 | Allocate registers | `native/regalloc.cpp` | Linear scan that splits lifetimes. Also makes the stack maps. |
 | Emit | `native/arm64.cpp`, `native/x64.cpp` | Writes assembly. The assembler and linker of the system do the rest. |
@@ -150,7 +150,7 @@ listed program that starts to work fails the test too, so the list can only shri
 | `sccp` | Finds constants and branches that always go the same way, even through loops. |
 | `loop-recursion` | Turns a call of the function itself at its end into a jump, except for one round in a hundred, so that endless recursion still ends in a stack overflow. |
 | `inline` | Copies small functions into their callers, and a small recursive one once into itself. |
-| `loop-rotation` | Moves the test of a loop to its end, with a copy in front. |
+| `loop-rotation` | Moves the test of a loop to its end, with a copy in front. If there are several ways back to the test, they meet there first. |
 | `scalar-replacement` | Replaces an object by its fields if it never leaves the function. |
 | `jump-threading` | Skips a test for control that comes from where its outcome is known. |
 | `string-building` | Lets a loop that appends to a string write into one buffer, and makes the string at the end. |
