@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "native/coalesce.h"
 #include "native/intervals.h"
 
 namespace loonie::native {
@@ -323,7 +324,7 @@ class Allocator {
 
   void rewrite() {
     // Moves where a value changes its place in the middle of a block. Going to the
-    // slot needs none: the slot is written once, where the value is defined.
+    // slot needs none: the slot is written wherever the value is defined.
     std::vector<std::pair<int, PlaceMove>> changes;
     for (auto& pieces : pieces_) {
       std::ranges::sort(pieces, {}, [](const auto& piece) { return piece->start(); });
@@ -429,7 +430,8 @@ class Allocator {
           Place to = placeAt(phi.def, start);
           bool asFloat = function_.floatRegister(phi.def);
           moves.push_back({to, from, asFloat});
-          if (!to.inSlot && needsSlot_[index(phi.def)]) {
+          // If it is the same value, its slot is up to date.
+          if (!to.inSlot && needsSlot_[index(phi.def)] && phi.args[p] != phi.def) {
             moves.push_back({{true, slot_[index(phi.def)]}, from, asFloat});
           }
         }
@@ -506,6 +508,7 @@ class Allocator {
 }  // namespace
 
 void allocateRegisters(MFunction& function, const Target& target) {
+  coalescePhis(function, target);
   Allocator(function, target).run();
 }
 

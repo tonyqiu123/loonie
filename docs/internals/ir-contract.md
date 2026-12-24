@@ -137,6 +137,7 @@ listed program that starts to work fails the test too, so the list can only shri
 | Lower | `ir/lower.cpp` | Turns the tree into a graph of blocks. Loops get their test at the end and a copy of it in front. Variables are still loads and stores. |
 | Optimize | `opt/` | SSA form, then the passes below. `--dump-ir` shows the IR after each one, `--no-pass NAME` leaves one out, `--verify-ir` checks the graph after each. |
 | Select | `native/select.cpp` | Chooses machine operations with any number of registers. |
+| Coalesce | `native/coalesce.cpp` | Gives the values that a phi merges one register if they are never needed at the same time, so that nothing has to be copied. |
 | Allocate registers | `native/regalloc.cpp` | Linear scan that splits lifetimes. Also makes the stack maps. |
 | Emit | `native/arm64.cpp`, `native/x64.cpp` | Writes assembly. The assembler and linker of the system do the rest. |
 

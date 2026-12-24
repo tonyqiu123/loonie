@@ -64,7 +64,7 @@ add_library(loonie_core STATIC
   src/ir/dominators.cpp src/ir/ir.cpp src/ir/loops.cpp src/ir/lower.cpp src/ir/print.cpp
   src/ir/verify.cpp
   src/native/arm64.cpp src/native/build.cpp src/native/emit.cpp src/native/emitter.cpp
-  src/native/intervals.cpp src/native/mir.cpp src/native/regalloc.cpp
+  src/native/coalesce.cpp src/native/intervals.cpp src/native/mir.cpp src/native/regalloc.cpp
   src/native/select.cpp src/native/x64.cpp
   src/opt/cfg.cpp src/opt/checks.cpp src/opt/dce.cpp src/opt/evaluate.cpp src/opt/facts.cpp
   src/opt/gvn.cpp src/opt/inline.cpp src/opt/licm.cpp src/opt/mem2reg.cpp

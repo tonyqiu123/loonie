@@ -316,25 +316,24 @@ Instruction selection, register allocation and the emitter make this of the loop
 
 ```
 Lblock_1_1:
-  add x20, x0, #5
-  mov x0, x20
+  add x19, x19, #5
+  mov x0, x19
   bl _loonie_print_int
 Lsite_1_0:
   movz x0, #10, lsl #0
   bl _loonie_print_char
 Lsite_1_1:
-  add x19, x19, #1
-  cmp x19, #3
-  b.ge Lblock_1_3
-Lblock_1_2:
-  mov x0, x20
-  b Lblock_1_1
+  add x20, x20, #1
+  cmp x20, #3
+  b.lt Lblock_1_1
 ```
 
-`x19` is `i` and `x20` is the new count. Both have to survive the calls, so they got
-registers that a callee must give back unchanged. The count is copied to `x0`, because that
-is where `print_int` wants its argument. The labels `Lsite` mark where each call returns to.
-The tables for stack traces and for the garbage collector refer to them.
+`x19` is `count` and `x20` is `i`. Both have to survive the calls, so they got registers
+that a callee must give back unchanged. In SSA form, the old and the new count are two
+values (`%40` and `%35`). They are never needed at the same time, so `coalesce.cpp` gave
+them one register, and the phi became nothing at all. The count is copied to `x0`, because
+that is where `print_int` wants its argument. The labels `Lsite` mark where each call
+returns to. The tables for stack traces and for the garbage collector refer to them.
 
 # Questions
 
@@ -641,7 +640,7 @@ src/opt/licm.cpp:53](../src/opt/licm.cpp#L53)).
 **39. How does register allocation work?**
 Every value has a lifetime, from its definition to its last use. The allocator goes through
 them by their start and hands out free registers ([`void scan`
-src/native/regalloc.cpp:108](../src/native/regalloc.cpp#L108)). If none is free, the value
+src/native/regalloc.cpp:109](../src/native/regalloc.cpp#L109)). If none is free, the value
 that is needed last goes to the stack. Lifetimes can be cut, so a value can be on the stack
 around a call and in a register inside a loop. Coloring a graph can give better code, but it
 takes longer and is harder to combine with cutting. `--few-registers` leaves only a few
@@ -649,7 +648,7 @@ registers, so that the tests go through the rare paths.
 
 **40. How does the collector find references in the registers of compiled code?**
 It never looks there. A reference that is needed after a call that can collect is also in
-its stack slot during that call, and a table says which slots those are ([`findValuesInStackMaps` src/native/regalloc.cpp:71](../src/native/regalloc.cpp#L71)). It can
+its stack slot during that call, and a table says which slots those are ([`findValuesInStackMaps` src/native/regalloc.cpp:72](../src/native/regalloc.cpp#L72)). It can
 stay in a register at the same time, because objects never move. The price is one store per
 reference that lives across a call.
 

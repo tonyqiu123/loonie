@@ -4,6 +4,7 @@
 #include "ir/ir.h"
 #include "ir/loops.h"
 #include "native/build.h"
+#include "native/coalesce.h"
 #include "opt/strength.h"
 #include "test.h"
 #include "tree.h"
@@ -210,6 +211,29 @@ TEST(threading_leaves_loops_alone) {
       " if first { first = false; sum += 5; } else { sum += i; } } return sum; }",
       "f");
   CHECK(count(dump, "branch ") >= 3u);
+}
+
+// for (i = 0; ...; i = i + 1), with a call in the loop, before registers are chosen.
+TEST(coalesce_loop_variable) {
+  using native::MOp;
+  native::MFunction f;
+  native::Reg zero = f.newRegister(false), i = f.newRegister(false), next = f.newRegister(false);
+  const native::Target& target = native::hostTarget();
+  f.blocks.resize(3);
+  f.blocks[0] = {.instrs = {{.op = MOp::MoveImm, .def = zero}, {.op = MOp::Jump, .target = 1}},
+                 .succs = {1}};
+  f.blocks[1] = {.phis = {{i, {zero, next}}},
+                 .instrs = {{.op = MOp::Call, .clobbers = target.callerSaved},
+                            {.op = MOp::Add, .def = next, .a = i, .imm = 1},
+                            {.op = MOp::Branch, .a = next, .imm = 9, .target = 1, .otherwise = 2}},
+                 .preds = {0, 1},
+                 .succs = {1, 2},
+                 .loopDepth = 1};
+  f.blocks[2] = {.instrs = {{.op = MOp::Return}}, .preds = {1}};
+  native::coalescePhis(f, target);
+  CHECK(f.blocks[1].phis.empty());
+  CHECK_EQ(f.blocks[1].instrs[1].def, f.blocks[1].instrs[1].a);
+  CHECK_EQ(f.blocks[0].instrs[0].def, f.blocks[1].instrs[1].def);
 }
 
 TEST(ir_inverse_replaces_a_division) {
