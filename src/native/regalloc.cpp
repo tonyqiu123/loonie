@@ -2,22 +2,32 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <queue>
 #include <set>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 
 #include "native/coalesce.h"
+#include "native/dead_moves.h"
 #include "native/early_exit.h"
 #include "native/intervals.h"
 
 namespace loonie::native {
 namespace {
 
-// Where a value is: in a real register, or in a stack slot.
+// Where a value is: in a real register or a stack slot. A constant can also be nowhere, and is
+// computed again where it is needed.
 struct Place {
-  bool inSlot = false;
-  int number = kNoReg;
+  enum class Kind { Register, Slot, Constant };
+  Kind kind = Kind::Register;
+  int number = kNoReg;  // of the register, the slot, or the constant
+
+  static Place slot(int number) { return {Kind::Slot, number}; }
+  static Place inRegister(Reg reg) { return {Kind::Register, reg}; }
+  bool isRegister() const { return kind == Kind::Register; }
+  bool isSlot() const { return kind == Kind::Slot; }
   bool operator==(const Place&) const = default;
 };
 
@@ -38,6 +48,7 @@ class Allocator {
       throw std::logic_error(function_.symbol + ": a value is used before it is defined");
     }
     collectHints();
+    findConstants();
     findValuesInStackMaps();
     isAlwaysStored_ = needsSlot_;
     scan();
@@ -75,6 +86,30 @@ class Allocator {
     }
   }
 
+  // Numbers and addresses that are the same whenever they are computed. To compute one again
+  // takes about as long as to load it from a slot, and there is nothing to store. (In a textbook
+  // this is called rematerialization.)
+  void findConstants() {
+    std::vector<int> definitions(live_.values.size());
+    constants_.resize(live_.values.size());
+    for (const MBlock& block : function_.blocks) {
+      for (const MPhi& phi : block.phis) ++definitions[index(phi.def)];
+      for (const MInstr& instr : block.instrs) {
+        if (!isVirtual(instr.def)) continue;
+        size_t i = index(instr.def);
+        ++definitions[i];
+        // The collector has to find a reference in a slot, even if it is null.
+        bool isConstant = instr.op == MOp::MoveImm || instr.op == MOp::Address;
+        if (isConstant && !function_.isRef[i]) constants_[i] = instr;
+      }
+    }
+    for (size_t i = 0; i < constants_.size(); ++i) {
+      if (definitions[i] > 1) constants_[i].reset();
+    }
+  }
+
+  bool isConstant(Reg reg) const { return isVirtual(reg) && constants_[index(reg)].has_value(); }
+
   // A reference that is alive during a call that may collect garbage must be in its
   // slot, where the collector finds it. It can be in a register as well, because
   // objects do not move.
@@ -92,7 +127,7 @@ class Allocator {
       if (function_.isRef[i] && live_.values[i].covers(position + 1)) body(i);
     }
     for (Reg reg : call.keepAlive) {
-      if (!live_.values[index(reg)].covers(position + 1)) body(index(reg));
+      if (!isConstant(reg) && !live_.values[index(reg)].covers(position + 1)) body(index(reg));
     }
   }
 
@@ -109,9 +144,14 @@ class Allocator {
 
   // --- The scan ---
 
+  // Of those that start at the same place, the constants come last: they can do without.
   struct StartsLater {
+    const Allocator& allocator;
     bool operator()(const Interval* a, const Interval* b) const {
-      return std::pair(a->start(), a->reg) > std::pair(b->start(), b->reg);
+      auto key = [&](const Interval* i) {
+        return std::tuple(i->start(), allocator.isConstant(i->reg), i->reg);
+      };
+      return key(a) > key(b);
     }
   };
 
@@ -125,8 +165,34 @@ class Allocator {
       Interval* current = unhandled_.top();
       unhandled_.pop();
       retire(current->start());
+      if (canWait(*current)) {
+        spill(current);
+        continue;
+      }
+      endAtOnlyUse(current);
       if (!takeFreeRegister(current)) takeBusyRegister(current);
       if (current->assigned != kNoReg) active_.push_back(current);
+    }
+  }
+
+  // A constant needs no register before its next use, or the start of the loop with that use.
+  // Its definition does not count: it writes nothing.
+  bool canWait(const Interval& piece) const {
+    if (!isConstant(piece.reg)) return false;
+    int start = piece.start();
+    int use = piece.nextUse(start + start % 2);
+    if (use == kNever) return true;
+    int later = splitPosition(piece, start, use);
+    return later > start && depthAt(piece, later) <= depthAt(piece, start);
+  }
+
+  // Right after its last use a constant does not need the register anymore. From there on it
+  // can only get back to that use by a way on which it is computed again.
+  void endAtOnlyUse(Interval* piece) {
+    int start = piece->start();
+    bool isOnlyUse = piece->uses.size() == 1 && piece->uses[0] == start;
+    if (isConstant(piece->reg) && isOnlyUse && piece->end() > start + 1) {
+      keep(split(piece, start + 1));
     }
   }
 
@@ -183,7 +249,7 @@ class Allocator {
       }
     }
     if (bestUntil != kNever) {
-      int at = splitPosition(current->start(), bestUntil);
+      int at = splitPosition(*current, current->start(), bestUntil);
       // Not worth it if the register is gone before the value is used.
       if (at <= current->start() || current->nextUse(current->start() + 1) >= at) return false;
       add(split(current, at));
@@ -200,7 +266,7 @@ class Allocator {
       if (firstOverlap(other->ranges, current->ranges) == kNever) continue;
       int& next = nextUse[other->assigned];
       // One that begins right here cannot be split any more.
-      next = std::min(next, other->start() == start ? start : other->nextUse(start));
+      next = std::min(next, other->start() == start ? start : nextNeed(*other, start));
     }
     Reg best = kNoReg;
     int bestUse = -1;
@@ -214,11 +280,11 @@ class Allocator {
         bestFixed = fixed;
       }
     }
-    int firstUse = current->nextUse(start);
-    if (bestUse <= firstUse || splitPosition(start, bestFixed) <= start) {
+    int firstUse = nextNeed(*current, start);
+    if (bestUse <= firstUse || splitPosition(*current, start, bestFixed) <= start) {
       return spill(current);
     }
-    if (bestFixed != kNever) add(split(current, splitPosition(start, bestFixed)));
+    if (bestFixed != kNever) add(split(current, splitPosition(*current, start, bestFixed)));
     current->assigned = best;
     for (Interval* other : std::vector(active_)) {
       if (other->assigned != best) continue;
@@ -235,13 +301,24 @@ class Allocator {
     retire(start);
   }
 
+  // From when on `piece` has to be in a register again. A value that loses its register is
+  // stored and loaded, but a constant is only computed once more. So it stands back behind all
+  // values, except in a loop further inside.
+  int nextNeed(const Interval& piece, int position) const {
+    int use = piece.nextUse(position);
+    // Even one without a use further down: it can be read in the next round of a loop.
+    if (!isConstant(piece.reg)) return std::min(use, kNever - 1);
+    auto depthOf = [&](int at) { return function_.blocks[blockAt(at)].loopDepth; };
+    return use == kNever || depthOf(use) <= depthOf(position) ? kNever : use;
+  }
+
   // `piece` has to give up its register at its end. If that is in a loop that does not use
   // it, the value would come back to the register at the end of every round. Its slot is
   // up to date all the time, so it can just as well leave in front of the loop.
   void leaveEarly(Interval* piece) {
     auto next = std::ranges::lower_bound(piece->uses, piece->end());
     int lastUse = next == piece->uses.begin() ? piece->start() : *std::prev(next);
-    int at = splitPosition(lastUse, piece->end());
+    int at = splitPosition(*piece, lastUse, piece->end());
     if (at > lastUse && at < piece->end()) keep(split(piece, at));
   }
 
@@ -256,30 +333,48 @@ class Allocator {
   // through a scratch register. From shortly before the next use on, the value gets
   // another chance to be in a register.
   void spill(Interval* piece) {
-    needsSlot_[index(piece->reg)] = true;
+    if (!isConstant(piece->reg)) needsSlot_[index(piece->reg)] = true;
     for (int use = piece->nextUse(piece->start()); use != kNever; use = piece->nextUse(use + 1)) {
-      int at = splitPosition(piece->start(), use);
+      int at = splitPosition(*piece, piece->start(), use);
       if (at <= piece->start()) continue;
       add(split(piece, at));
       return;
     }
   }
 
-  // The best place for a split in (after, before]: outside of as many loops as
-  // possible, and there as late as possible. Moves go in front of an instruction, so
-  // the result is even.
-  int splitPosition(int after, int before) const {
+  // The best place for a split of `piece` in (after, before]: outside of as many loops as
+  // possible, and there as late as possible. Moves go in front of an instruction, so the result
+  // is even.
+  int splitPosition(const Interval& piece, int after, int before) const {
     if (before == kNever) return kNever;
-    int latest = before & ~1;
-    int best = latest;
-    int depth = function_.blocks[blockAt(latest)].loopDepth;
-    for (int b = blockAt(latest); b > blockAt(after); --b) {
-      if (function_.blocks[b - 1].loopDepth < depth) {
-        depth = function_.blocks[b - 1].loopDepth;
-        best = live_.blockStart[b];
-      }
+    int best = before & ~1;
+    int depth = depthAt(piece, best);
+    for (int b = blockAt(best); b > blockAt(after) && depth > 0; --b) {
+      int here = depthAt(piece, live_.blockStart[b], depth);
+      if (here >= depth) continue;
+      best = live_.blockStart[b];
+      depth = here;
     }
     return best;
+  }
+
+  // How many loops the moves of a split at `position` would be in. At the start of a block,
+  // they are on all ways down across that line. The block itself may not be on any of them: one
+  // that returns can lie in the middle of a loop, and the loop jumps over it. Stops at `enough`.
+  int depthAt(const Interval& piece, int position, int enough = kNever) const {
+    const std::vector<MBlock>& blocks = function_.blocks;
+    int line = blockAt(position);
+    if (position != live_.blockStart[line]) return blocks[line].loopDepth;
+    int depth = 0;
+    for (size_t b = line; b < blocks.size() && live_.blockStart[b] < piece.end(); ++b) {
+      if (!piece.covers(live_.blockStart[b])) continue;
+      for (int pred : blocks[b].preds) {
+        int inBoth = std::min(blocks[pred].loopDepth, blocks[b].loopDepth);
+        if (pred < line) depth = std::max(depth, inBoth);
+      }
+      if (depth >= enough) break;
+    }
+    return depth;
   }
 
   int blockAt(int position) const {
@@ -359,15 +454,15 @@ class Allocator {
       const MBlock& block = function_.blocks[b];
       int position = live_.blockStart[b];
       auto define = [&](Reg reg, int at, int64_t cost) {
-        if (isVirtual(reg) && !placeAt(reg, at).inSlot) early[index(reg)] += cost;
+        if (isVirtual(reg) && placeAt(reg, at).isRegister()) early[index(reg)] += cost;
       };
       for (int pred : block.preds) {
         int64_t cost = costAt(std::min(block.loopDepth, function_.blocks[pred].loopDepth));
         int end = live_.blockStart[pred + 1] - 1;
         for (const MPhi& phi : block.phis) define(phi.def, position, cost);
         for (Reg reg : live_.liveIn[b]) {
-          bool leaves = needsSlot_[index(reg)] && placeAt(reg, position).inSlot &&
-                        !placeAt(reg, end).inSlot;
+          bool leaves = needsSlot_[index(reg)] && placeAt(reg, position).isSlot() &&
+                        placeAt(reg, end).isRegister();
           if (leaves) late[index(reg)] += cost;
         }
       }
@@ -409,14 +504,21 @@ class Allocator {
   // --- Putting the result into the code ---
 
   Place placeAt(Reg reg, int position) const {
-    if (!isVirtual(reg)) return {false, reg};
+    if (!isVirtual(reg)) return Place::inRegister(reg);
     for (const auto& piece : pieces_[index(reg)]) {
-      if (piece->covers(position)) {
-        if (piece->assigned != kNoReg) return {false, piece->assigned};
-        break;
-      }
+      if (piece->covers(position)) return placeOf(*piece);
     }
-    return {true, slot_[index(reg)]};
+    return home(reg);
+  }
+
+  Place placeOf(const Interval& piece) const {
+    return piece.assigned != kNoReg ? Place::inRegister(piece.assigned) : home(piece.reg);
+  }
+
+  // Where a value is while it has no register.
+  Place home(Reg reg) const {
+    int i = static_cast<int>(index(reg));
+    return isConstant(reg) ? Place{Place::Kind::Constant, i} : Place::slot(slot_[i]);
   }
 
   PlaceMove moveOf(Reg value, Place to, Place from) const {
@@ -427,12 +529,11 @@ class Allocator {
     // Moves where a value changes its place in the middle of a block.
     std::vector<std::pair<int, PlaceMove>> changes;
     forEachChange([&](const Interval& before, const Interval& after) {
-      Place slot{true, slot_[index(after.reg)]};
-      Place from = before.assigned != kNoReg ? Place{false, before.assigned} : slot;
+      PlaceMove move = moveOf(after.reg, placeOf(after), placeOf(before));
       if (after.assigned != kNoReg) {
-        changes.push_back({after.start(), moveOf(after.reg, {false, after.assigned}, from)});
+        changes.push_back({after.start(), move});
       } else if (storedLate_[index(after.reg)]) {
-        changes.push_back({storePosition(after), moveOf(after.reg, slot, from)});
+        changes.push_back({storePosition(after), move});
       }
     });
     std::ranges::sort(changes, {}, [](const auto& change) { return change.first; });
@@ -453,15 +554,11 @@ class Allocator {
       }
     }
     connectBlocks();
-    for (const auto& pieces : pieces_) {
-      for (const auto& piece : pieces) {
-        if (piece->assigned != kNoReg) function_.savedRegisters |= maskOf(piece->assigned);
-      }
-    }
-    function_.savedRegisters &= ~target_.callerSaved;
   }
 
   void rewrite(MInstr instr, int position) {
+    // A constant is computed where its register begins, and that is seldom here: see canWait.
+    if (isConstant(instr.def) && !placeAt(instr.def, position + 1).isRegister()) return;
     int scratch = 0;
     int floatScratch = 0;
     std::vector<std::pair<Reg, Reg>> loaded;  // operands that have been loaded, and where to
@@ -475,22 +572,21 @@ class Allocator {
       }
       Reg value = reg;
       Place place = placeAt(reg, position);
-      if (!place.inSlot) {
+      if (place.isRegister()) {
         reg = place.number;
         return;
       }
       reg = function_.floatRegister(reg) ? target_.floatScratch[floatScratch++]
                                          : target_.scratch[scratch++];
-      output_->push_back({.op = MOp::LoadSlot, .def = reg, .imm = place.number,
-                          .isPair = function_.holdsPair(value)});
+      emitMove(moveOf(value, Place::inRegister(reg), place));
       loaded.push_back({value, reg});
     };
     Reg def = instr.def;
     Place to = def == kNoReg ? Place{} : placeAt(def, position + 1);
     if (instr.op == MOp::Move) {
       std::vector<PlaceMove> moves = {moveOf(def, to, placeAt(instr.a, position))};
-      if (!to.inSlot && isStoredEarly(def)) {
-        moves.push_back(moveOf(def, {true, slot_[index(def)]}, moves[0].from));
+      if (to.isRegister() && isStoredEarly(def)) {
+        moves.push_back(moveOf(def, home(def), moves[0].from));
       }
       return emitMoves(std::move(moves));
     }
@@ -514,12 +610,12 @@ class Allocator {
     read(instr.c);
     read(instr.d);
     if (def != kNoReg) {
-      bool asFloat = function_.floatRegister(def);
-      instr.def = !to.inSlot ? to.number : asFloat ? target_.floatScratch[0] : target_.scratch[0];
+      Reg helper = function_.floatRegister(def) ? target_.floatScratch[0] : target_.scratch[0];
+      instr.def = to.isRegister() ? to.number : helper;
     }
     Reg result = instr.def;
     output_->push_back(std::move(instr));
-    if (to.inSlot || isStoredEarly(def)) {
+    if (to.isSlot() || isStoredEarly(def)) {
       output_->push_back({.op = MOp::StoreSlot, .a = result, .imm = slot_[index(def)],
                           .isPair = function_.holdsPair(def)});
     }
@@ -529,11 +625,11 @@ class Allocator {
     return isVirtual(reg) && needsSlot_[index(reg)] && !storedLate_[index(reg)];
   }
 
-  // Whether all operands that are in slots can be loaded at the same time.
+  // Whether all operands that are not in registers can be in scratch registers together.
   bool hasEnoughScratch(const MInstr& instr, int position) const {
     std::set<Reg> integers, floats;
     for (Reg reg : {instr.a, instr.b, instr.c, instr.d}) {
-      if (!isVirtual(reg) || !placeAt(reg, position).inSlot) continue;
+      if (!isVirtual(reg) || placeAt(reg, position).isRegister()) continue;
       (function_.floatRegister(reg) ? floats : integers).insert(reg);
     }
     return integers.size() <= target_.scratch.size() &&
@@ -552,7 +648,7 @@ class Allocator {
         std::vector<PlaceMove> moves;
         for (Reg reg : live_.liveIn[b]) {
           Place to = placeAt(reg, start);
-          if (to.inSlot && !storedLate_[index(reg)]) continue;  // it is up to date
+          if (!to.isRegister() && !storedLate_[index(reg)]) continue;  // it is up to date
           moves.push_back(moveOf(reg, to, placeAt(reg, end)));
         }
         for (const MPhi& phi : block.phis) {
@@ -560,8 +656,8 @@ class Allocator {
           Place to = placeAt(phi.def, start);
           moves.push_back(moveOf(phi.def, to, from));
           // If it is the same value, its slot is up to date.
-          if (!to.inSlot && isStoredEarly(phi.def) && phi.args[p] != phi.def) {
-            moves.push_back(moveOf(phi.def, {true, slot_[index(phi.def)]}, from));
+          if (to.isRegister() && isStoredEarly(phi.def) && phi.args[p] != phi.def) {
+            moves.push_back(moveOf(phi.def, home(phi.def), from));
           }
         }
         // Edges have been split, so one of the two blocks belongs to this edge alone.
@@ -603,7 +699,7 @@ class Allocator {
         asFloat = move.isFloat;
         asPair |= move.isPair;
       }
-      Place helper{false, asFloat ? target_.floatScratch[1] : target_.scratch[1]};
+      Place helper = Place::inRegister(asFloat ? target_.floatScratch[1] : target_.scratch[1]);
       emitMove({helper, blocked, asFloat, asPair});
       for (PlaceMove& move : moves) {
         if (move.from == blocked) move.from = helper;
@@ -612,20 +708,26 @@ class Allocator {
   }
 
   void emitMove(const PlaceMove& move) {
-    if (move.to.inSlot && move.from.inSlot) {
-      Reg helper = move.isFloat ? target_.floatScratch[0] : target_.scratch[0];
-      emitMove({{false, helper}, move.from, move.isFloat, move.isPair});
-      emitMove({move.to, {false, helper}, move.isFloat, move.isPair});
+    if (!move.to.isRegister() && !move.from.isRegister()) {
+      Place helper =
+          Place::inRegister(move.isFloat ? target_.floatScratch[0] : target_.scratch[0]);
+      emitMove({helper, move.from, move.isFloat, move.isPair});
+      emitMove({move.to, helper, move.isFloat, move.isPair});
+      return;
+    }
+    if (move.from.kind == Place::Kind::Constant) {
+      output_->push_back(*constants_[move.from.number]);
+      output_->back().def = move.to.number;
       return;
     }
     MInstr out{.op = MOp::Move, .isPair = move.isPair};
-    if (move.to.inSlot) {
+    if (move.to.isSlot()) {
       out.op = MOp::StoreSlot;
       out.imm = move.to.number;
     } else {
       out.def = move.to.number;
     }
-    if (move.from.inSlot) {
+    if (move.from.isSlot()) {
       out.op = MOp::LoadSlot;
       out.imm = move.from.number;
     } else {
@@ -638,15 +740,29 @@ class Allocator {
   const Target& target_;
   Liveness live_;
   std::vector<std::vector<Reg>> hints_;  // by value
+  std::vector<std::optional<MInstr>> constants_;  // by value: how to compute it, if it is one
   std::vector<bool> needsSlot_;          // by value
   std::vector<bool> isAlwaysStored_;     // by value. Its slot has to be up to date all the time
   std::vector<bool> storedLate_;         // by value. Its slot is written when it leaves
   std::vector<int> slot_;                // by value, or -1
   std::vector<std::vector<std::unique_ptr<Interval>>> pieces_;  // by value
-  std::priority_queue<Interval*, std::vector<Interval*>, StartsLater> unhandled_;
+  std::priority_queue<Interval*, std::vector<Interval*>, StartsLater> unhandled_{{*this}};
   std::vector<Interval*> active_;        // have a register and end after the current position
   std::vector<MInstr>* output_ = nullptr;
 };
+
+// The registers that the function has to save for its caller, because it writes them.
+RegMask findSavedRegisters(const MFunction& function, const Target& target) {
+  RegMask allocatable = 0;
+  RegMask written = 0;
+  for (Reg reg : target.allocatable) allocatable |= maskOf(reg);
+  for (const MBlock& block : function.blocks) {
+    for (const MInstr& instr : block.instrs) {
+      if (instr.def != kNoReg) written |= maskOf(instr.def);
+    }
+  }
+  return written & allocatable & ~target.callerSaved;
+}
 
 }  // namespace
 
@@ -654,6 +770,8 @@ void allocateRegisters(MFunction& function, const Target& target) {
   separateEarlyExit(function);
   coalescePhis(function, target);
   Allocator(function, target).run();
+  removeDeadMoves(function);
+  function.savedRegisters = findSavedRegisters(function, target);
   checkEarlyExit(function);
 }
 
