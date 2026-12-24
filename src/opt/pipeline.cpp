@@ -94,6 +94,7 @@ void run(ir::Module& module, const PassOptions& options) {
   for (const Pass& pass : kPipeline) {
     if (options.optimize && !options.disabled.contains(pass.name)) run(pass);
   }
+  if (options.optimize) findUnusedFunctions(module);
   run({"bypass-checks", bypassChecks});
 }
 

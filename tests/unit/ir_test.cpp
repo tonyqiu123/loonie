@@ -195,6 +195,15 @@ TEST(licm_field_that_some_rounds_read) {
   CHECK(!isReadFirst("p.x = i;"));
 }
 
+// The call in `apply` becomes the body of the lambda, and then nobody needs the function.
+TEST(inline_leaves_no_code_for_a_lambda) {
+  Compiled compiled("fn apply(f: fn(int) -> int, x: int) -> int { return f(x); }"
+                    "for i in 0..9 { print(apply(fn(n: int) -> int { return n * i; }, i)); }");
+  int used = 0;
+  for (const auto& function : compiled.module->functions) used += function->isUsed;
+  CHECK_EQ(used, 1);
+}
+
 namespace {
 int selectsIn(const std::string& body) {
   std::string dump = dumpOf("fn f(xs: [int], x: int, y: int) -> int { let r = x; " + body +

@@ -6,9 +6,10 @@ namespace loonie::opt {
 namespace {
 
 using ir::Instr;
+using ir::Op;
 
 bool hasEffect(const Instr& instr) {
-  if (instr.op == ir::Op::Runtime) {
+  if (instr.op == Op::Runtime) {
     return runtime::info(static_cast<runtime::Fn>(instr.imm)).hasEffect();
   }
   return instr.has(ir::kGuard | ir::kWrite | ir::kCall | ir::kTerminator);
@@ -38,6 +39,29 @@ void removeDeadInstructions(ir::Function& function) {
   }
   for (auto& block : function.blocks) {
     std::erase_if(block->instrs, [&](const Instr* instr) { return !needed[instr->id]; });
+  }
+}
+
+void findUnusedFunctions(ir::Module& module) {
+  for (auto& function : module.functions) function->isUsed = false;
+  std::vector<ir::Function*> work;
+  auto use = [&](size_t index) {
+    ir::Function* function = module.functions[index].get();
+    if (function->isUsed) return;
+    function->isUsed = true;
+    work.push_back(function);
+  };
+  use(module.entry);
+  while (!work.empty()) {
+    const ir::Function* function = work.back();
+    work.pop_back();
+    for (const auto& block : function->blocks) {
+      for (const Instr* instr : block->instrs) {
+        bool isUse = instr->op == Op::Call || instr->op == Op::StaticClosure ||
+                     instr->op == Op::NewClosure;
+        if (isUse) use(instr->imm);
+      }
+    }
   }
 }
 

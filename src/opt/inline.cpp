@@ -85,7 +85,6 @@ class Inliner {
     // The functions that are called come before their callers, so that whole chains of
     // small functions disappear.
     for (auto& function : module_.functions) process(*function);
-    findUnused();
   }
 
  private:
@@ -152,26 +151,6 @@ class Inliner {
     for (Instr* call : calls) {
       auto at = std::ranges::find(call->block->instrs, call) - call->block->instrs.begin();
       expand(function, call->block, at, original);
-    }
-  }
-
-  // Functions whose calls have all been inlined need no code of their own.
-  void findUnused() {
-    for (auto& function : module_.functions) function->isUsed = false;
-    std::vector<Function*> work = {module_.functions[module_.entry].get()};
-    work[0]->isUsed = true;
-    while (!work.empty()) {
-      Function* function = work.back();
-      work.pop_back();
-      for (const auto& block : function->blocks) {
-        for (const Instr* instr : block->instrs) {
-          bool isUse = instr->op == Op::Call || instr->op == Op::StaticClosure ||
-                       instr->op == Op::NewClosure;
-          if (!isUse || module_.functions[instr->imm]->isUsed) continue;
-          module_.functions[instr->imm]->isUsed = true;
-          work.push_back(module_.functions[instr->imm].get());
-        }
-      }
     }
   }
 
