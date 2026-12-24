@@ -44,21 +44,22 @@ const std::string& Checker::nameOf(Callee callee) const {
 std::optional<Checker::Callee> Checker::calleeOf(const syntax::Expr& e, const Type* expected) {
   const auto* name = nameWithArguments(e);
   if (!name) return std::nullopt;
-  const Symbol* symbol = lookup(name->name);
-  auto type = visible_->types.find(name->name);
+  const Names& names = namesIn(name->module);
+  const Symbol* symbol = lookup(*name);
+  auto type = names.types.find(name->name);
   if (const auto* field = std::get_if<syntax::Field>(&e.node)) {
     if (symbol) return std::nullopt;  // a field or a method of a value
-    bool isEnum = type != visible_->types.end() && declarations_[type->second].enumeration;
+    bool isEnum = type != names.types.end() && declarations_[type->second].enumeration;
     if (isEnum && syntax::startsWithCapital(field->name.text)) {
       return variantOf(type->second, field->name);
     }
-    return functionOf(name->name, field->name);
+    return functionOf(*name, field->name);
   }
   if (symbol) {
     if (symbol->kind != Symbol::Kind::Generic) return std::nullopt;
-    return Callee{visible_->functions.at(name->name)};
+    return Callee{names.functions.at(name->name)};
   }
-  if (type == visible_->types.end()) return variantNamed(e, name->name, expected);
+  if (type == names.types.end()) return variantNamed(e, *name, expected);
   if (declarations_[type->second].enumeration) return std::nullopt;
   return Callee{type->second};
 }
@@ -80,22 +81,30 @@ std::optional<Checker::Callee> Checker::variantOf(int number, const syntax::Iden
 
 // A variant without its enum, as in Circle(2.0).
 std::optional<Checker::Callee> Checker::variantNamed(const syntax::Expr& e,
-                                                     const std::string& name,
+                                                     const syntax::Name& written,
                                                      const Type* expected) {
-  auto found = visible_->variants.find(name);
-  if (found == visible_->variants.end()) return std::nullopt;
+  const std::string& name = written.name;
+  if (expected && expected->is(Kind::Enum) && written.module.empty()) {
+    auto variant = std::ranges::find(expected->variants, name, &Variant::name);
+    if (variant != expected->variants.end()) {
+      return Callee{expected->declaration,
+                    static_cast<int>(variant - expected->variants.begin())};
+    }
+  }
+  const Names& names = namesIn(written.module);
+  auto found = names.variants.find(name);
+  if (found == names.variants.end()) return std::nullopt;
   std::vector<Callee> candidates;
   for (Callee candidate : found->second) {
     // In a REPL, a newer type can have taken the name of the enum.
-    auto newest = visible_->types.find(declarations_[candidate.declaration].name);
-    if (newest->second != candidate.declaration) continue;
-    if (expected && expected->declaration == candidate.declaration) return candidate;
+    auto newest = names.types.find(declarations_[candidate.declaration].name);
+    if (newest != names.types.end() && newest->second != candidate.declaration) continue;
     candidates.push_back(candidate);
   }
   // The variants of the program go before those of the prelude.
   if (candidates.size() > 1) {
     std::erase_if(candidates, [&](Callee callee) {
-      return declarations_[callee.declaration].loc.file == preludeFile_;
+      return canReplace(declarations_[callee.declaration].loc);
     });
   }
   if (candidates.empty()) return std::nullopt;
@@ -145,7 +154,8 @@ std::optional<Checker::Types> Checker::writtenArguments(const Declaration& decl,
   if (!named || named->typeArgs.empty()) return Types(decl.params.size());
   const syntax::Name& name = *named;
   if (decl.self) {  // Stack<int>.new() says what the type is, and that says what T is
-    const Type* owner = resolveNamed({.loc = e.loc, .name = name.name, .args = name.typeArgs});
+    const Type* owner = resolveNamed({.loc = e.loc, .name = name.name, .module = name.module,
+                                      .args = name.typeArgs});
     if (owner->hasError) return std::nullopt;
     Types args(decl.params.size());
     match(decl.self, owner, decl, args);
@@ -283,7 +293,7 @@ ExprPtr Checker::valueOf(Callee callee, const syntax::Expr& e, const Type* expec
   if (callee.declaration < 0) return makeExpr(e, types_.errorType, NilLit{});
   const Declaration& decl = declarations_[callee.declaration];
   const Types& takes = decl.takes[callee.variant];
-  if (decl.structure) return undefined(e, decl.name);
+  if (decl.structure) return undefined(e, std::get<syntax::Name>(e.node));
   if (decl.enumeration) {
     if (takes.empty()) return callOf(callee, e, {}, e, expected);
     return fail(e, {Code::NotAValue, e.loc,

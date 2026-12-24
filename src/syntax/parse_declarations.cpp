@@ -1,7 +1,40 @@
-// Functions, structs, enums, impls and interfaces.
+// Imports, functions, structs, enums, impls and interfaces.
 #include "syntax/parser_impl.h"
 
 namespace loonie::syntax {
+
+// After this, geometry.area is the name `area` in the module, and no field of a variable.
+StmtPtr Parser::importStatement() {
+  Position start = begin();
+  advance();
+  ImportStmt import;
+  do {
+    import.name = identifier("for the file");
+    import.path.push_back(import.name.text);
+  } while (accept(Tok::Dot));
+  if (at(Tok::Identifier) && peek().text == "as") {
+    advance();
+    import.name = identifier("after 'as'");
+  }
+  if (accept(Tok::LeftBrace)) {
+    do {
+      import.names.push_back(identifier("in the list"));
+    } while (accept(Tok::Comma) && !at(Tok::RightBrace));
+    expect(Tok::RightBrace, "after the names");
+  }
+  imported_.insert(import.name.text);
+  semicolon("the import");
+  Loc loc = import.name.loc;
+  return makeStmt(start, loc, std::move(import));
+}
+
+Path Parser::path(std::string_view where) {
+  auto [loc, text] = identifier(where);
+  if (!imported_.contains(text) || !accept(Tok::Dot)) return {loc, "", std::move(text)};
+  std::string module = std::move(text);
+  auto [nameLoc, name] = identifier(std::format("after '{}.'", module));
+  return {nameLoc, std::move(module), std::move(name)};
+}
 
 StmtPtr Parser::functionStatement() {
   Position start = begin();

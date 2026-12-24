@@ -31,11 +31,19 @@ struct Ident {
   std::string text;
 };
 
+// The name of something at the top level of a file: Point, or geometry.Point if it comes
+// from a file that `import geometry;` has brought in.
+struct Path {
+  Loc loc;  // of the name
+  std::string module;  // or ""
+  std::string text;
+};
+
 // The T: Ordered + Printable in fn largest<T: Ordered + Printable>(...)
 struct TypeParam {
   Loc loc;
   std::string text;
-  std::vector<Ident> bounds;  // names of interfaces
+  std::vector<Path> bounds;  // names of interfaces
 };
 
 // Whether a name is one of a variant, a struct or a constant when it stands in a pattern.
@@ -50,7 +58,7 @@ struct StringLit { std::string value; };
 // are values.
 struct Interpolation { std::vector<std::string> texts; std::vector<ExprPtr> values; };
 struct NilLit {};
-struct Name { std::string name; std::vector<Type> typeArgs; };  // x, or f<int>
+struct Name { std::string name; std::vector<Type> typeArgs; std::string module; };  // see Path
 struct Unary { UnaryOp op; ExprPtr operand; };
 struct Binary { BinaryOp op; ExprPtr left, right; };
 struct Call { ExprPtr callee; std::vector<ExprPtr> args; };
@@ -78,7 +86,8 @@ struct Type {
   enum class Kind { Named, Array, Function };
   Loc loc;
   Kind kind = Kind::Named;
-  std::string name;           // Named
+  std::string name;           // Named, and see Path for the module
+  std::string module;
   // Named: what is between < and >. Array: the element. Function: the parameters.
   std::vector<Type> args;
   std::vector<Type> returns;  // Function: zero or one return type.
@@ -118,9 +127,15 @@ struct Function {
   Block body;
   ExprPtr result;  // of a lambda fn(x) => result, which has no body
   bool isExtern = false;  // `extern fn` in std/: the body is in src/library.cpp
-  bool hasSelf = false;  // a method, whose first parameter is `self`
+  bool hasSelf = false;   // a method, whose first parameter is `self`
 };
 
+// import shapes.circle as c { area, Circle };
+struct ImportStmt {
+  std::vector<std::string> path;
+  Ident name;  // the last part of the path, or what follows `as`
+  std::vector<Ident> names;  // what this file wants to use without the name of the module
+};
 struct LetStmt { Ident name; std::optional<Type> type; ExprPtr init; };
 struct ConstStmt { Ident name; std::optional<Type> type; ExprPtr init; };
 // `target = value`, or `target op= value` when `compound` is set.
@@ -160,7 +175,7 @@ struct ImplStmt {
 // interface Ordered { fn compare(self, other: Self) -> int; }, functions without a body
 struct InterfaceStmt { Ident name; std::vector<std::unique_ptr<Function>> functions; };
 
-using StmtNode = std::variant<LetStmt, LetElseStmt, ConstStmt, AssignStmt, ExprStmt, IfStmt,
+using StmtNode = std::variant<ImportStmt, LetStmt, LetElseStmt, ConstStmt, AssignStmt, ExprStmt, IfStmt,
                               IfLetStmt, WhileStmt, WhileLetStmt, ForStmt, ForEachStmt, ReturnStmt,
                               BlockStmt, BreakStmt, ContinueStmt, FnStmt, StructStmt, EnumStmt,
                               ImplStmt, InterfaceStmt>;

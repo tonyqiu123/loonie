@@ -13,8 +13,8 @@ still end in a clean way: success, a compile error or a run-time error.
 With --native every program that compiles also runs as machine code: once as it is,
 and once in another native mode.
 
-A program that fails is saved in the current directory. Build with
--DLOONIE_SANITIZE=ON so that memory errors count as failures too.
+A program that fails is saved in the current directory, next to the file that it may
+import. Build with -DLOONIE_SANITIZE=ON so that memory errors count as failures too.
 """
 import argparse
 import os
@@ -41,6 +41,39 @@ ENUMS = {
     "Shape?": [("Some", ["Shape"]), ("None", [])],
     "Result<int, string>": [("Ok", ["int"]), ("Err", ["string"])],
 }
+
+# What every generated program can use.
+DECLARATIONS = """\
+struct Pair { a: int, b: string, next: Pair }
+struct Two<A, B> { first: A, second: B }
+enum Color { Red, Green, Blue }
+enum Shape { Circle(float), Rect(int, Color), Empty }
+enum Tree { Leaf, Node(Tree, int, Tree) }
+impl Pair { fn plus(self, n: int) -> Pair { return Pair(self.a + n, self.b, self); } }
+impl Color {
+  fn number(self) -> int { return match self { Red => 1, Green => 2, Blue => 3 }; }
+  fn compare(self, other: Color) -> int { return self.number() - other.number(); }
+  fn size(self) -> int { return self.number().hash() & 3; }
+}
+impl string { fn size(self) -> int { return len(self); } }
+impl<T> [T] {
+  fn size(self) -> int { return len(self); }
+  fn at(self, i: int, other: T) -> T {
+    if i >= 0 && i < self.size() { return self[i]; }
+    return other;
+  }
+}
+impl<A, B> Two<A, B> {
+  fn swapped(self) -> Two<B, A> { return Two(self.second, self.first); }
+  fn of(a: A, b: B) -> Two<A, B> { return Two(a, b); }
+}
+fn isFirst<T: Ordered>(a: T, b: T) -> bool { return a < b && !(b <= a); }
+fn identity<T>(x: T) -> T { return x; }
+fn apply<T, U>(x: T, f: fn(T) -> U) -> U { return f(x); }
+fn choose<T>(first: bool, a: T, b: T) -> T { if first { return a; } return [b][0]; }
+"""
+DECLARED = re.findall(r"^(?:struct|enum|fn) (\w+)", DECLARATIONS, re.M)
+
 LITERALS = {
     "int": ["0", "1", "7", "-1", "100"],
     "char": ["'a'", "'0'"],
@@ -55,8 +88,9 @@ class Generator:
     TYPES = ["int", "float", "bool", "char", "string", "[int]", "[string]", "Pair", "fn(int) -> int",
              *ENUMS]
 
-    def __init__(self, rng):
+    def __init__(self, rng, module):
         self.rng = rng
+        self.module = module  # the file that has the DECLARATIONS
         self.names = 0
         self.scopes = [[]]  # lists of (name, type, may be assigned)
         self.loops = 0  # loops and lambdas around the current position
@@ -207,6 +241,7 @@ class Generator:
                 lambda: f"{e(r.choice(['string', '[int]', 'Color']))}.size()",
                 lambda: f"({e(r.choice(['string', 'int', 'char', 'bool', 'Color']))}).hash()",
                 lambda: f"int({r.choice(['1.5', '-2.5', e('float')])})",
+                lambda: f"math.gcd({e('int')}, {e('int')})",
                 lambda: f"{self.pick('fn(int) -> int') or self.lambda_()}({e('int')})",
             ])()
         if type_ == "float":
@@ -215,6 +250,7 @@ class Generator:
                 lambda: f"-{e('float')}",
                 lambda: f"float({e('int')})",
                 lambda: f"sqrt({e('float')})",
+                lambda: f"math.{r.choice(['floor', 'ceil', 'round'])}({e('float')})",
             ])()
         if type_ == "bool":
             t = r.choice(["int", "float", "char"])
@@ -435,26 +471,10 @@ class Generator:
         return f"{r.choice(targets)} {operator}= {value};"
 
     def program(self):
-        parts = [
-            "struct Pair { a: int, b: string, next: Pair }",
-            "struct Two<A, B> { first: A, second: B }",
-            "enum Color { Red, Green, Blue }",
-            "enum Shape { Circle(float), Rect(int, Color), Empty }",
-            "enum Tree { Leaf, Node(Tree, int, Tree) }",
-            "impl Pair { fn plus(self, n: int) -> Pair { return Pair(self.a + n, self.b, self); } }",
-            "impl Color { fn number(self) -> int { return match self { Red => 1, Green => 2, Blue => 3 }; } "
-            "fn compare(self, other: Color) -> int { return self.number() - other.number(); } "
-            "fn size(self) -> int { return self.number().hash() & 3; } }",
-            "impl string { fn size(self) -> int { return len(self); } }",
-            "impl<T> [T] { fn size(self) -> int { return len(self); } "
-            "fn at(self, i: int, other: T) -> T { if i >= 0 && i < self.size() { return self[i]; } return other; } }",
-            "impl<A, B> Two<A, B> { fn swapped(self) -> Two<B, A> { return Two(self.second, self.first); } "
-            "fn of(a: A, b: B) -> Two<A, B> { return Two(a, b); } }",
-            "fn isFirst<T: Ordered>(a: T, b: T) -> bool { return a < b && !(b <= a); }",
-            "fn identity<T>(x: T) -> T { return x; }",
-            "fn apply<T, U>(x: T, f: fn(T) -> U) -> U { return f(x); }",
-            "fn choose<T>(first: bool, a: T, b: T) -> T { if first { return a; } return [b][0]; }",
-        ]
+        # The same declarations as text of the program itself or from an import.
+        parts = ["import std.math;"]
+        parts += ([DECLARATIONS] if self.rng.random() < 0.5
+                  else [f"import {self.module} {{ {', '.join(DECLARED)} }};"])
         # Some programs call a function in front of the let statements of the variables that
         # it uses. It mentions them where it does not always get, or it would stop at once.
         calls_early = self.rng.random() < 0.3
@@ -494,7 +514,7 @@ class Generator:
             name, params, _ = self.rng.choice(functions)
             arguments = ", ".join(self.expr("int" if t == "T" else t, 1) for t in params)
             self.scopes, self.functions = scopes, functions
-            parts.insert(0, f"print({name}({arguments}));")
+            parts.insert(2, f"print({name}({arguments}));")  # after the imports
         parts += [self.statement() for _ in range(self.rng.randint(3, 12))]
         return "\n".join(parts) + "\n"
 
@@ -547,6 +567,8 @@ def main():
     corpus = [p.read_text() for folder in ("programs", "runtime_errors")
               for p in sorted(root.glob(f"golden/{folder}/*.loonie"))]
     path = pathlib.Path(f"fuzz-{args.seed}.loonie")
+    module = pathlib.Path(f"fuzz_{args.seed}_types.loonie")
+    module.write_text(DECLARATIONS)
 
     def run(flags):
         command = [args.loonie, "--max-heap", "64", *flags, str(path)]
@@ -568,7 +590,7 @@ def main():
         case += 1
         rng = random.Random(f"{args.seed}/{case}")
         generated = case % 2 == 0
-        text = Generator(rng).program() if generated else mutate(rng, rng.choice(corpus), corpus)
+        text = Generator(rng, module.stem).program() if generated else mutate(rng, rng.choice(corpus), corpus)
         path.write_text(text, encoding="latin-1")
         counts["generated" if generated else "mutated"] += 1
 
@@ -605,6 +627,7 @@ def main():
             print(f"{saved}: {problem}")
             return 1
     path.unlink(missing_ok=True)
+    module.unlink()
     print(f"seed {args.seed}: {counts['generated']} generated and {counts['mutated']} mutated programs "
           f"({counts['mutants that compile']} of those still compiled), {counts['timeout']} timed out, "
           "no failures")

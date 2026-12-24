@@ -1,0 +1,136 @@
+error[E202]: there is an import called 'good' already
+ --> import_names.loonie:2:23
+  |
+2 | import broken.good as good;
+  |                       ^~~~
+  = help: give one of them another name, as in import good as other;
+
+error[E201]: 'other' has no 'Pint'
+ --> import_names.loonie:3:38
+  |
+3 | import broken.good as other { Point, Pint, _secret, area };
+  |                                      ^~~~
+  = help: did you mean 'Point'?
+
+error[E201]: 'other' has no '_secret'
+ --> import_names.loonie:3:44
+  |
+3 | import broken.good as other { Point, Pint, _secret, area };
+  |                                            ^~~~~~~
+  = help: a name that starts with _ can only be used in its own file
+
+error[E202]: struct 'Point' is already declared
+ --> import_names.loonie:5:8
+  |
+5 | struct Point { a: int }
+  |        ^~~~~
+ ::: broken/good.loonie:1:8
+  |
+1 | struct Point { x: int, y: int }
+  |        ----- first declared here
+
+error[E202]: 'LIMIT' is already declared in this scope
+ --> import_names.loonie:6:7
+  |
+6 | const LIMIT = 6;
+  |       ^~~~~
+ ::: broken/good.loonie:6:7
+  |
+6 | const LIMIT = 5;
+  |       ----- first declared here
+
+error[E202]: 'good' is already the name of an import
+ --> import_names.loonie:7:5
+  |
+7 | let good = 1;
+  |     ^~~~
+  = help: give the import another name, as in import good as other;
+
+error[E202]: 'other' is already the name of an import
+ --> import_names.loonie:8:6
+  |
+8 | fn f(other: int) { let third = other; }
+  |      ^~~~~
+  = help: give the import another name, as in import other as other;
+
+error[E202]: 'third' is already the name of an import
+ --> import_names.loonie:8:24
+  |
+8 | fn f(other: int) { let third = other; }
+  |                        ^~~~~
+  = help: give the import another name, as in import third as other;
+
+error[E201]: 'good' has no 'arae'
+ --> import_names.loonie:9:12
+  |
+9 | print(good.arae(1));
+  |            ^~~~
+  = help: did you mean 'area'?
+
+error[E201]: 'good' has no '_secret'
+  --> import_names.loonie:10:12
+   |
+10 | print(good._secret());
+   |            ^~~~~~~
+   = help: a name that starts with _ can only be used in its own file
+
+error[E201]: 'good' has no 'Pont'
+  --> import_names.loonie:12:13
+   |
+12 | let p: good.Pont = good.Point(1, 2);
+   |             ^~~~
+   = help: did you mean 'Point'?
+
+error[E204]: 'other.Named' is an interface, not a type
+  --> import_names.loonie:13:14
+   |
+13 | let q: other.Named = p;
+   |              ^~~~~
+   = help: use a type parameter, as in fn f<T: other.Named>(x: T)
+
+error[E201]: 'good' has no 'Name'
+  --> import_names.loonie:14:14
+   |
+14 | fn g<T: good.Name>(x: T) {}
+   |              ^~~~
+   = help: did you mean 'Named'?
+
+error[E309]: cannot assign to a constant
+  --> import_names.loonie:15:1
+   |
+15 | good.LIMIT = 7;
+   | ^~~~
+   = help: declare it with let
+
+error[E207]: enum 'Color' has no variant 'Blue'
+  --> import_names.loonie:16:18
+   |
+16 | print(good.Color.Blue, good.Red, good.Color, good.Point);
+   |                  ^~~~
+
+error[E206]: 'good.Color' is an enum, not a value
+  --> import_names.loonie:16:39
+   |
+16 | print(good.Color.Blue, good.Red, good.Color, good.Point);
+   |                                       ^~~~~
+   = help: name a variant, as in good.Color.Red
+
+error[E206]: 'good.Point' is a struct, not a value
+  --> import_names.loonie:16:51
+   |
+16 | print(good.Color.Blue, good.Red, good.Color, good.Point);
+   |                                                   ^~~~~
+   = help: create one with good.Point(...)
+
+error[E301]: argument 1 of 'area' must be Point, but this is int
+  --> import_names.loonie:17:12
+   |
+17 | print(area(1));
+   |            ^
+
+error[E201]: undefined name 'Green'
+  --> import_names.loonie:19:9
+   |
+19 | let d = Green;
+   |         ^~~~~
+exit code 65

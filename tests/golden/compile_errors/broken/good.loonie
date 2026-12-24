@@ -1,0 +1,6 @@
+struct Point { x: int, y: int }
+interface Named { fn name(self) -> string; }
+enum Color { Red, Green }
+fn area(p: Point) -> int { return p.x * p.y; }
+fn _secret() {}
+const LIMIT = 5;

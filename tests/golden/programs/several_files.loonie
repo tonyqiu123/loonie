@@ -1,0 +1,31 @@
+// The imported files are in the folder lib. Their names stay behind the name of the file,
+// unless the import lists them.
+import lib.units;
+import lib.shapes.round as shapes { Ball, Round };
+
+let far = units.kilometers(2.0);
+let near: units.Length = units.Length(3.0);
+print(far > near, units.largest([near, far]), units.largest<int>([4, 9]));
+print(far.plus(near), units.meters(1.0));
+
+let round = [Ball(near), shapes.Circle(near), shapes.Round.Ball(far), shapes.unit()];
+for r in round {
+  // A pattern needs no import, because the value says what it can be.
+  print(r, r.area(), match r { Circle(_) => "flat", Ball(_) => "round" });
+}
+let one: Round = Circle(near);
+print(one, shapes.PI);
+
+// A function of a file is a value like any other, and its interfaces work as bounds.
+let make = units.meters;
+print(make(4.0));
+fn sizes<T: units.Sized>(items: [T]) -> [int] {
+  let result: [int] = [];
+  for item in items { push(result, item.size()); }
+  return result;
+}
+print(sizes([[1, 2], [3]]));
+
+// This one has nothing to do with the one in units.
+fn meters() -> string { return "my own"; }
+print(meters());

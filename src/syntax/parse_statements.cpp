@@ -25,6 +25,7 @@ std::optional<BinaryOp> compoundOperator(Tok kind) {
 
 bool startsStatement(Tok kind) {
   switch (kind) {
+    case Tok::Import:
     case Tok::Let:
     case Tok::Const:
     case Tok::Fn:
@@ -77,7 +78,7 @@ std::string Parser::found() const {
 // A missing ';' is reported right after the previous token, which is where the
 // reader has to type it. Nothing has to be skipped then.
 void Parser::semicolon(std::string_view after) {
-  if (accept(Tok::Semicolon) || (lastSemicolonOptional_ && at(Tok::End))) return;
+  if (accept(Tok::Semicolon) || (repl_ && at(Tok::End))) return;
   Loc loc{end().line, end().column, 1, peek().loc.file};
   report({Code::UnexpectedToken, loc,
           std::format("expected ';' after {}, found {}", after, found())});
@@ -190,6 +191,13 @@ StmtPtr Parser::statement(bool topLevel) {
   Nesting nesting(*this);
   Position start = begin();
   Loc loc = peek().loc;
+  if (at(Tok::Import)) {
+    if (!topLevel || !canImport_) {
+      fail({Code::NotAtTopLevel, loc, "an import has to stand at the start of the file"});
+    }
+    return importStatement();
+  }
+  canImport_ = repl_;
   switch (peek().kind) {
     case Tok::Let: return atPatternLet() ? letElseStatement() : letStatement();
     case Tok::Const: return constStatement();
@@ -384,9 +392,13 @@ StmtPtr Parser::simpleStatement() {
 
 namespace loonie {
 
-syntax::Block parse(std::vector<Token> tokens, Diagnostics& diagnostics,
-                    bool lastSemicolonOptional) {
-  return syntax::Parser(std::move(tokens), diagnostics, lastSemicolonOptional).program();
+syntax::Block parse(std::vector<Token> tokens, Diagnostics& diagnostics) {
+  return syntax::Parser(std::move(tokens), {}, false, diagnostics).program();
+}
+
+syntax::Block parseReplInput(std::vector<Token> tokens, std::set<std::string> imported,
+                             Diagnostics& diagnostics) {
+  return syntax::Parser(std::move(tokens), std::move(imported), true, diagnostics).program();
 }
 
 }  // namespace loonie

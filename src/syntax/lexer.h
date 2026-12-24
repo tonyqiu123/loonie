@@ -25,6 +25,7 @@ namespace loonie {
   X(TextStart, "")               \
   X(TextMiddle, "")              \
   X(TextEnd, "")                 \
+  X(Import, "import")            \
   X(Let, "let")                  \
   X(Const, "const")              \
   X(Fn, "fn")                    \

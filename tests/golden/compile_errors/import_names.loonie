@@ -1,0 +1,19 @@
+import broken.good;
+import broken.good as good;
+import broken.good as other { Point, Pint, _secret, area };
+import broken.good as third { LIMIT };
+struct Point { a: int }
+const LIMIT = 6;
+let good = 1;
+fn f(other: int) { let third = other; }
+print(good.arae(1));
+print(good._secret());
+print(good.LIMIT + 1, good.area);
+let p: good.Pont = good.Point(1, 2);
+let q: other.Named = p;
+fn g<T: good.Name>(x: T) {}
+good.LIMIT = 7;
+print(good.Color.Blue, good.Red, good.Color, good.Point);
+print(area(1));
+let c: good.Color = Red;
+let d = Green;

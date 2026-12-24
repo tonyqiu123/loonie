@@ -17,7 +17,7 @@ void Checker::declareInterfaces(const syntax::Block& program) {
     const auto& [loc, name] = decl->name;
     auto other = names_.interfaces.find(name);
     if (other != names_.interfaces.end() && !repl_ &&
-        interfaces_[other->second].loc.file != preludeFile_) {
+        !canReplace(interfaces_[other->second].loc)) {
       error({Code::AlreadyDeclared, loc,
              std::format("interface '{}' is already declared", name), "",
              {{interfaces_[other->second].loc, "first declared here"}}});
@@ -51,14 +51,19 @@ void Checker::declareInterfaceFunctions() {
 }
 
 void Checker::declareBounds(const syntax::TypeParam& param, const Type* type) {
-  for (const auto& [loc, name] : param.bounds) {
-    auto found = visible_->interfaces.find(name);
-    if (found != visible_->interfaces.end()) {
+  for (const auto& [loc, module, name] : param.bounds) {
+    const Names& names = namesIn(module);
+    auto found = names.interfaces.find(name);
+    if (found != names.interfaces.end()) {
       bounds_[type].push_back(found->second);
       continue;
     }
+    if (!module.empty()) {
+      unknownInModule(loc, module, name);
+      continue;
+    }
     std::set<std::string> known;
-    for (const auto& [other, number] : visible_->interfaces) known.insert(other);
+    for (const auto& [other, number] : names.interfaces) known.insert(other);
     error({Code::UnknownType, loc, std::format("unknown interface '{}'", name),
            suggest(name, known)});
   }
