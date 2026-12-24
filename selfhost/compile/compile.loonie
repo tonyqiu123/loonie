@@ -1,0 +1,5 @@
+// The whole bytecode compiler: Compiler and all the files that give it methods.
+import compiler { Compiler };
+import expressions;
+import functions;
+import statements;

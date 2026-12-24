@@ -160,12 +160,6 @@ impl Checker {
     let fail = fn(message: string, help: string) -> Expr {
       return self.fail(e, errors.UNCLEAR_TYPE, e.loc, message, help);
     };
-    if decl.isTuple() {
-      return fail(
-        f"cannot tell the type of item {missing} of this tuple",
-        "write it where the tuple goes, as in let pair: (int, string?) = ...;",
-      );
-    }
     let what = f"cannot tell what '{decl.params[missing].name}' is for this use of '{name}'";
     if let Some(owner) = decl.owner {
       if missing < decl.selfParams && owner.declaration >= 0 {
@@ -211,11 +205,7 @@ impl Checker {
         // With [T] and not [_] for what is unknown.
         let own = decl.params.map(fn(param) => Some(param));
         let want = self.substitute(take, decl, _combined(known, own));
-        let which = if decl.isTuple() {
-          f"item {i} of the tuple"
-        } else {
-          f"argument {i + 1} of '{self.nameOf(callee)}'"
-        };
+        let which = f"argument {i + 1} of '{self.nameOf(callee)}'";
         let message = f"{which} must be {want.name}, but this is {arg.type.name}";
         self.error(errors.WRONG_TYPE, source.loc, message, conversionHelp(want, arg.type));
         isFine = false;

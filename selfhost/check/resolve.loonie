@@ -213,7 +213,7 @@ impl Checker {
         self.error(errors.PROGRAM_TOO_LARGE, name.loc, f"an enum can have at most {most}", "");
         return;
       }
-      push(type.variants, Variant(name.text, self.resolveAll(variant.payload), name.loc));
+      push(type.variants, Variant(name.text, self.resolveAll(variant.payload), name.loc, None));
     }
   }
 

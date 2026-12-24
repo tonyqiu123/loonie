@@ -1,10 +1,11 @@
-// The front of the Loonie compiler, in Loonie. Start it in the folder that has std/.
+// The Loonie compiler, in Loonie. Start it in the folder that has std/.
 //
 //   loonie selfhost/main.loonie dump-syntax FILE
 //   loonie selfhost/main.loonie dump-ast FILE
+//   loonie selfhost/main.loonie save-bytecode FILE
 //
-// They print what `loonie --dump-syntax FILE` and `loonie --dump-ast --no-opt FILE` print,
-// errors included. See tests/selfhost.py.
+// They print what the compiler in C++ prints with the options --dump-syntax, --dump-ast
+// --no-opt and --save-bytecode, errors included. See tests/selfhost.py.
 import program { Program };
 import std.io;
 import syntax.dump { dump };
@@ -29,15 +30,19 @@ fn run(command: string, path: string) -> int {
     io.write(dump(parse(tokenize(source, diagnostics), diagnostics)));
   } else {
     let tree = program.check(name, text, folder);
-    if diagnostics.all.isEmpty() { io.write(dumpTree(tree)); }
+    if diagnostics.all.isEmpty() {
+      let result = if command == "dump-ast" { dumpTree(tree) } else { program.compile(tree) };
+      if diagnostics.all.isEmpty() { io.write(result); }
+    }
   }
   io.write(diagnostics.show(program.sources));
   return if diagnostics.all.isEmpty() { 0 } else { 65 };
 }
 
+let commands = ["dump-syntax", "dump-ast", "save-bytecode"];
 let arguments = io.arguments();
-if len(arguments) == 2 && ["dump-syntax", "dump-ast"].contains(arguments[0]) {
+if len(arguments) == 2 && commands.contains(arguments[0]) {
   io.exit(run(arguments[0], arguments[1]));
 }
-print("usage: loonie selfhost/main.loonie dump-syntax|dump-ast FILE");
+print(f"usage: loonie selfhost/main.loonie {commands.join("|")} FILE");
 io.exit(64);

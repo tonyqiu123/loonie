@@ -21,7 +21,20 @@ enum Kind {
 }
 
 struct FieldInfo { name: string, type: Type, loc: Loc }
-struct Variant { name: string, payload: [Type], loc: Loc }
+struct Variant {
+  name: string,
+  payload: [Type],
+  loc: Loc,
+  // A struct with the number of the variant and then the payload. See Object below.
+  layout: Type?,
+}
+
+// How the values of an enum are stored.
+enum EnumForm {
+  Index,     // no variant has a payload: the number of the variant
+  Nullable,  // like an Option of a string: null, or else the payload itself
+  Object,    // a reference to a struct
+}
 
 struct Type {
   id: int,
@@ -32,6 +45,7 @@ struct Type {
   returnType: Type?,  // Function
   fields: [FieldInfo],
   variants: [Variant],
+  form: EnumForm?,  // Enum, see TypeTable.finish
   // Struct and Enum: where it is declared, and its number in the checker, or else -1.
   loc: Loc,
   declaration: int,
@@ -51,6 +65,23 @@ impl Type {
   // Whether the program declares it, so that it can have methods.
   fn isDeclared(self) -> bool { return self.kind == Struct || self.kind == Enum; }
   fn hasPayload(self) -> bool { return self.variants.any(fn(v) => len(v.payload) > 0); }
+
+  // Whether the values are references to objects on the heap.
+  fn isRef(self) -> bool {
+    return match self.kind {
+      String | Array | Function | Struct => true,
+      Enum => self.form.unwrap() != Index,
+      _ => false,
+    };
+  }
+
+  // How an array stores items of this type, as the VM counts it: 0 for 8 bytes, 1 for 8 bytes
+  // that the collector has to follow, 2 for a single byte.
+  fn itemKind(self) -> int {
+    if self.isByte() { return 2; }
+    return if self.isRef() { 1 } else { 0 };
+  }
+  fn isByte(self) -> bool { return self.kind == Bool || self.kind == Char; }
 
   fn element(self) -> Type { return self.args[0]; }
   fn gives(self) -> Type { return self.returnType.unwrap(); }
@@ -83,6 +114,7 @@ struct TypeTable {
   bool: Type,
   char: Type,
   string: Type,
+  _declared: [Type],              // in the order in which they were made
   _arrays: Map<Type, Type>,       // by element
   _functions: Map<[Type], Type>,  // by the parameters and then the result
 }
@@ -98,6 +130,7 @@ fn _type(id: int, kind: Kind, name: string, args: [Type], returnType: Type?) -> 
     returnType,
     [],
     [],
+    None,
     noLoc(),
     -1,
     kind == Error || parts.any(fn(part) => part.hasError),
@@ -119,6 +152,7 @@ impl TypeTable {
       simple(5, Bool, "bool"),
       simple(6, Char, "char"),
       simple(7, String, "string"),
+      [],
       Map.new(),
       Map.new(),
     );
@@ -152,11 +186,50 @@ impl TypeTable {
     let type = self._add(kind, name, args, None);
     type.loc = loc;
     type.declaration = declaration;
+    push(self._declared, type);
     return type;
   }
 
   // Each type parameter is a type of its own, even if another one has the same name.
   fn newParameter(self, name: string) -> Type { return self._add(Parameter, name, [], None); }
+
+  // Decides how the values of enums are stored. That has to wait until every variant is known,
+  // because types can contain each other.
+  fn finish(self) {
+    let enums = self._declared.filter(fn(type) => type.kind == Enum);
+    for type in enums {
+      if _formOf(type) != Object { continue; }
+      for number, variant in type.variants {
+        let layout = self._add(Struct, variant.name, [], None);
+        layout.fields = [FieldInfo(f"variant {number}", self.int, noLoc())];
+        for part in variant.payload { push(layout.fields, FieldInfo("", part, noLoc())); }
+        variant.layout = Some(layout);
+      }
+    }
+  }
+}
+
+// Each form is decided once and then kept. Two enums that contain each other could otherwise
+// both use null, and nobody could tell those nulls apart.
+fn _formOf(type: Type) -> EnumForm {
+  if let Some(form) = type.form { return form; }
+  type.form = Some(Nullable);  // the safe answer while this one is being decided
+  let form = _decideForm(type);
+  type.form = Some(form);
+  return form;
+}
+
+fn _decideForm(type: Type) -> EnumForm {
+  let values: [Type] = [];
+  for variant in type.variants { values.extend(variant.payload); }
+  if values.isEmpty() { return Index; }
+  if len(values) > 1 || len(type.variants) != 2 { return Object; }
+  let isNeverNull = match values[0].kind {
+    String | Array | Function | Struct => true,
+    Enum => _formOf(values[0]) == Object,
+    _ => false,
+  };
+  return if isNeverNull { Nullable } else { Object };
 }
 
 // "int, [bool]"

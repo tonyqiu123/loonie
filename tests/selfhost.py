@@ -1,12 +1,12 @@
-"""Checks the compiler front in selfhost/ against the one in C++.
+"""Checks the compiler in selfhost/ against the one in C++.
 
-usage: selfhost.py LOONIE [--damaged N] [--seed N] [compiler flags...]
+usage: selfhost.py LOONIE [--every N] [--damaged N] [--seed N] [compiler flags...]
 
-The flags are for the front in Loonie, which runs in every mode like any other program. With
---native it is compiled once and then runs for each file. Both print the syntax tree and the
-typed tree of every Loonie file in this repository, and of N damaged ones. Only tests/your_turn
-is left out, because that syntax is an exercise for the C++ compiler. The places, the errors
-and the exit codes have to be the same, too.
+The flags are for the compiler in Loonie, which runs in every mode like any other program. With
+--native it is compiled once and then runs for each file. Both print the syntax tree, the typed
+tree and the bytecode of every Loonie file in this repository, and of N damaged ones. Only
+tests/your_turn is left out, because that syntax is an exercise for the C++ compiler. The
+places, the errors and the exit codes have to be the same, too.
 """
 import argparse
 import concurrent.futures
@@ -25,8 +25,10 @@ import fuzz  # noqa: E402
 
 FOLDERS = ["bench", "examples", "selfhost", "std", "tests/golden"]
 MAIN = ROOT / "selfhost" / "main.loonie"
-# The options of the C++ compiler, and the command of the front in Loonie for the same.
-COMMANDS = {"dump-syntax": ["--dump-syntax"], "dump-ast": ["--dump-ast", "--no-opt"]}
+SMALL = ROOT / "examples" / "walkthrough.loonie"
+# The commands of the compiler in Loonie, and the options of the one in C++ for the same.
+COMMANDS = {"dump-syntax": ["--dump-syntax"], "dump-ast": ["--dump-ast", "--no-opt"],
+            "save-bytecode": ["--save-bytecode"]}
 
 
 KEYWORDS = set("""as break const continue else enum extern false fn for if impl import in interface
@@ -56,17 +58,17 @@ def run(*command, **options):
     return result.stdout + result.stderr, result.returncode
 
 
-def front(loonie, flags, folder):
-    """How to run the front in Loonie: the command, and the options for subprocess."""
+def port(loonie, flags, folder):
+    """How to run the compiler in Loonie: the command, and the options for subprocess."""
     if "--native" not in flags:
         return [loonie, *flags, MAIN], {}
     # A compiled program reads this setting when it starts.
     stress = {"LOONIE_GC_STRESS": "1"} if "--gc-stress" in flags else {}
     flags = [flag for flag in flags if flag not in ("--native", "--gc-stress")]
-    program = pathlib.Path(folder) / "front"
+    program = pathlib.Path(folder) / "port"
     output, code = run(loonie, "build", *flags, MAIN, "-o", program)
     if code != 0:
-        sys.exit(f"cannot compile the front: {output.decode(errors='replace')}")
+        sys.exit(f"cannot compile the compiler: {output.decode(errors='replace')}")
     return [program], {"env": {**os.environ, **stress}}
 
 
@@ -96,16 +98,17 @@ def main():
     stress = "--gc-stress" in flags
     if stress:
         # With a collection before every allocation, larger files take far too long.
-        files = [path for path in files if path.stat().st_size < 2000]
+        files = [path for path in files if path.stat().st_size < 2000 and path != SMALL]
+        files.append(SMALL)
 
     def stages(path):
         """The checker reads the prelude each time. Under stress that takes 15 seconds."""
-        return ["dump-syntax"] if stress and path.name != "walkthrough.loonie" else list(COMMANDS)
+        return ["dump-syntax"] if stress and path != SMALL else list(COMMANDS)
 
     rng = random.Random(args.seed)
     corpus = [path.read_text(errors="surrogateescape") for path in files]
     with tempfile.TemporaryDirectory() as folder:
-        command, options = front(args.loonie, flags, folder)
+        command, options = port(args.loonie, flags, folder)
         damaged = []
         for number in range(args.damaged):
             path = pathlib.Path(folder) / f"damaged{number}.loonie"

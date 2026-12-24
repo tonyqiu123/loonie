@@ -32,6 +32,24 @@ struct Compiled {
   std::unique_ptr<Session> session;
 };
 
+// The text once for every number below `count`, with the number in place of each #.
+std::string repeat(int count, const std::string& text) {
+  std::string all;
+  for (int i = 0; i < count; ++i) {
+    for (char c : text) all += c == '#' ? std::to_string(i) : std::string(1, c);
+  }
+  return all;
+}
+
+std::string errorOf(const std::string& code) {
+  try {
+    Compiled c(code);
+    return "no error";
+  } catch (const CompileError& error) {
+    return error.diagnostics.front().message;
+  }
+}
+
 Proto proto(std::vector<Instr> code, std::vector<bool> isTemporary) {
   Proto p;
   p.code = std::move(code);
@@ -54,6 +72,21 @@ TEST(instr_packs_operands) {
   CHECK_EQ(Instr::abx(Op::LOAD_CONST, 0, 65535).bx(), 65535);
   CHECK_EQ(Instr::jump(-8388608).distance(), -8388608);
   CHECK_EQ(Instr::jump(8388607).distance(), 8388607);
+}
+
+// Instructions have 8 or 16 bits for each number.
+TEST(compiler_reports_what_does_not_fit) {
+  CHECK_EQ(errorOf(repeat(256, "struct S# {} print(S#());")), "no error");
+  CHECK_EQ(errorOf(repeat(257, "struct S# {} print(S#());")),
+           "this program prints or creates too many different types");
+  CHECK_EQ(errorOf(repeat(65536, "10#;")), "no error");
+  CHECK_EQ(errorOf("let x = 0;" + repeat(70000, "x = 10#;")),
+           "too many constants in this function");
+  CHECK_EQ(errorOf(repeat(65536, "fn f#() {}")), "too many functions");
+  std::string body = repeat(15000, "x = x * x;");
+  CHECK_EQ(errorOf("let x = 1; if x > 0 { " + body + "}"), "no error");
+  CHECK_EQ(errorOf("let x = 1; if x > 0 { " + body + body + "}"),
+           "this function is too long for its jumps");
 }
 
 TEST(compiler_uses_variable_registers_directly) {

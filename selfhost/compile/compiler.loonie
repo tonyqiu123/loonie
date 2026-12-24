@@ -1,0 +1,258 @@
+// Turns the typed tree into register bytecode. This file has the state of the compiler,
+// registers, constants and jumps.
+import bytecode { Bytecode, Capture, Constant, Instr, NO_REGISTER, Op, Proto };
+import diagnostics { Diagnostic, Diagnostics };
+import diagnostics as errors;
+import source { Loc };
+import tree { Symbol };
+import types { Type, TypeTable };
+
+const MOST = 65535;  // what fits into the 16 bits that instructions have for large numbers
+const _MOST_CAPTURES = 255;
+
+// A jump target. As long as its position is not known, it keeps the jumps to patch.
+struct Label { position: int?, jumps: [int] }
+
+struct Loop { breakTarget: Label, continueTarget: Label }
+
+// The free registers of one kind. Registers are recycled only among the same kind (reference
+// or not, temporary or not). The garbage collector and the peephole pass depend on that.
+struct _Free { references: [int], others: [int] }
+
+// The state of one function while its body is being compiled.
+struct Current {
+  proto: Proto,
+  parent: Current?,
+  depth: int,
+  loc: Loc,
+  variables: [int],  // registers in use, in the order in which they were taken
+  temporaries: [int],
+  freeVariables: _Free,
+  freeTemporaries: _Free,
+  isRef: [bool],  // by register
+  constants: Map<string, int>,
+  captures: Map<Symbol, int>,
+  loops: [Loop],   // innermost last
+  exits: [Label],  // of the blocks that have one, innermost last
+}
+
+struct Compiler {
+  bytecode: Bytecode,
+  types: TypeTable,
+  diagnostics: Diagnostics,
+  now: Current,  // the function that is being compiled
+  _typeNumbers: Map<Type, int>,
+  _libraryNumbers: Map<string, int>,
+}
+
+impl Label {
+  fn new() -> Label { return Label(None, []); }
+}
+
+impl _Free {
+  fn list(self, isRef: bool) -> [int] { return if isRef { self.references } else { self.others }; }
+}
+
+impl Current {
+  fn new(proto: Proto, parent: Current?, depth: int, loc: Loc) -> Current {
+    let free = fn() => _Free([], []);
+    return Current(
+      proto,
+      parent,
+      depth,
+      loc,
+      [],
+      [],
+      free(),
+      free(),
+      [],
+      Map.new(),
+      Map.new(),
+      [],
+      [],
+    );
+  }
+}
+
+impl Compiler {
+  fn new(types: TypeTable, diagnostics: Diagnostics) -> Compiler {
+    let nothing = Current.new(Proto.new(""), None, 0, Loc(1, 1, 1, 0));
+    return Compiler(Bytecode.new(), types, diagnostics, nothing, Map.new(), Map.new());
+  }
+
+  // Only the first limit is reported. The compiler goes on after it, but nobody sees the result.
+  fn fail(self, code: string, loc: Loc, message: string, help: string) {
+    if !self.diagnostics.all.isEmpty() { return; }
+    self.diagnostics.add(Diagnostic(code, loc, message, help, []));
+  }
+  fn tooLarge(self, loc: Loc, message: string) {
+    self.fail(errors.PROGRAM_TOO_LARGE, loc, message, "");
+  }
+
+  // --- Emitting ---
+
+  // Returns the place of the instruction.
+  fn emit(self, op: Op, a: int, b: int, c: int, loc: Loc) -> int {
+    push(self.now.proto.code, Instr(op, a, b, c));
+    push(self.now.proto.locs, loc);
+    return len(self.now.proto.code) - 1;
+  }
+
+  fn emitArgs(self, args: [int], loc: Loc) {
+    let arg = fn(i: int) => args.get(i).or(NO_REGISTER);
+    let i = 0;
+    while i < len(args) {
+      self.emit(ARGS, arg(i), arg(i + 1), arg(i + 2), loc);
+      i += 3;
+    }
+  }
+
+  fn jump(self, target: Label, loc: Loc) { self._addJump(self.emit(JUMP, 0, 0, 0, loc), target); }
+  // Jumps if the register is `when`.
+  fn jumpOn(self, condition: int, when: bool, target: Label, loc: Loc) {
+    let op = if when { JUMP_IF_TRUE } else { JUMP_IF_FALSE };
+    self._addJump(self.emit(op, condition, 0, 0, loc), target);
+  }
+
+  fn _addJump(self, jump: int, target: Label) {
+    match target.position {
+      Some(position) => self._patch(jump, position),
+      None => push(target.jumps, jump),
+    }
+  }
+
+  // The label stands for the next instruction.
+  fn bind(self, label: Label) {
+    let position = len(self.now.proto.code);
+    label.position = Some(position);
+    for jump in label.jumps { self._patch(jump, position); }
+  }
+
+  fn _patch(self, jump: int, target: int) {
+    let code = self.now.proto.code;
+    let distance = target - (jump + 1);
+    let limit = if code[jump].op == JUMP { 1 << 23 } else { 1 << 15 };
+    if distance >= limit || distance < -limit {
+      self.tooLarge(self.now.loc, "this function is too long for its jumps");
+    }
+    code[jump] = code[jump].withDistance(distance);
+  }
+
+  // --- Registers ---
+
+  fn takeVariable(self, type: Type) -> int { return self.take(type.isRef(), false); }
+  fn takeTemporary(self, type: Type) -> int { return self.take(type.isRef(), true); }
+
+  fn take(self, isRef: bool, isTemporary: bool) -> int {
+    let now = self.now;
+    let free = if isTemporary { now.freeTemporaries } else { now.freeVariables };
+    let list = free.list(isRef);
+    let register = if list.isEmpty() { self._newRegister(isRef, isTemporary) } else { pop(list) };
+    push(if isTemporary { now.temporaries } else { now.variables }, register);
+    return register;
+  }
+
+  fn _newRegister(self, isRef: bool, isTemporary: bool) -> int {
+    let proto = self.now.proto;
+    if proto.registerCount == NO_REGISTER {
+      self.fail(
+        errors.TOO_MANY_REGISTERS,
+        self.now.loc,
+        "this function needs more than 255 registers",
+        "split it into smaller functions",
+      );
+      return 0;
+    }
+    push(self.now.isRef, isRef);
+    push(proto.isTemporary, isTemporary);
+    proto.registerCount += 1;
+    return proto.registerCount - 1;
+  }
+
+  // Run `body` and then give back the registers that it took.
+  fn withVariables(self, body: fn()) {
+    let now = self.now;
+    self._giveBack(now.variables, now.freeVariables, body);
+  }
+  fn withTemporaries(self, body: fn()) {
+    let now = self.now;
+    self._giveBack(now.temporaries, now.freeTemporaries, body);
+  }
+
+  fn _giveBack(self, inUse: [int], free: _Free, body: fn()) {
+    let before = len(inUse);
+    body();
+    while len(inUse) > before {
+      let register = pop(inUse);
+      push(free.list(self.now.isRef[register]), register);
+    }
+  }
+
+  // --- Constants, types and names ---
+
+  fn loadConstant(self, dst: int, value: Constant, type: Type, loc: Loc) {
+    let text = match value { Empty(layout, _) => str(layout.id), _ => str(value) };
+    let key = f"{type.id} {text}";
+    let known = self.now.constants;
+    let constants = self.now.proto.constants;
+    if !known.has(key) {
+      if len(constants) > MOST {
+        self.tooLarge(loc, "too many constants in this function");
+      }
+      known[key] = len(constants);
+      push(constants, value);
+    }
+    self.emit(LOAD_CONST, dst, known[key], 0, loc);
+  }
+
+  fn typeNumber(self, type: Type, limit: int, loc: Loc) -> int {
+    if !self._typeNumbers.has(type) {
+      self._typeNumbers[type] = len(self.bytecode.types);
+      push(self.bytecode.types, type);
+    }
+    let number = self._typeNumbers[type];
+    if number >= limit {
+      self.tooLarge(loc, "this program prints or creates too many different types");
+    }
+    return number;
+  }
+
+  // Every function of the library has a number in this program.
+  fn libraryNumber(self, name: string) -> int {
+    if !self._libraryNumbers.has(name) {
+      self._libraryNumbers[name] = len(self.bytecode.library);
+      push(self.bytecode.library, name);
+    }
+    return self._libraryNumbers[name];
+  }
+
+  fn livesInRegister(self, symbol: Symbol) -> bool {
+    return symbol.depth == self.now.depth
+      && !symbol.global
+      && !symbol.needsCell()
+      && !symbol.isTopLevelFunction();
+  }
+
+  // Finds or adds a captured variable. If it belongs to a function further out, every function
+  // in between captures it too and passes it along.
+  fn captureNumber(self, now: Current, symbol: Symbol) -> int {
+    if let Some(number) = now.captures.get(symbol) { return number; }
+    let parent = now.parent.unwrap();
+    let fromRegister = symbol.depth == parent.depth;
+    let from = if fromRegister { symbol.slot } else { self.captureNumber(parent, symbol) };
+    let captures = now.proto.captures;
+    if len(captures) == _MOST_CAPTURES {
+      self.tooLarge(now.loc, f"this function captures more than {_MOST_CAPTURES} variables");
+    }
+    now.captures[symbol] = len(captures);
+    push(captures, Capture(fromRegister, from, symbol.needsCell() || symbol.type.isRef()));
+    return len(captures) - 1;
+  }
+
+  fn cellOf(self, symbol: Symbol, loc: Loc) -> int {
+    if symbol.depth == self.now.depth { return symbol.slot; }
+    let cell = self.take(true, true);
+    self.emit(GET_CAPTURE, cell, self.captureNumber(self.now, symbol), 0, loc);
+    return cell;
+  }
+}

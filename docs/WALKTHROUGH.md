@@ -335,24 +335,34 @@ them one register, and the phi became nothing at all. The count is copied to `x0
 that is where `print_int` wants its argument. The labels `Lsite` mark where each call
 returns to. The tables for stack traces and for the garbage collector refer to them.
 
-## 12. The front end once more, in Loonie
+## 12. The compiler once more, in Loonie
 
-[selfhost/](../selfhost) has the lexer, the parser and the checker a second time, written in
-Loonie. The back end only exists in C++, so Loonie does not compile itself yet.
+[selfhost/](../selfhost) has the compiler a second time, written in Loonie: lexer, parser,
+checker, constant folding, dead code removal, bytecode compiler and peephole pass. The VM, the
+garbage collector, the machine code back end and the tools only exist in C++.
 
 ```
-loonie selfhost/main.loonie dump-ast examples/walkthrough.loonie
+loonie selfhost/main.loonie save-bytecode examples/walkthrough.loonie > saved
+loonie --run-bytecode saved
 ```
 
-prints the typed tree of section 3, the same as `loonie --dump-ast --no-opt`. The files follow
-the C++ ones, so both versions of a stage can be read side by side. What looks different is
-mostly memory: the C++ tree has one owner for every node, and here nodes are plain structs that
-the garbage collector keeps.
+The first line runs the compiler in Loonie, which writes the compiled program as text. The
+second one loads that text into the VM; [src/bytecode_file.h](../src/bytecode_file.h) describes
+the format. `loonie --save-bytecode` writes exactly the same with the C++ compiler.
 
-[tests/selfhost.py](../tests/selfhost.py) runs both versions on every Loonie file of the
-repository and on damaged copies of them. The trees, the errors with their places and help
-lines, and the exit codes have to be equal. The port also runs in every mode, so it doubles as
-the largest test program for the VM and for machine code.
+So Loonie can compile itself. [tests/bootstrap.py](../tests/bootstrap.py) does it three times in
+a row: the C++ compiler makes the first generation of the compiler, the first makes the second,
+and the second makes the third. All three are the same, byte for byte.
+
+A compiler that repeats the mistakes of its own first generation would pass that, too, so
+[tests/selfhost.py](../tests/selfhost.py) compares both compilers on every Loonie file of the
+repository and on damaged copies of them. The trees, the bytecode, the errors with their places
+and help lines, and the exit codes have to be equal. The port also runs in every mode, which
+makes it the largest test program for the VM and for machine code.
+
+The files follow the C++ ones, so both versions of a stage can be read side by side. What looks
+different is mostly memory: the C++ tree has one owner for every node, and here nodes are plain
+structs that the garbage collector keeps.
 
 # Questions
 
@@ -362,7 +372,7 @@ the largest test program for the VM and for machine code.
 `c = a + b` on local variables is one instruction here and four on a stack machine: push,
 push, add, store. Fewer instructions means fewer dispatches, and dispatch is a large part
 of an interpreter's time. The price is wider instructions and a compiler that has to
-assign registers, which [`Compiler::take` src/compile/functions.cpp:142](../src/compile/functions.cpp#L142)
+assign registers, which [`Compiler::take` src/compile/functions.cpp:140](../src/compile/functions.cpp#L140)
 does with simple free lists.
 
 **2. Why bytecode and not a tree walker or machine code?**
@@ -420,7 +430,7 @@ expected, as in `let x = [];`, that is an error with a hint to add a type.
 since a 64-bit int does not always fit in a double, and it would make the type of an
 expression harder to see. It also keeps the compiler simple: both sides of an operator
 always have the same type, so the type picks the instruction
-([`Compiler::arithmeticOp` src/compile/expressions.cpp:9](../src/compile/expressions.cpp#L9)).
+([`Compiler::arithmeticOp` src/compile/expressions.cpp:11](../src/compile/expressions.cpp#L11)).
 
 ## Values, memory and the garbage collector
 
@@ -444,7 +454,7 @@ Every struct variable could be `nil`, so every access to a field needed a check 
 the type said nothing about where it could fail. When enums came, `Option` could do the job
 better: a `Node` is always there, a `Node?` has to be matched first, and the VM and the native
 code lost their checks. It costs no memory, because an `Option` of a reference is stored as a
-pointer that can be null ([`TypeTable::decideForm` src/types.cpp:98](../src/types.cpp#L98)). The
+pointer that can be null ([`TypeTable::decideForm` src/types.cpp:99](../src/types.cpp#L99)). The
 price is that a list needs `Some(...)` around its parts. It also made a new mistake possible to
 find: a struct that contains itself without an `Option` can never be made, and that is an error
 now ([`Checker::canExist` src/check/types.cpp:148](../src/check/types.cpp#L148)).
@@ -573,7 +583,7 @@ and the register for the result. A call to a top-level function names it directl
 creates no closure.
 
 **28. How are `&&` and `||` compiled?**
-As jumps. [`Compiler::jumpIf` src/compile/expressions.cpp:47](../src/compile/expressions.cpp#L47)
+As jumps. [`Compiler::jumpIf` src/compile/expressions.cpp:49](../src/compile/expressions.cpp#L49)
 means "go to this label if the expression equals this bool". For `a && b` that should jump
 when false, it emits two such jumps, one per side. `!` only flips the bool, so it costs
 nothing at run time.

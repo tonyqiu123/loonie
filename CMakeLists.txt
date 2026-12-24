@@ -200,19 +200,26 @@ endforeach()
 add_test(NAME match.oracle COMMAND Python3::Interpreter
   ${PROJECT_SOURCE_DIR}/tests/match_oracle.py $<TARGET_FILE:loonie> --programs 100)
 
-# The part of the compiler that is written in Loonie, compared with the one in C++.
-# With the sanitizers the stress modes would take 20 minutes, and all files 6 minutes.
-set(front_modes default no-opt gc-stress ${native_modes})
-set(front_files --damaged 200)
-if(LOONIE_SANITIZE)
-  set(front_files --every 8 --damaged 25)
-  list(FILTER front_modes EXCLUDE REGEX "gc-stress")
-endif()
-foreach(mode ${front_modes})
+# The compiler that is written in Loonie, compared with the one in C++. Two modes take every
+# file of the repository, which is about a minute each, and the others a part of them. With the
+# sanitizers the stress modes would take 20 minutes.
+foreach(mode default no-opt gc-stress ${native_modes})
+  set(port_files --every 4 --damaged 50)
+  if(mode MATCHES "^(default|native)$")
+    set(port_files --damaged 200)
+  endif()
+  if(LOONIE_SANITIZE)
+    if(mode MATCHES "gc-stress")
+      continue()
+    endif()
+    set(port_files --every 8 --damaged 25)
+  endif()
   mode_flags(${mode} flags)
   add_test(NAME selfhost.${mode} COMMAND Python3::Interpreter
-    ${PROJECT_SOURCE_DIR}/tests/selfhost.py $<TARGET_FILE:loonie> ${front_files} ${flags})
+    ${PROJECT_SOURCE_DIR}/tests/selfhost.py $<TARGET_FILE:loonie> ${port_files} ${flags})
 endforeach()
+add_test(NAME selfhost.bootstrap COMMAND Python3::Interpreter
+  ${PROJECT_SOURCE_DIR}/tests/bootstrap.py $<TARGET_FILE:loonie>)
 
 # The benchmarks take too long to run here, but they have to compile.
 file(GLOB benchmarks CONFIGURE_DEPENDS bench/*.loonie)

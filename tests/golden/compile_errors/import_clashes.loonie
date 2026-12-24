@@ -1,0 +1,5 @@
+import broken.good { area };
+import broken.closed { Closed, Open, area };
+print(area());
+print(Closed(1), Open(1), Open.new());
+match Open.new() { Open(inside) => print(inside) }

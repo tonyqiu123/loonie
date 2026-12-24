@@ -1,0 +1,74 @@
+// Functions, and the script itself.
+import bytecode { GlobalInfo, Proto };
+import compiler { Compiler, Current, MOST };
+import peephole { runPeephole };
+import source { Loc };
+import tree { Function, Stmt, StmtNode };
+
+impl Compiler {
+  fn compile(self, script: [Stmt]) {
+    // Decide first where everything at the top level lives, because functions can use names
+    // that are declared further down.
+    for stmt in script {
+      match stmt.node {
+        Let(symbol, _) => {
+          if !symbol.captured { continue; }  // a register is enough
+          symbol.global = true;
+          symbol.slot = len(self.bytecode.globals);
+          if symbol.slot > MOST { self.tooLarge(stmt.loc, "too many global variables"); }
+          push(self.bytecode.globals, GlobalInfo(symbol.name, symbol.type.isRef()));
+        }
+        Fn(function, symbol) => { symbol.slot = self.addFunction(function.name); }
+        _ => {}
+      }
+    }
+    let number = self.addFunction("script");
+    self.bytecode.script = number;
+    self.now = Current.new(self.bytecode.functions[number], None, 0, Loc(1, 1, 1, 0));
+    self.statements(script);
+    self._finish();
+  }
+
+  fn addFunction(self, name: string) -> int {
+    let functions = self.bytecode.functions;
+    if len(functions) > MOST { self.tooLarge(Loc(1, 1, 1, 0), "too many functions"); }
+    push(functions, Proto.new(name));
+    return len(functions) - 1;
+  }
+
+  fn functionBody(self, number: int, function: Function) {
+    let outside = self.now;
+    let proto = self.bytecode.functions[number];
+    self.now = Current.new(proto, Some(outside), outside.depth + 1, function.loc);
+    // The caller puts argument i in register i, and the first registers handed out are 0, 1, 2
+    // and so on.
+    proto.paramCount = len(function.params);
+    for param in function.params { param.slot = self.takeVariable(param.type); }
+    for param in function.params {
+      if !param.needsCell() { continue; }
+      let cell = self.take(true, false);
+      self.emit(NEW_CELL, cell, param.slot, if param.type.isRef() { 1 } else { 0 }, param.loc);
+      param.slot = cell;
+    }
+    self.statements(function.body);
+    self._finish();
+    self.now = outside;
+  }
+
+  fn _finish(self) {
+    let proto = self.now.proto;
+    // In a function with a return type this is never reached, but it gives a jump to the end of
+    // the body somewhere to land.
+    self.emit(RETURN_VOID, 0, 0, 0, self.now.loc);
+    for register, isRef in self.now.isRef {
+      if isRef { push(proto.references, register); }
+    }
+    runPeephole(proto);
+  }
+
+  fn closure(self, function: Function, dst: int, loc: Loc) {
+    let number = self.addFunction(function.name);
+    self.functionBody(number, function);
+    self.emit(CLOSURE, dst, number, 0, loc);
+  }
+}

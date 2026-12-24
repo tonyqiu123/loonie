@@ -151,7 +151,6 @@ impl Names {
 }
 
 impl Declaration {
-  fn isTuple(self) -> bool { return self.name == ""; }
   fn function(self) -> syntax.Function? {
     return if let OfFunction(function) = self.shape { Some(function) } else { None };
   }

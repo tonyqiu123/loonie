@@ -1,0 +1,6 @@
+let unclear = [(1, None), (2, None)];
+let mixed: (int, [string]) = (1, [2]);
+let nested = ((None, 1), 2);
+let empty = (1, []);
+fn first<T>(pair: (T, T)) -> T { return pair.0; }
+print(first((1, "a")), first((1, 2, 3)), first((None, None)));

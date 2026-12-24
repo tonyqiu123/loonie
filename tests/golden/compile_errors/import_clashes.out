@@ -1,0 +1,38 @@
+error[E202]: 'area' is already declared
+ --> import_clashes.loonie:2:38
+  |
+2 | import broken.closed { Closed, Open, area };
+  |                                      ^~~~
+ ::: broken/good.loonie:4:4
+  |
+4 | fn area(p: Point) -> int { return p.x * p.y; }
+  |    ---- declared here
+  = help: leave it out of the list, and write closed.area for this one
+
+error[E213]: 'Closed' has private fields, so only its own file can write Closed(...)
+ --> import_clashes.loonie:4:7
+  |
+4 | print(Closed(1), Open(1), Open.new());
+  |       ^~~~~~
+  = help: a name that starts with _ can only be used in its own file
+
+error[E213]: 'Open' has private fields, so only its own file can write Open(...)
+ --> import_clashes.loonie:4:18
+  |
+4 | print(Closed(1), Open(1), Open.new());
+  |                  ^~~~
+  = help: Open.new() makes one
+
+error[E213]: 'Open' has private fields, so only its own file can take it apart
+ --> import_clashes.loonie:5:20
+  |
+5 | match Open.new() { Open(inside) => print(inside) }
+  |                    ^~~~
+  = help: a name that starts with _ can only be used in its own file
+
+error[E201]: undefined name 'inside'
+ --> import_clashes.loonie:5:42
+  |
+5 | match Open.new() { Open(inside) => print(inside) }
+  |                                          ^~~~~~
+exit code 65

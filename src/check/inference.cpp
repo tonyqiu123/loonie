@@ -193,11 +193,6 @@ std::optional<Checker::Types> Checker::writtenArguments(const Declaration& decl,
 ExprPtr Checker::unclear(Callee callee, const Types& args, const syntax::Expr& e) {
   const Declaration& decl = declarations_[callee.declaration];
   size_t missing = std::ranges::find(args, nullptr) - args.begin();
-  if (decl.isTuple()) {
-    return fail(e, {Code::UnclearType, e.loc,
-                    std::format("cannot tell the type of item {} of this tuple", missing),
-                    "write it where the tuple goes, as in let pair: (int, string?) = ...;"});
-  }
   std::string what = std::format("cannot tell what '{}' is for this use of '{}'",
                                  decl.params[missing]->name, nameOf(callee));
   if (decl.self) {
@@ -239,10 +234,9 @@ bool Checker::checkArguments(Callee callee, const std::vector<syntax::ExprPtr>& 
       if (match(take, type, decl, known)) continue;
       // With [T] and not [_] for what is unknown.
       const Type* want = substitute(take, decl, combined(known, decl.params));
-      std::string which = std::format("argument {} of '{}'", i + 1, nameOf(callee));
-      if (decl.isTuple()) which = std::format("item {} of the tuple", i);
       error({Code::WrongType, source.loc,
-             std::format("{} must be {}, but this is {}", which, want->name, type->name),
+             std::format("argument {} of '{}' must be {}, but this is {}", i + 1, nameOf(callee),
+                         want->name, type->name),
              conversionHelp(want, type)});
       isWrong = true;
     }

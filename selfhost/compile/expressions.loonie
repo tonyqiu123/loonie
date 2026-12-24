@@ -1,0 +1,263 @@
+// value() returns the register that holds the result: the variable's own register if there is
+// one, or else a new temporary.
+import bytecode { Constant, Op };
+import compiler { Compiler, Label, MOST };
+import source { Loc };
+import syntax.tree { BinaryOp };
+import tree { Builtin, Expr, ExprNode, Symbol, Target };
+import types { EnumForm, Kind, Type };
+
+const _MOST_PRINTED = 256;  // PRINT and TO_STRING have 8 bits for the number of a type
+
+impl Compiler {
+  fn arithmetic(self, op: BinaryOp, type: Type) -> Op {
+    let isFloat = type.kind == Float;
+    let either = fn(ints: Op, floats: Op) => if isFloat { floats } else { ints };
+    return match op {
+      Add => if type.kind == String { CONCAT } else { either(ADD_I, ADD_F) },
+      Sub => either(SUB_I, SUB_F),
+      Mul => either(MUL_I, MUL_F),
+      Div => either(DIV_I, DIV_F),
+      Mod => MOD_I,
+      BitAnd => AND_I,
+      BitOr => OR_I,
+      BitXor => XOR_I,
+      ShiftLeft => SHL_I,
+      ShiftRight => SHR_I,
+      ShiftRightZero => USHR_I,
+      Lt | Gt => either(LT_I, LT_F),
+      Le | Ge => either(LE_I, LE_F),
+      _ => if type.kind == String { EQ_S } else { either(EQ_I, EQ_F) },
+    };
+  }
+
+  fn value(self, e: Expr) -> int {
+    if let Name(symbol) = e.node {
+      if self.livesInRegister(symbol) { return symbol.slot; }
+    }
+    let dst = self.takeTemporary(e.type);
+    self.valueInto(e, dst);
+    return dst;
+  }
+  fn values(self, list: [Expr]) -> [int] { return list.map(fn(e) => self.value(e)); }
+
+  fn valueInto(self, e: Expr, dst: int) {
+    self.withTemporaries(fn() { self.expression(e, dst); });
+  }
+
+  // Jumps to `target` if the bool `e` equals `when`. Conditions made of !, && and || turn into
+  // control flow directly, without storing a bool anywhere.
+  fn jumpIf(self, e: Expr, when: bool, target: Label) {
+    self.withTemporaries(fn() {
+      match e.node {
+        // The only unary operator for a bool is !.
+        Unary(_, operand) => self.jumpIf(operand, !when, target),
+        Binary(And | Or, _, _) => self._jumpIfBoth(e, when, target),
+        Binary(Ne, a, b) => {
+          // There is no "not equal" instruction: test for equal and flip the jump.
+          let isEqual = self.takeTemporary(self.types.bool);
+          let left = self.value(a);
+          let right = self.value(b);
+          self.emit(self.arithmetic(Eq, a.type), isEqual, left, right, e.loc);
+          self.jumpOn(isEqual, !when, target, e.loc);
+        }
+        _ => self.jumpOn(self.value(e), when, target, e.loc),
+      }
+    });
+  }
+
+  fn _jumpIfBoth(self, e: Expr, when: bool, target: Label) {
+    let Binary(op, left, right) = e.node else { return; };
+    let decisive = op == Or;  // the left value that settles the answer
+    if when == decisive {
+      self.jumpIf(left, when, target);
+      self.jumpIf(right, when, target);
+    } else {
+      let skip = Label.new();
+      self.jumpIf(left, decisive, skip);
+      self.jumpIf(right, when, target);
+      self.bind(skip);
+    }
+  }
+
+  fn expression(self, e: Expr, dst: int) {
+    let loc = e.loc;
+    match e.node {
+      IntLit(value) => {
+        if value >= -32768 && value <= 32767 {
+          self.emit(LOAD_INT, dst, value, 0, loc);
+        } else {
+          self.loadConstant(dst, Constant.Int(value), e.type, loc);
+        }
+      }
+      FloatLit(value) => self.loadConstant(dst, Constant.Float(value), e.type, loc),
+      BoolLit(value) => { self.emit(LOAD_INT, dst, if value { 1 } else { 0 }, 0, loc); }
+      StringLit(value) => self.loadConstant(dst, Constant.String(value), e.type, loc),
+      EnumLit(variant, args) => self._variant(e, variant, args, dst),
+      Name(symbol) => self._name(symbol, dst, loc),
+      Unary(op, operand) => {
+        let negate = if e.type.kind == Float { NEG_F } else { NEG_I };
+        self.emit(if op == Not { NOT } else { negate }, dst, self.value(operand), 0, loc);
+      }
+      Binary(op, left, right) => self._binary(e, op, left, right, dst),
+      Call(target, args) => self._call(e, target, args, dst),
+      Index(whole, place) => {
+        let object = self.value(whole);
+        let index = self.value(place);
+        // Not the type of `e`: a char that int() has turned into a number is an int there.
+        let isArray = whole.type.kind == Array;
+        let isByte = isArray && whole.type.element().isByte();
+        let op = if isByte { GET_INDEX_BYTE } else if isArray { GET_INDEX } else { CHAR_AT };
+        self.emit(op, dst, object, index, loc);
+      }
+      Field(object, _, number) => {
+        self.emit(GET_FIELD, dst, self.value(object), number, loc);
+      }
+      ArrayLit(items) => {
+        self.emit(NEW_ARRAY, dst, e.type.element().itemKind(), 0, loc);
+        for item in items {
+          self.withTemporaries(fn() { self.emit(PUSH, dst, self.value(item), 0, item.loc); });
+        }
+      }
+      ArrayFill(value, count) => {
+        let item = self.value(value);
+        let size = self.value(count);
+        self.emit(NEW_ARRAY, dst, e.type.element().itemKind(), 0, loc);
+        self.emit(FILL, dst, item, size, loc);
+      }
+      Lambda(function) => self.closure(function, dst, loc),
+      BlockExpr(stmts, value) => self.withVariables(fn() {
+        self.statements(stmts);
+        if let Some(value) = value { self.valueInto(value, dst); }
+      }),
+    }
+  }
+
+  fn _variant(self, e: Expr, variant: int, args: [Expr], dst: int) {
+    let form = e.type.form.unwrap();
+    if form != Object {
+      if args.isEmpty() {
+        self.emit(LOAD_INT, dst, if form == Nullable { 0 } else { variant }, 0, e.loc);
+      } else {
+        self.valueInto(args[0], dst);
+      }
+      return;
+    }
+    let layout = e.type.variants[variant].layout.unwrap();
+    if args.isEmpty() {
+      self.loadConstant(dst, Empty(layout, variant), e.type, e.loc);
+      return;
+    }
+    let number = self.takeTemporary(self.types.int);
+    self.emit(LOAD_INT, number, variant, 0, e.loc);
+    let fields = [number].concat(self.values(args));
+    self.emit(NEW_STRUCT, dst, self.typeNumber(layout, MOST + 1, e.loc), 0, e.loc);
+    self.emitArgs(fields, e.loc);
+  }
+
+  fn _name(self, symbol: Symbol, dst: int, loc: Loc) {
+    if symbol.isTopLevelFunction() {
+      self.emit(CLOSURE, dst, symbol.slot, 0, loc);
+    } else if symbol.global {
+      self.emit(GET_GLOBAL, dst, symbol.slot, 0, loc);
+    } else if symbol.needsCell() {
+      self.emit(GET_CELL, dst, self.cellOf(symbol, loc), 0, loc);
+    } else if symbol.depth == self.now.depth {
+      self.emit(MOVE, dst, symbol.slot, 0, loc);
+    } else {
+      self.emit(GET_CAPTURE, dst, self.captureNumber(self.now, symbol), 0, loc);
+    }
+  }
+
+  fn _binary(self, e: Expr, op: BinaryOp, a: Expr, b: Expr, dst: int) {
+    if op == And || op == Or {
+      let isFalse = Label.new();
+      let end = Label.new();
+      self.jumpIf(e, false, isFalse);
+      self.emit(LOAD_INT, dst, 1, 0, e.loc);
+      self.jump(end, e.loc);
+      self.bind(isFalse);
+      self.emit(LOAD_INT, dst, 0, 0, e.loc);
+      self.bind(end);
+      return;
+    }
+    let left = self.value(a);
+    let right = self.value(b);
+    // a > b is b < a, and a >= b is b <= a.
+    if op == Gt || op == Ge { (left, right) = (right, left); }
+    self.emit(self.arithmetic(op, a.type), dst, left, right, e.loc);
+    if op == Ne { self.emit(NOT, dst, dst, 0, e.loc); }
+  }
+
+  // --- Calls ---
+
+  fn _call(self, e: Expr, target: Target, args: [Expr], dst: int) {
+    match target {
+      Own(builtin) => self._builtinCall(builtin, e, args, dst),
+      Value(callee) => {
+        let closure = self.value(callee);
+        let values = self.values(args);
+        self.emit(CALL, dst, closure, 0, e.loc);
+        self.emitArgs(values, e.loc);
+      }
+      TopLevel(symbol) => {
+        let values = self.values(args);
+        self.emit(CALL_FN, dst, symbol.slot, 0, e.loc);
+        self.emitArgs(values, e.loc);
+      }
+      Extern(name) => {
+        let values = self.values(args);
+        self.emit(CALL_LIBRARY, dst, self.libraryNumber(name), len(args), e.loc);
+        self.emitArgs(values, e.loc);
+      }
+      New => {
+        let values = self.values(args);
+        self.emit(NEW_STRUCT, dst, self.typeNumber(e.type, MOST + 1, e.loc), 0, e.loc);
+        self.emitArgs(values, e.loc);
+      }
+    }
+  }
+
+  fn _builtinCall(self, builtin: Builtin, e: Expr, list: [Expr], dst: int) {
+    let args = self.values(list);
+    let loc = e.loc;
+    let first = fn() => list[0].type;
+    let simple = fn(op: Op) { self.emit(op, dst, args[0], 0, loc); };
+    match builtin {
+      Print => {
+        for i, value in args {
+          let end = if i + 1 == len(args) { '\n' } else { ' ' };
+          let type = self.typeNumber(list[i].type, _MOST_PRINTED, loc);
+          self.emit(PRINT, value, type, int(end), loc);
+        }
+      }
+      Len => simple(if first().kind == Array { LEN_ARRAY } else { LEN_STRING }),
+      Push => { self.emit(PUSH, args[0], args[1], 0, loc); }
+      Pop => simple(POP),
+      Str => {
+        if first().kind == Char {
+          simple(CHAR_TO_STRING);
+        } else {
+          let type = self.typeNumber(first(), _MOST_PRINTED, loc);
+          self.emit(TO_STRING, dst, args[0], type, loc);
+        }
+      }
+      Int => simple(FLOAT_TO_INT),
+      Float => simple(INT_TO_FLOAT),
+      Char => simple(INT_TO_CHAR),
+      Sqrt => simple(SQRT),
+      Clock => { self.emit(CLOCK, dst, 0, 0, loc); }
+      Slice => self._slice(first().kind == Array, args, dst, loc),
+    }
+  }
+
+  // `args` are the whole, the start and maybe the end.
+  fn _slice(self, isArray: bool, args: [int], dst: int, loc: Loc) {
+    if len(args) == 2 {
+      push(args, self.takeTemporary(self.types.int));
+      self.emit(if isArray { LEN_ARRAY } else { LEN_STRING }, args[2], args[0], 0, loc);
+    }
+    self.emit(if isArray { SLICE_ARRAY } else { SLICE_STRING }, dst, args[0], args[1], loc);
+    self.emitArgs([args[2]], loc);
+  }
+}

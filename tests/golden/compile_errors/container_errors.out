@@ -98,4 +98,11 @@ error[E309]: cannot assign to loop variable 'x'
 28 | for x in next { x = 1; }
    |                 ^
    = help: copy it into a new variable, or use a while loop
+
+error[E305]: cannot loop over fn() -> Result<int, string>
+  --> container_errors.loonie:30:10
+   |
+30 | for x in either { print(x); }
+   |          ^~~~~~
+   = help: it needs a function fn() -> T? for the next item, or iterate(self) to give one
 exit code 65

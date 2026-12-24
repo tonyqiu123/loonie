@@ -1,3 +1,5 @@
+#include <cmath>
+#include <limits>
 #include <utility>
 
 #include "compile/compiler.h"
@@ -86,7 +88,10 @@ void Compiler::compile(const IntLit& n, const Expr& e, Reg dst) {
 }
 
 void Compiler::compile(const FloatLit& n, const Expr& e, Reg dst) {
-  loadConstant(dst, Value::ofFloat(n.value), e.type, e.loc);
+  // There are many NaNs, and which one 0.0 / 0.0 gives depends on the processor. Programs
+  // cannot tell them apart, so one is enough.
+  double value = std::isnan(n.value) ? std::numeric_limits<double>::quiet_NaN() : n.value;
+  loadConstant(dst, Value::ofFloat(value), e.type, e.loc);
 }
 
 void Compiler::compile(const BoolLit& n, const Expr& e, Reg dst) {

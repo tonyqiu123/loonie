@@ -1,0 +1,35 @@
+// The compiler works out operators on literals. Each answer has to be the one that the program
+// gets when it asks a function for the operands, which hides them from the compiler.
+fn hide<T>(value: T) -> T { return value; }
+
+print([3 == 3, 3 == 4, 1.5 == 1.5, 1.5 == 2.5]);
+print([hide(3) == 3, hide(3) == 4, hide(1.5) == 1.5, hide(1.5) == 2.5]);
+print([3 != 3, 3 != 4, 1.5 != 1.5, 1.5 != 2.5]);
+print([hide(3) != 3, hide(3) != 4, hide(1.5) != 1.5, hide(1.5) != 2.5]);
+print([3 < 3, 3 < 4, 4 < 3, 1.5 < 1.5, 1.5 < 2.5]);
+print([hide(3) < 3, hide(3) < 4, hide(4) < 3, hide(1.5) < 1.5, hide(1.5) < 2.5]);
+print([3 <= 3, 3 <= 4, 4 <= 3, 1.5 <= 1.5, 2.5 <= 1.5]);
+print([hide(3) <= 3, hide(3) <= 4, hide(4) <= 3, hide(1.5) <= 1.5, hide(2.5) <= 1.5]);
+print([3 > 3, 3 > 4, 4 > 3, 1.5 > 1.5, 2.5 > 1.5]);
+print([hide(3) > 3, hide(3) > 4, hide(4) > 3, hide(1.5) > 1.5, hide(2.5) > 1.5]);
+print([3 >= 3, 3 >= 4, 4 >= 3, 1.5 >= 1.5, 1.5 >= 2.5]);
+print([hide(3) >= 3, hide(3) >= 4, hide(4) >= 3, hide(1.5) >= 1.5, hide(1.5) >= 2.5]);
+print([7 / 3, -7 / 3, 7 % 3, -7 % 3, 1 << 65, -8 >> 1, -8 >>> 60, 6 & 3, 6 | 3, 6 ^ 3]);
+let (seven, eight, six) = (hide(7), hide(8), hide(6));
+print([seven / 3, -seven / 3, seven % 3, -seven % 3]);
+print([hide(1) << 65, -eight >> 1, -eight >>> 60, six & 3, six | 3, six ^ 3]);
+
+// The same values as constants, which have to be known when the program is compiled.
+const NOT_EQUAL = 3 != 3;
+const MORE = 3 > 3;
+const SMALL = 1.5 <= 1.5 && 3 >= 3 && !(3 < 3);
+print(NOT_EQUAL, MORE, SMALL);
+
+// All of these are the same constant for the compiler, but 0.0 and -0.0 are not.
+print(0.0 / 0.0, -(0.0 / 0.0), 0.0, -0.0, 1.0 / -0.0, 1e300 * 1e10);
+
+// Additions of small numbers have an instruction of their own, for -128 to 127. And numbers up
+// to 32767 sit inside the instruction that loads them.
+let x = hide(1000);
+print([x + 127, x + 128, x - 127, x - 128, x - 129, x + -128, x + -129, 127 + x, 128 - x]);
+print([32767, 32768, -32768, -32769, 9223372036854775807]);

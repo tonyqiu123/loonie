@@ -236,7 +236,20 @@ impl Checker {
   fn newSymbol(self, name: string, type: Type, kind: SymbolKind, loc: Loc) -> Symbol {
     self.symbolCount += 1;
     let depth = len(self.returnTypes);
-    return Symbol(self.symbolCount, name, type, kind, loc, depth, false, false, false, None);
+    return Symbol(
+      self.symbolCount,
+      name,
+      type,
+      kind,
+      loc,
+      depth,
+      false,
+      false,
+      false,
+      None,
+      false,
+      -1,
+    );
   }
 
   fn lookup(self, name: string) -> Symbol? {

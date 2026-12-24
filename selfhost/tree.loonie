@@ -17,12 +17,17 @@ struct Symbol {
   name: string,
   type: Type,
   kind: SymbolKind,
-  loc: Loc,             // of the name where it is declared
-  depth: int,           // functions around the declaration; 0 is the script itself
-  topLevel: bool,       // declared in the outermost scope of the script
-  captured: bool,       // used by a function nested inside the declaring one
-  assigned: bool,       // assigned again after it got its first value
-  constant: ExprNode?,  // the value of a `const`, a literal
+  loc: Loc,        // of the name where it is declared
+  depth: int,      // functions around the declaration; 0 is the script itself
+  topLevel: bool,  // declared in the outermost scope of the script
+  captured: bool,  // used by a function nested inside the declaring one
+  assigned: bool,  // assigned again after it got its first value
+  // The value of a `const`, a literal. The optimizer sets it for a variable that always holds
+  // the same one.
+  constant: ExprNode?,
+  // Set by the compiler: where the value lives.
+  global: bool,
+  slot: int,  // the number of a global variable, a function or a register
 }
 
 struct Expr { loc: Loc, range: Range, type: Type, node: ExprNode }
@@ -84,6 +89,9 @@ impl Symbol {
   fn isTopLevelFunction(self) -> bool {
     return self.kind == SymbolKind.Function && self.topLevel;
   }
+  // A variable that is both shared with a closure and changed later has to live in a cell on
+  // the heap. Every other captured variable is simply copied.
+  fn needsCell(self) -> bool { return self.captured && self.assigned && !self.global; }
 }
 
 impl ExprNode {

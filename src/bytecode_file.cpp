@@ -1,5 +1,6 @@
 #include "bytecode_file.h"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstdlib>
@@ -52,6 +53,8 @@ class Writer {
     for (const GlobalInfo& global : program_.globals) {
       line("{} {:d}", quote(global.name), global.isRef);
     }
+    line("library {}", library_.size());
+    for (int number : library_) line("{}", quote(libraryFunctions()[number].name));
     line("functions {} {}", program_.functions.size(), scriptNumber);
     return out_ + functions;
   }
@@ -148,7 +151,7 @@ class Writer {
     line("int {}", value.asInt());
   }
 
-  static std::array<int, 3> operands(Instr instr) {
+  std::array<int, 3> operands(Instr instr) {
     std::array<int, 3> result = {};
     int small[] = {instr.a(), instr.b(), instr.c()};
     size_t position = 0;
@@ -156,6 +159,7 @@ class Writer {
       int& number = result[position];
       number = small[position++];
       if (kind == 's') number = instr.sc();
+      if (kind == 'l') number = libraryPlace(number);
       if (hasTwoBytes(kind)) number = instr.bx();
       if (kind == 'I') number = instr.sbx();
       if (kind == 'J' || kind == 'L') number = instr.distance();
@@ -163,8 +167,16 @@ class Writer {
     return result;
   }
 
+  // The file lists the functions it uses by name, so it still works when others are added.
+  int libraryPlace(int number) {
+    auto found = std::ranges::find(library_, number);
+    if (found == library_.end()) found = library_.insert(found, number);
+    return static_cast<int>(found - library_.begin());
+  }
+
   const Program& program_;
   std::string out_;
+  std::vector<int> library_;
   std::vector<const Type*> types_;
   std::unordered_map<const Type*, int> numbers_;
 };
@@ -188,6 +200,10 @@ class Reader {
     for (int i = 0; i < globals; ++i) {
       std::string name = text();
       program().globals.push_back({std::move(name), number(0, 1) == 1});
+    }
+    for (int left = sectionOf("library"); left > 0; --left) {
+      library_.push_back(libraryNumber(text()));
+      if (library_.back() < 0) throw BadBytecode("this file is for another version of loonie");
     }
     int functions = sectionOf("functions");
     int script = below(functions);
@@ -388,7 +404,7 @@ class Reader {
       case 'I': return static_cast<int>(number(-32768, 32767));
       case 'G': return below(program().globals.size());
       case 'F': return below(program().functions.size());
-      case 'l': return below(libraryFunctions().size());
+      case 'l': return library_[below(library_.size())];
       case 'L':
       case 'J': return static_cast<int>(number(-next, size - 1 - next));
       default: return below(1);
@@ -396,6 +412,7 @@ class Reader {
   }
 
   std::string_view rest_;
+  std::vector<int> library_;  // the numbers in this version
   LoadedProgram result_;
 };
 

@@ -1,0 +1,116 @@
+// Writes a compiled program as text that `loonie --run-bytecode` can run. src/bytecode_file.h
+// describes the format.
+import bytecode { Bytecode, Constant, Op, Proto };
+import source { Source, noLoc };
+import types { Kind, Type };
+
+struct _Writer {
+  program: Bytecode,
+  types: [Type],
+  numbers: Map<Type, int>,
+  library: [string],
+  lines: [string],
+}
+
+fn save(program: Bytecode, sources: [Source]) -> string {
+  let writer = _Writer(program, [], Map.new(), [], []);
+  // Instructions refer to the types of the program by number, so those come first.
+  for type in program.types { writer.numberOf(type); }
+  for proto in program.functions { writer.function(proto); }
+  let functions = writer.lines;
+
+  writer.lines = ["loonie bytecode 1", f"sources {len(sources)}"];
+  for source in sources { writer.line(f"{_quote(source.name)} {_quote(source.text)}"); }
+  writer.allTypes();
+  writer.line(f"globals {len(program.globals)}");
+  for global in program.globals { writer.line(f"{_quote(global.name)} {_bit(global.isRef)}"); }
+  writer.line(f"library {len(writer.library)}");
+  for name in writer.library { writer.line(_quote(name)); }
+  writer.line(f"functions {len(program.functions)} {program.script}");
+  return writer.lines.concat(functions).join("\n") + "\n";
+}
+
+fn _quote(text: string) -> string { return f"{len(text)}:{text}"; }
+fn _bit(isSet: bool) -> int { return if isSet { 1 } else { 0 }; }
+
+impl _Writer {
+  fn line(self, text: string) { push(self.lines, text); }
+
+  fn numberOf(self, type: Type) -> int {
+    if let Some(number) = self.numbers.get(type) { return number; }
+    self.numbers[type] = len(self.types);
+    push(self.types, type);
+    return len(self.types) - 1;
+  }
+
+  // The list grows while it is written, because types refer to others.
+  fn allTypes(self) {
+    let texts: [string] = [];
+    while len(texts) < len(self.types) { push(texts, self.describe(self.types[len(texts)])); }
+    self.line(f"types {len(texts)}");
+    self.lines.extend(texts);
+  }
+
+  fn describe(self, type: Type) -> string {
+    let words = [str(type.kind).lower()];
+    let add = fn(word: string) { push(words, word); };
+    match type.kind {
+      Array => add(str(self.numberOf(type.element()))),
+      Function => add(_quote(type.name)),
+      Struct => {
+        add(f"{_quote(type.name)} {len(type.fields)}");
+        for field in type.fields { add(f"{_quote(field.name)} {self.numberOf(field.type)}"); }
+      }
+      Enum => {
+        let form = str(type.form.unwrap()).lower();
+        add(f"{_quote(type.name)} {form} {len(type.variants)}");
+        for variant in type.variants {
+          let layout = variant.layout.map(fn(layout) => self.numberOf(layout)).or(-1);
+          add(f"{_quote(variant.name)} {layout} {len(variant.payload)}");
+          for part in variant.payload { add(str(self.numberOf(part))); }
+        }
+      }
+      _ => {}
+    }
+    return words.join(" ");
+  }
+
+  fn function(self, proto: Proto) {
+    self.line(f"fn {_quote(proto.name)} {proto.paramCount} {proto.registerCount}");
+    let list = fn(name: string, items: [string]) {
+      self.line([name, str(len(items))].concat(items).join(" "));
+    };
+    list("captures", proto.captures.map(fn(capture) -> string {
+      let from = if capture.fromRegister { "register" } else { "capture" };
+      return f"{from} {capture.index} {_bit(capture.isRef)}";
+    }));
+    list("references", proto.references.map(fn(register) => str(register)));
+    self.line(f"constants {len(proto.constants)}");
+    for constant in proto.constants { self.constant(constant); }
+    self.line(f"code {len(proto.code)}");
+    let place = noLoc();
+    for i, instr in proto.code {
+      let loc = proto.locs[i];
+      if loc != place { self.line(f"at {loc.line} {loc.column} {loc.length} {loc.file}"); }
+      place = loc;
+      let b = if instr.op == CALL_LIBRARY { self.libraryPlace(instr.b) } else { instr.b };
+      self.line(f"{instr.op} {instr.a} {b} {instr.c}");
+    }
+  }
+
+  // The file lists the functions of the library in the order in which it uses them.
+  fn libraryPlace(self, number: int) -> int {
+    let name = self.program.library[number];
+    if !self.library.contains(name) { push(self.library, name); }
+    return self.library.indexOf(name).unwrap();
+  }
+
+  fn constant(self, constant: Constant) {
+    self.line(match constant {
+      Int(value) => f"int {value}",
+      Float(value) => f"float {value}",
+      String(value) => f"string {_quote(value)}",
+      Empty(layout, number) => f"empty {self.numberOf(layout)} {number}",
+    });
+  }
+}

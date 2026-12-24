@@ -26,3 +26,5 @@ for x in 5 { print(x); }
 for (a, b) in [Some((1, 2))] { print(a); }
 fn next() -> int? { return None; }
 for x in next { x = 1; }
+fn either() -> Result<int, string> { return Ok(1); }
+for x in either { print(x); }

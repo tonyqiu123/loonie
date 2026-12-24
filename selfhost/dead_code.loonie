@@ -1,0 +1,44 @@
+// Removes statements after a return, break or continue, branches whose condition is a literal,
+// and variables that constant folding has replaced everywhere.
+import tree { Arm, ExprNode, Stmt, StmtNode };
+
+fn removeDeadCode(stmts: [Stmt]) -> [Stmt] {
+  let kept: [Stmt] = [];
+  for stmt in stmts {
+    let Some(node) = _simplified(stmt.node) else { continue; };
+    stmt.node = node;
+    push(kept, stmt);
+    match node { Return(_) | Leave(_) | Break | Continue => break, _ => {} }
+  }
+  return kept;
+}
+
+// None if the statement is not needed. The bodies of lambdas are left alone, since they sit
+// inside expressions.
+fn _simplified(node: StmtNode) -> StmtNode? {
+  return match node {
+    If(condition, yes, no) => {
+      let yes = removeDeadCode(yes);
+      let no = removeDeadCode(no);
+      let BoolLit(value) = condition.node else { return Some(If(condition, yes, no)); };
+      let taken = if value { yes } else { no };
+      if taken.isEmpty() { None } else { Some(Block(taken, false)) }
+    }
+    Match(subject, arms, otherwise) => {
+      let smaller = arms.map(fn(arm) => Arm(arm.variants, arm.payload, removeDeadCode(arm.body)));
+      Some(Match(subject, smaller, removeDeadCode(otherwise)))
+    }
+    While(condition, body) => match condition.node {
+      BoolLit(false) => None,
+      _ => Some(While(condition, removeDeadCode(body))),
+    },
+    For(symbol, from, to, body) => Some(For(symbol, from, to, removeDeadCode(body))),
+    Block(body, hasExit) => Some(Block(removeDeadCode(body), hasExit)),
+    Fn(function, _) => {
+      function.body = removeDeadCode(function.body);
+      Some(node)
+    }
+    Let(symbol, _) => if symbol.constant.isSome() { None } else { Some(node) },
+    _ => Some(node),
+  };
+}

@@ -1,0 +1,7 @@
+// Two structs that only this file can make. One of them has a function for it.
+struct Open { _x: int }
+struct Closed { _x: int }
+impl Open {
+  fn new() -> Open { return Open(1); }
+}
+fn area() -> int { return 1; }

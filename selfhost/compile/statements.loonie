@@ -1,0 +1,298 @@
+import bytecode { Op };
+import compiler { Compiler, Label, Loop };
+import source { Loc };
+import syntax.tree { BinaryOp };
+import tree { Arm, Expr, ExprNode, Function, Stmt, StmtNode, Symbol };
+import types { EnumForm, Kind };
+
+fn _bit(isSet: bool) -> int { return if isSet { 1 } else { 0 }; }
+
+impl Compiler {
+  fn block(self, stmts: [Stmt]) { self.withVariables(fn() { self.statements(stmts); }); }
+
+  fn statements(self, stmts: [Stmt]) {
+    for stmt in stmts {
+      self.withTemporaries(fn() { self.statement(stmt.node, stmt.loc); });
+    }
+  }
+
+  fn statement(self, node: StmtNode, loc: Loc) {
+    match node {
+      Let(symbol, value) => self.let_(symbol, value, loc),
+      Assign(target, value, compound) => self.assign(target, value, compound, loc),
+      Do(e) => { self.value(e); }
+      If(condition, yes, no) => {
+        let otherwise = Label.new();
+        let end = Label.new();
+        self.jumpIf(condition, false, otherwise);
+        self.block(yes);
+        if !no.isEmpty() { self.jump(end, loc); }
+        self.bind(otherwise);
+        self.block(no);
+        self.bind(end);
+      }
+      Match(subject, arms, otherwise) => {
+        self.withVariables(fn() { self.match_(subject, arms, otherwise, loc); });
+      }
+      While(condition, body) => self.while_(condition, body, loc),
+      For(symbol, from, to, body) => {
+        self.withVariables(fn() { self.for_(symbol, from, to, body, loc); });
+      }
+      Return(Some(value)) => { self.emit(RETURN, self.value(value), 0, 0, loc); }
+      Return(None) => { self.emit(RETURN_VOID, 0, 0, 0, loc); }
+      Block(body, false) => self.block(body),
+      Block(body, true) => {
+        let end = Label.new();
+        push(self.now.exits, end);
+        self.block(body);
+        pop(self.now.exits);
+        self.bind(end);
+      }
+      Leave(levels) => self.jump(self.now.exits[len(self.now.exits) - 1 - levels], loc),
+      Break => self.jump(self.now.loops.last().unwrap().breakTarget, loc),
+      Continue => self.jump(self.now.loops.last().unwrap().continueTarget, loc),
+      Fn(function, symbol) => self.function(function, symbol, loc),
+    }
+  }
+
+  fn function(self, function: Function, symbol: Symbol, loc: Loc) {
+    if symbol.isTopLevelFunction() {
+      self.functionBody(symbol.slot, function);
+      return;
+    }
+    // The register is assigned first so that the body can capture the function itself. CLOSURE
+    // stores the closure before it copies the captures.
+    symbol.slot = self.takeVariable(symbol.type);
+    self.closure(function, symbol.slot, loc);
+  }
+
+  // --- Variables ---
+
+  fn let_(self, symbol: Symbol, value: Expr?, loc: Loc) {
+    if symbol.global {
+      let initial = match value {
+        Some(value) => self.value(value),
+        None => {
+          let empty = self.takeTemporary(symbol.type);
+          self.emit(LOAD_INT, empty, 0, 0, loc);
+          empty
+        }
+      };
+      self.emit(INIT_GLOBAL, initial, symbol.slot, 0, loc);
+      return;
+    }
+    if let Some(Expr(_, _, _, Name(other))) = value {
+      // It can live in the register of the variable that it gets its value from, if neither of
+      // them changes any more.
+      if !symbol.assigned && !other.assigned && self.livesInRegister(other) {
+        symbol.slot = other.slot;
+        return;
+      }
+    }
+    self.newVariable(symbol, loc, fn(dst) {
+      if let Some(value) = value {
+        self.valueInto(value, dst);
+      } else if symbol.needsCell() {
+        self.emit(LOAD_INT, dst, 0, 0, loc);
+      }
+    });
+  }
+
+  // Finds a place for a local variable. `load` writes the first value into a register.
+  fn newVariable(self, symbol: Symbol, loc: Loc, load: fn(int)) {
+    if symbol.needsCell() {
+      let initial = self.takeTemporary(symbol.type);
+      load(initial);
+      symbol.slot = self.take(true, false);
+      self.emit(NEW_CELL, symbol.slot, initial, _bit(symbol.type.isRef()), loc);
+    } else {
+      symbol.slot = self.takeVariable(symbol.type);
+      load(symbol.slot);
+    }
+  }
+
+  fn assign(self, target: Expr, value: Expr, compound: (BinaryOp, Loc)?, loc: Loc) {
+    match target.node {
+      Name(symbol) => {
+        // Always through a temporary: in `x = [1, x[0]]` writing x too early would destroy the
+        // old value. The peephole pass removes the MOVE when it can.
+        let source = self.value(value);
+        if symbol.global {
+          self.emit(SET_GLOBAL, source, symbol.slot, 0, loc);
+        } else if symbol.needsCell() {
+          self.emit(SET_CELL, self.cellOf(symbol, loc), source, 0, loc);
+        } else {
+          self.emit(MOVE, symbol.slot, source, 0, loc);
+        }
+      }
+      Index(object, index) => {
+        let array = self.value(object);
+        let position = self.value(index);
+        let isByte = object.type.element().isByte();
+        let source = self.assignedValue(target, value, compound, fn(old) {
+          let get = if isByte { GET_INDEX_BYTE } else { GET_INDEX };
+          self.emit(get, old, array, position, target.loc);
+        });
+        let set = if isByte { SET_INDEX_BYTE } else { SET_INDEX };
+        self.emit(set, array, position, source, target.loc);
+      }
+      Field(whole, _, number) => {
+        let object = self.value(whole);
+        let source = self.assignedValue(target, value, compound, fn(old) {
+          self.emit(GET_FIELD, old, object, number, target.loc);
+        });
+        self.emit(SET_FIELD, object, number, source, target.loc);
+      }
+      _ => panic("this is not a place"),
+    }
+  }
+
+  // The new value for an item or a field. `x.f += e` reads the old value with `load` before it
+  // evaluates `e`.
+  fn assignedValue(
+    self,
+    target: Expr,
+    value: Expr,
+    compound: (BinaryOp, Loc)?,
+    load: fn(int),
+  ) -> int {
+    let Some((op, loc)) = compound else { return self.value(value); };
+    let old = self.takeTemporary(target.type);
+    load(old);
+    let amount = self.value(value);
+    let result = self.takeTemporary(target.type);
+    self.emit(self.arithmetic(op, target.type), result, old, amount, loc);
+    return result;
+  }
+
+  // --- match ---
+
+  fn match_(self, subject: Expr, arms: [Arm], otherwise: [Stmt], loc: Loc) {
+    let isFixed = if let Name(symbol) = subject.node { !symbol.assigned } else { true };
+    let labels = arms.map(fn(arm) => Label.new());
+    push(labels, Label.new());  // for `otherwise`
+    let whole = 0;
+    // An arm can be the whole rest of a function, so these go back before it starts.
+    self.withTemporaries(fn() {
+      whole = self.value(subject);
+      // Never a temporary, because each payload value is read from it.
+      if self.now.proto.isTemporary[whole] {
+        let variable = self.takeVariable(subject.type);
+        self.emit(MOVE, variable, whole, 0, loc);
+        whole = variable;
+      }
+      self._jumpToArm(subject, arms, whole, labels, loc);
+    });
+
+    let isUnboxed = subject.type.form.unwrap() == Nullable;
+    let end = Label.new();
+    for i, arm in arms {
+      self.withVariables(fn() {
+        self.withTemporaries(fn() {
+          self.bind(labels[i]);
+          for field, part in arm.payload {
+            let Some(symbol) = part else { continue; };
+            if isUnboxed && isFixed && !symbol.assigned {
+              symbol.slot = whole;
+              continue;
+            }
+            self.newVariable(symbol, loc, fn(dst) {
+              if isUnboxed {
+                self.emit(MOVE, dst, whole, 0, loc);
+              } else {
+                self.emit(GET_FIELD, dst, whole, field + 1, loc);
+              }
+            });
+          }
+          self.block(arm.body);
+          self.jump(end, loc);
+        });
+      });
+    }
+    self.bind(labels[len(arms)]);
+    self.block(otherwise);
+    self.bind(end);
+  }
+
+  fn _jumpToArm(self, subject: Expr, arms: [Arm], whole: int, labels: [Label], loc: Loc) {
+    let type = subject.type;
+    let form = type.form.unwrap();
+    let armOf = [len(arms); len(type.variants)];
+    for i, arm in arms {
+      for variant in arm.variants { armOf[variant] = i; }
+    }
+    // The first arm comes right behind this, so only the other variant has to jump.
+    let chooseBetween = fn(isSecond: int, first: int, second: int) {
+      if first == second { return; }
+      if first == 0 {
+        self.jumpOn(isSecond, true, labels[second], loc);
+      } else {
+        self.jumpOn(isSecond, false, labels[first], loc);
+      }
+    };
+    if form == Nullable {
+      let empty = if type.variants[0].payload.isEmpty() { 0 } else { 1 };
+      chooseBetween(whole, armOf[empty], armOf[1 - empty]);
+      return;
+    }
+    let number = whole;
+    if form == Object {
+      number = self.takeTemporary(self.types.int);
+      self.emit(GET_FIELD, number, whole, 0, loc);
+    }
+    if len(armOf) == 2 {
+      chooseBetween(number, armOf[0], armOf[1]);
+    } else if len(arms) == 1 && len(arms[0].variants) == 1 {
+      let wanted = self.takeTemporary(self.types.int);
+      let isEqual = self.takeTemporary(self.types.bool);
+      self.emit(LOAD_INT, wanted, arms[0].variants[0], 0, loc);
+      self.emit(EQ_I, isEqual, number, wanted, loc);
+      self.jumpOn(isEqual, false, labels[1], loc);
+    } else {
+      self.emit(SWITCH, number, len(armOf), 0, loc);
+      for arm in armOf { self.jump(labels[arm], loc); }
+    }
+  }
+
+  // --- Loops ---
+
+  // The test sits below the body, so each round costs one jump and not two.
+  fn while_(self, condition: Expr, body: [Stmt], loc: Loc) {
+    let top = Label.new();
+    let test = Label.new();
+    let end = Label.new();
+    self.jump(test, loc);
+    self.bind(top);
+    self.loopBody(body, end, test);
+    self.bind(test);
+    self.jumpIf(condition, true, top);
+    self.bind(end);
+  }
+
+  fn for_(self, symbol: Symbol, from: Expr, to: Expr, body: [Stmt], loc: Loc) {
+    let i = self.takeVariable(self.types.int);
+    let limit = self.takeVariable(self.types.int);
+    self.valueInto(from, i);
+    self.valueInto(to, limit);
+    symbol.slot = i;
+
+    let top = Label.new();
+    let next = Label.new();
+    let end = Label.new();
+    let enter = self.takeTemporary(self.types.bool);
+    self.emit(LT_I, enter, i, limit, loc);
+    self.jumpOn(enter, false, end, loc);
+    self.bind(top);
+    self.loopBody(body, end, next);
+    self.bind(next);
+    self.emit(FOR_LOOP, i, limit, 0, loc);
+    self.jump(top, loc);
+    self.bind(end);
+  }
+
+  fn loopBody(self, body: [Stmt], breakTarget: Label, continueTarget: Label) {
+    push(self.now.loops, Loop(breakTarget, continueTarget));
+    self.block(body);
+    pop(self.now.loops);
+  }
+}

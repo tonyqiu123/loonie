@@ -1,33 +1,120 @@
-// Works out the value of a constant while the program is compiled.
+// Computes operations on literals, and replaces variables that always hold one literal by that
+// literal.
 import syntax.tree { BinaryOp };
-import tree { Expr, ExprNode };
+import tree { Expr, ExprNode, Stmt, StmtNode, Symbol, Target };
 
-// Works from the leaves up, and leaves a literal in `e` if all of it is known.
-fn foldConstants(e: Expr) {
-  match e.node {
-    Unary(_, operand) => {
-      foldConstants(operand);
-      match operand.node {
-        IntLit(value) => { e.node = IntLit(-value); }
-        FloatLit(value) => { e.node = FloatLit(-value); }
-        BoolLit(value) => { e.node = BoolLit(!value); }
-        _ => {}
+struct _Folder { onlyDeclarationsSoFar: bool }
+
+fn foldProgram(program: [Stmt]) {
+  let folder = _Folder(true);
+  for stmt in program {
+    folder.stmt(stmt.node);
+    let isDeclaration = match stmt.node {
+      Fn(_, _) => true,
+      Let(_, Some(value)) => value.node.isLiteral(),
+      _ => false,
+    };
+    if !isDeclaration { folder.onlyDeclarationsSoFar = false; }
+  }
+}
+
+// The same for one expression. The checker uses it to find the value of a `const`.
+fn foldConstants(e: Expr) { _Folder(false).expr(e); }
+
+impl _Folder {
+  fn block(self, stmts: [Stmt]) {
+    for stmt in stmts { self.stmt(stmt.node); }
+  }
+
+  fn stmt(self, node: StmtNode) {
+    match node {
+      Let(symbol, Some(value)) => self.variable(symbol, value),
+      Assign(target, value, _) => {
+        // The target is a place and not a value, so only the parts inside it fold.
+        if let Name(_) = target.node {} else { self.expr(target); }
+        self.expr(value);
+      }
+      Do(e) => self.expr(e),
+      If(condition, yes, no) => {
+        self.expr(condition);
+        self.block(yes);
+        self.block(no);
+      }
+      Match(subject, arms, otherwise) => {
+        self.expr(subject);
+        for arm in arms { self.block(arm.body); }
+        self.block(otherwise);
+      }
+      While(condition, body) => {
+        self.expr(condition);
+        self.block(body);
+      }
+      For(_, from, to, body) => {
+        self.exprs([from, to]);
+        self.block(body);
+      }
+      Return(Some(value)) => self.expr(value),
+      Block(body, _) => self.block(body),
+      Fn(function, _) => self.block(function.body),
+      _ => {}
+    }
+  }
+
+  fn variable(self, symbol: Symbol, value: Expr) {
+    self.expr(value);
+    if symbol.assigned || !value.node.isLiteral() { return; }
+    // A function can be called before the script reaches this `let`, and then reading the
+    // variable must fail. That is impossible only if nothing but declarations comes before it.
+    if symbol.topLevel && symbol.captured && !self.onlyDeclarationsSoFar { return; }
+    symbol.constant = Some(value.node);
+  }
+
+  fn exprs(self, list: [Expr]) {
+    for e in list { self.expr(e); }
+  }
+
+  // Works from the leaves up, and leaves a literal in `e` if all of it is known.
+  fn expr(self, e: Expr) {
+    match e.node {
+      IntLit(_) | FloatLit(_) | BoolLit(_) | StringLit(_) => {}
+      Name(symbol) => {
+        if let Some(value) = symbol.constant { e.node = value; }
+      }
+      Unary(_, operand) => {
+        self.expr(operand);
+        match operand.node {
+          IntLit(value) => { e.node = IntLit(-value); }
+          FloatLit(value) => { e.node = FloatLit(-value); }
+          BoolLit(value) => { e.node = BoolLit(!value); }
+          _ => {}
+        }
+      }
+      Binary(op, left, right) => {
+        self.exprs([left, right]);
+        if op == And || op == Or {
+          _foldLogic(e, op, left, right);
+        } else if let Some(node) = _combined(op, left.node, right.node) {
+          e.node = node;
+        }
+      }
+      Call(target, args) => {
+        if let Value(callee) = target { self.expr(callee); }
+        self.exprs(args);
+        if let Own(Float) = target {
+          if let IntLit(value) = args[0].node { e.node = FloatLit(float(value)); }
+        }
+      }
+      EnumLit(_, args) => self.exprs(args),
+      Index(object, index) => self.exprs([object, index]),
+      Field(object, _, _) => self.expr(object),
+      ArrayLit(items) => self.exprs(items),
+      ArrayFill(value, count) => self.exprs([value, count]),
+      Lambda(function) => self.block(function.body),
+      BlockExpr(stmts, value) => {
+        self.block(stmts);
+        if let Some(value) = value { self.expr(value); }
       }
     }
-    Binary(op, left, right) => {
-      foldConstants(left);
-      foldConstants(right);
-      if op == And || op == Or {
-        _foldLogic(e, op, left, right);
-      } else if let Some(node) = _combined(op, left.node, right.node) {
-        e.node = node;
-      }
-    }
-    Call(Own(Float), args) => {
-      foldConstants(args[0]);
-      if let IntLit(value) = args[0].node { e.node = FloatLit(float(value)); }
-    }
-    _ => {}
   }
 }
 

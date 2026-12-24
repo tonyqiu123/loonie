@@ -1,8 +1,13 @@
 // Reads and checks a program: the prelude, the main file, and what they import.
 import check.check;
 import check.checker { Checker };
+import compile.compile;
+import compile.compiler { Compiler };
+import compile.save { save };
+import dead_code { removeDeadCode };
 import diagnostics { Diagnostics };
 import diagnostics as errors;
+import fold { foldProgram };
 import source { Source };
 import std.io;
 import suggest { suggest };
@@ -61,6 +66,15 @@ impl Program {
     // Without the methods of a file that is missing, the others would seem to be wrong too.
     if _areUsable(imports) { self._checker.checkModules(); }
     return if self._hasErrors() { [] } else { self._checker.check(program, imports) };
+  }
+
+  // The bytecode of a program that has no errors, as text.
+  fn compile(self, tree: [Stmt]) -> string {
+    self._checker.types.finish();
+    foldProgram(tree);
+    let compiler = Compiler.new(self._checker.types, self.diagnostics);
+    compiler.compile(removeDeadCode(tree));
+    return save(compiler.bytecode, self.sources);
   }
 
   fn _hasErrors(self) -> bool { return !self.diagnostics.all.isEmpty(); }

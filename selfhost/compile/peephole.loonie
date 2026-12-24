@@ -1,0 +1,150 @@
+// Improves bytecode by looking at two neighbours at a time.
+import bytecode { Instr, Op, Proto };
+
+// What a rule did to a pair. It may also have rewritten the instructions.
+enum _Result { NoMatch, KeepBoth, DropFirst, DropSecond }
+
+// One rewrite can make room for another, so repeat until nothing changes.
+fn runPeephole(proto: Proto) {
+  while _runOnce(proto) {}
+}
+
+// Every rule below removes a write to a temporary register. That is safe because the
+// instruction that uses a temporary is its last reader (see Proto.isTemporary), so nobody can
+// miss the value.
+
+// LOAD_INT t, 1; ADD_I x, y, t   becomes   ADD_INT x, y, 1
+fn _addSmallConstant(proto: Proto, i: int) -> _Result {
+  let first = proto.code[i];
+  let second = proto.code[i + 1];
+  let constant = first.a;
+  if first.op != LOAD_INT || !proto.isTemporary[constant] { return NoMatch; }
+  let amount = first.b;
+  let other = second.b;
+  if second.op == ADD_I && second.b == constant {
+    other = second.c;
+  } else if second.op == SUB_I && second.c == constant {
+    amount = -amount;
+  } else if second.op != ADD_I || second.c != constant {
+    return NoMatch;
+  }
+  if amount < -128 || amount > 127 { return NoMatch; }
+  proto.code[i + 1] = Instr(ADD_INT, second.a, other, amount);
+  return DropFirst;
+}
+
+// LT_I t, x, y; JUMP_IF_FALSE t, L   becomes   JUMP_LT_I x, y, 0; JUMP L
+// Still two words, but the VM handles them in one step.
+fn _fuseCompareAndJump(proto: Proto, i: int) -> _Result {
+  let first = proto.code[i];
+  let second = proto.code[i + 1];
+  if second.op != JUMP_IF_FALSE && second.op != JUMP_IF_TRUE { return NoMatch; }
+  if first.a != second.a || !proto.isTemporary[first.a] { return NoMatch; }
+  let fused = match first.op {
+    LT_I => JUMP_LT_I,
+    LE_I => JUMP_LE_I,
+    EQ_I => JUMP_EQ_I,
+    LT_F => JUMP_LT_F,
+    LE_F => JUMP_LE_F,
+    _ => return NoMatch,
+  };
+  let when = if second.op == JUMP_IF_TRUE { 1 } else { 0 };
+  proto.code[i] = Instr(fused, first.b, first.c, when);
+  proto.code[i + 1] = Instr(JUMP, second.distance(), 0, 0);
+  return KeepBoth;
+}
+
+// ADD_I t, x, y; MOVE z, t   becomes   ADD_I z, x, y
+fn _writeToFinalRegister(proto: Proto, i: int) -> _Result {
+  let first = proto.code[i];
+  let second = proto.code[i + 1];
+  if second.op != MOVE || !first.writes() { return NoMatch; }
+  if first.a != second.b || !proto.isTemporary[first.a] { return NoMatch; }
+  proto.code[i] = Instr(first.op, second.a, first.b, first.c);
+  return DropSecond;
+}
+
+// The result of the first rule that fits.
+fn _applyRules(proto: Proto, i: int) -> _Result {
+  for rule in [_addSmallConstant, _fuseCompareAndJump, _writeToFinalRegister] {
+    let result = rule(proto, i);
+    if result != NoMatch { return result; }
+  }
+  return NoMatch;
+}
+
+fn _runOnce(proto: Proto) -> bool {
+  let code = proto.code;
+  let isTarget = [false; len(code) + 1];
+  for i, instr in code {
+    if instr.isJump() { isTarget[i + 1 + instr.distance()] = true; }
+  }
+
+  let changed = false;
+  let drop = [false; len(code)];
+  for i in 0..len(code) - 1 {
+    // If a jump lands on the second instruction, the first may not have run.
+    if drop[i] || isTarget[i + 1] { continue; }
+    let result = _applyRules(proto, i);
+    if result == NoMatch { continue; }
+    changed = true;
+    if result == DropFirst { drop[i] = true; }
+    if result == DropSecond { drop[i + 1] = true; }
+  }
+  _dropUseless(code, isTarget, drop);
+  if !changed && !drop.contains(true) { return false; }
+  _compact(proto, drop);
+  return true;
+}
+
+// These run or skip the JUMP right after them.
+fn _controlsNextJump(op: Op) -> bool {
+  return match op {
+    JUMP_LT_I | JUMP_LE_I | JUMP_EQ_I | JUMP_LT_F | JUMP_LE_F | FOR_LOOP => true,
+    _ => false,
+  };
+}
+
+// Marks jumps to the next instruction, and code after a return or an unconditional jump, up to
+// the next place that some jump leads to.
+fn _dropUseless(code: [Instr], isTarget: [bool], drop: [bool]) {
+  let reachable = true;
+  let i = -1;
+  while i + 1 < len(code) {
+    i += 1;
+    if isTarget[i] { reachable = true; }
+    if !reachable { drop[i] = true; }
+    let op = code[i].op;
+    if reachable && op == SWITCH {  // it can run any of the jumps behind it
+      i += code[i].b;
+      reachable = false;
+      continue;
+    }
+    if i > 0 && _controlsNextJump(code[i - 1].op) { continue; }
+    if code[i].isJump() && code[i].distance() == 0 {
+      drop[i] = true;
+    } else if op == RETURN || op == RETURN_VOID || op == JUMP {
+      reachable = false;
+    }
+  }
+}
+
+// Removes the marked instructions and corrects the distance of every jump.
+fn _compact(proto: Proto, drop: [bool]) {
+  let newPlace = [0];
+  for i, dropped in drop { push(newPlace, newPlace[i] + if dropped { 0 } else { 1 }); }
+  let code: [Instr] = [];
+  let locs = [proto.locs[0]; 0];
+  for i, instr in proto.code {
+    if drop[i] { continue; }
+    if instr.isJump() {
+      let target = i + 1 + instr.distance();
+      push(code, instr.withDistance(newPlace[target] - (newPlace[i] + 1)));
+    } else {
+      push(code, instr);
+    }
+    push(locs, proto.locs[i]);
+  }
+  proto.code = code;
+  proto.locs = locs;
+}

@@ -1,0 +1,54 @@
+error[E306]: cannot tell what 'T' is for this use of 'None'
+ --> tuple_items.loonie:1:20
+  |
+1 | let unclear = [(1, None), (2, None)];
+  |                    ^~~~
+  = help: write it out, as in Option<...>.None
+
+error[E301]: every array item must be string, but this is int
+ --> tuple_items.loonie:2:35
+  |
+2 | let mixed: (int, [string]) = (1, [2]);
+  |                                   ^
+  = help: use str(...) to turn a value into a string
+
+error[E306]: cannot tell what 'T' is for this use of 'None'
+ --> tuple_items.loonie:3:16
+  |
+3 | let nested = ((None, 1), 2);
+  |                ^~~~
+  = help: write it out, as in Option<...>.None
+
+error[E306]: cannot tell the element type of this empty array
+ --> tuple_items.loonie:4:17
+  |
+4 | let empty = (1, []);
+  |                 ^
+  = help: write the type, as in let items: [int] = [];
+
+error[E301]: argument 1 of 'first' must be (int, int), but this is (int, string)
+ --> tuple_items.loonie:6:13
+  |
+6 | print(first((1, "a")), first((1, 2, 3)), first((None, None)));
+  |             ^
+
+error[E301]: argument 1 of 'first' must be (T, T), but this is (int, int, int)
+ --> tuple_items.loonie:6:30
+  |
+6 | print(first((1, "a")), first((1, 2, 3)), first((None, None)));
+  |                              ^
+
+error[E306]: cannot tell what 'T' is for this use of 'None'
+ --> tuple_items.loonie:6:49
+  |
+6 | print(first((1, "a")), first((1, 2, 3)), first((None, None)));
+  |                                                 ^~~~
+  = help: write it out, as in Option<...>.None
+
+error[E306]: cannot tell what 'T' is for this use of 'None'
+ --> tuple_items.loonie:6:55
+  |
+6 | print(first((1, "a")), first((1, 2, 3)), first((None, None)));
+  |                                                       ^~~~
+  = help: write it out, as in Option<...>.None
+exit code 65

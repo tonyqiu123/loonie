@@ -114,8 +114,6 @@ class Checker {
     std::map<Types, Symbol*> functions = {};  // the copies, by type arguments
     std::map<Types, const Type*> types = {};
     bool isEndless = false;  // needs copies without end, which has been reported
-
-    bool isTuple() const { return name.empty(); }
   };
 
   // Type parameters have names while the declaration they belong to is checked.

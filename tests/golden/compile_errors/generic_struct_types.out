@@ -65,4 +65,16 @@ error[E302]: operator '==' cannot combine Pair<int, int> and Pair<int, string>
    |
 12 | print(Pair(1, 2) == Pair(1, "2"));
    |                  ^~
+
+error[E312]: 'Shape' takes no type arguments
+  --> generic_struct_types.loonie:14:8
+   |
+14 | let k: Shape<int> = Square;
+   |        ^~~~~
+
+error[E312]: 'Shape' takes no type arguments
+  --> generic_struct_types.loonie:16:15
+   |
+16 | fn plain() -> Shape<int, int> { return Round; }
+   |               ^~~~~
 exit code 65

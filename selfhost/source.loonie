@@ -19,6 +19,12 @@ impl Position {
 }
 
 impl Loc {
+  fn equals(self, other: Loc) -> bool {
+    return self.line == other.line
+      && self.column == other.column
+      && self.length == other.length
+      && self.file == other.file;
+  }
   fn show(self) -> string { return f"{self.line}:{self.column}+{self.length}"; }
 }
 

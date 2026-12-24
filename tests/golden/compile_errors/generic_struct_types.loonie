@@ -11,3 +11,6 @@ let e = Pair;
 let g = Pair(None, 1);
 print(Pair(1, 2) == Pair(1, "2"));
 let h: Endless<int>? = None;
+let k: Shape<int> = Square;
+enum Shape { Square, Round }
+fn plain() -> Shape<int, int> { return Round; }

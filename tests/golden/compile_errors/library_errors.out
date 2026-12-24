@@ -68,4 +68,10 @@ error[E401]: 'panics' can reach its end without returning int
    |
 11 | fn panics(n: int) -> int { if n > 0 { panic("yes"); } }
    |    ^~~~~~
+
+error[E301]: argument 1 of 'assert' must be bool, but this is int
+  --> library_errors.loonie:12:8
+   |
+12 | assert(1, "the first argument");
+   |        ^
 exit code 65

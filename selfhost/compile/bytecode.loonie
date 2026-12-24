@@ -1,0 +1,156 @@
+// Bytecode: the instruction set and compiled functions. src/bytecode.h says what the
+// instructions do.
+import source { Loc };
+import types { Type };
+
+enum Op {
+  LOAD_CONST,
+  LOAD_INT,
+  MOVE,
+  GET_GLOBAL,
+  SET_GLOBAL,
+  INIT_GLOBAL,
+  GET_CAPTURE,
+  NEW_CELL,
+  GET_CELL,
+  SET_CELL,
+  ADD_I,
+  ADD_INT,
+  SUB_I,
+  MUL_I,
+  DIV_I,
+  MOD_I,
+  NEG_I,
+  AND_I,
+  OR_I,
+  XOR_I,
+  SHL_I,
+  SHR_I,
+  USHR_I,
+  ADD_F,
+  SUB_F,
+  MUL_F,
+  DIV_F,
+  NEG_F,
+  LT_I,
+  LE_I,
+  EQ_I,
+  LT_F,
+  LE_F,
+  EQ_F,
+  EQ_S,
+  NOT,
+  INT_TO_FLOAT,
+  FLOAT_TO_INT,
+  INT_TO_CHAR,
+  SQRT,
+  JUMP,
+  JUMP_IF_FALSE,
+  JUMP_IF_TRUE,
+  SWITCH,
+  JUMP_LT_I,
+  JUMP_LE_I,
+  JUMP_EQ_I,
+  JUMP_LT_F,
+  JUMP_LE_F,
+  FOR_LOOP,
+  CALL,
+  CALL_FN,
+  CALL_LIBRARY,
+  ARGS,
+  RETURN,
+  RETURN_VOID,
+  CLOSURE,
+  NEW_ARRAY,
+  FILL,
+  PUSH,
+  POP,
+  LEN_ARRAY,
+  LEN_STRING,
+  GET_INDEX,
+  SET_INDEX,
+  GET_INDEX_BYTE,
+  SET_INDEX_BYTE,
+  CHAR_AT,
+  SLICE_ARRAY,
+  SLICE_STRING,
+  CONCAT,
+  TO_STRING,
+  CHAR_TO_STRING,
+  NEW_STRUCT,
+  GET_FIELD,
+  SET_FIELD,
+  PRINT,
+  CLOCK,
+}
+
+const NO_REGISTER = 255;  // fills the unused places of an ARGS word
+
+// The numbers mean registers, constants, types and so on, and 0 stands for none. The distance
+// of a jump counts from the next instruction.
+struct Instr { op: Op, a: int, b: int, c: int }
+
+impl Instr {
+  fn isJump(self) -> bool {
+    return match self.op { JUMP | JUMP_IF_FALSE | JUMP_IF_TRUE => true, _ => false };
+  }
+  fn distance(self) -> int { return if self.op == JUMP { self.a } else { self.b }; }
+  fn withDistance(self, distance: int) -> Instr {
+    if self.op == JUMP { return Instr(JUMP, distance, 0, 0); }
+    return Instr(self.op, self.a, distance, 0);
+  }
+
+  // Whether `a` is the register for its result.
+  fn writes(self) -> bool {
+    return match self.op {
+      SET_GLOBAL | INIT_GLOBAL | SET_CELL | SET_INDEX | SET_INDEX_BYTE | SET_FIELD => false,
+      JUMP | JUMP_IF_FALSE | JUMP_IF_TRUE | SWITCH | FOR_LOOP => false,
+      JUMP_LT_I | JUMP_LE_I | JUMP_EQ_I | JUMP_LT_F | JUMP_LE_F => false,
+      ARGS | RETURN | RETURN_VOID | FILL | PUSH | PRINT => false,
+      _ => true,
+    };
+  }
+}
+
+enum Constant {
+  Int(int),
+  Float(float),
+  String(string),
+  Empty(Type, int),  // a variant without a payload that is an object: its layout and number
+}
+
+// How a new closure gets one captured value: from a register of the enclosing function, or
+// from one of its own captures.
+struct Capture { fromRegister: bool, index: int, isRef: bool }
+
+struct Proto {
+  name: string,
+  paramCount: int,
+  registerCount: int,
+  code: [Instr],
+  locs: [Loc],  // locs[i] is the place of code[i] in the source
+  constants: [Constant],
+  captures: [Capture],
+  references: [int],  // the registers that hold references
+  // Registers that only ever hold unnamed intermediate results. The instruction that uses such
+  // a result is its last reader. The peephole pass relies on it.
+  isTemporary: [bool],
+}
+
+struct GlobalInfo { name: string, isRef: bool }
+
+struct Bytecode {
+  functions: [Proto],
+  script: int,  // the function that runs the statements outside of all functions
+  globals: [GlobalInfo],
+  types: [Type],      // structs to create and types to print
+  library: [string],  // the functions of the library that it calls
+}
+
+impl Proto {
+  fn new(name: string) -> Proto { return Proto(name, 0, 0, [], [], [], [], [], []); }
+}
+
+impl Bytecode {
+  fn new() -> Bytecode { return Bytecode([], 0, [], [], []); }
+}
