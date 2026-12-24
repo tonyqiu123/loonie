@@ -550,12 +550,57 @@ class Generator:
         shown = ", ".join(f"{p}.{f}" for p in (a, b) for f in "xyzw")
         return f"{{ let {m} = {factor}; {' '.join(lines)} print({sums}, {shown}); }}"
 
+    def walk_items(self):
+        """Loops whose index is nearly always inside of the array. Compiled code has no check where
+        that can be proved, so a wrong proof reads something else instead of reporting an error."""
+        r = self.rng
+        xs, i, j, m, total, rounds = (self.fresh(kind) for kind in "vijmts")
+        count = f"len({xs})"
+
+        def nearly(text):
+            return text + r.choice([*[""] * 8, " - 1", " + 1"])
+
+        def step(name, sign):
+            return f"{name} {sign}= {r.choice([1, 1, 1, 1, 2])};"
+
+        read = f"{total} = {total} * 3 + {xs}[INDEX];"
+        surprise = r.choice([*[""] * 8, f"push({xs}, 1);", f"pop({xs});"])
+        kind = r.randrange(3)
+        if kind == 0:
+            low = r.choice(["0", "0", "0", "1", "2", "-1", f"{self.expr('int', 1)} % 4"])
+            high = nearly(r.choice([count, count, count, f"{count} / 2", f"{self.expr('int', 1)} % 7"]))
+            index = nearly(r.choice([
+                i, i, f"{i} / 2", f"{count} - 1 - {i}", f"{count} - {i} - 1", f"({i} + {count}) / 2",
+                f"{i} + ({count} - {i}) / 2", f"{i} % {count}"]))
+            loop = f"for {i} in {low}..{high} {{ {read.replace('INDEX', index)} {surprise} }}"
+        else:
+            high = r.choice([count, f"{count} - 1", nearly(count), nearly(count), str(2**63 - 1)])
+            test = f"{i} {r.choice(['<', '<', '<='])} {j}"
+            if kind == 1:  # from both ends
+                body = [read.replace("INDEX", nearly(i)), read.replace("INDEX", nearly(j)),
+                        step(i, "+"), step(j, "-"), surprise]
+                r.shuffle(body)
+            else:
+                middle = nearly(r.choice([
+                    f"{i} + ({j} - {i}) / 2", f"({i} + {j}) / 2", f"({j} - {i}) / 2 + {i}",
+                    f"{i} + ({j} - {i} >> 1)", f"({i} + {j}) >>> 1"]))
+                body = [f"let {m} = {middle};", read.replace("INDEX", m), surprise,
+                        f"if {xs}[{m}] < {r.randint(0, 25)} {{ {i} = {nearly(m)} + 1; }}",
+                        f"else {{ {j} = {nearly(m)}; }}"]
+            limit = f"{rounds} += 1; if {rounds} > 9 {{ break; }}"
+            start = r.choice(["0", "0", "0", "0", "1", "-1"])
+            loop = (f"let {i} = {start}; let {j} = {high}; let {rounds} = 0; "
+                    f"while {test} {{ {' '.join(body)} {limit} }} print({i}, {j});")
+        items = "[2, 3, 5, 7, 11, 13, 17, 19, 23]"
+        return (f"{{ let {xs} = {items}[..{r.choice([0, 1, 2, 5, 9])}]; let {total} = 0; "
+                f"{loop} print({total}); }}")
+
     def statement(self):
         r = self.rng
         kind = r.choice(["let", "let", "assign", "assign", "compound", "if", "for", "while", "each", "print",
                          "const", "push", "item", "field", "block", "local", "leave", "match", "match",
                          "if let", "while let", "let else", "early", "assert",
-                         "take apart", "at once", "change", "change", "build", "points"])
+                         "take apart", "at once", "change", "change", "build", "points", "walk"])
         depth = r.randint(1, 3)
         if kind in ("for", "while", "each", "while let") and self.loops >= 2:
             kind = "print"
@@ -678,6 +723,8 @@ class Generator:
             return self.build_text()
         if kind == "points":
             return self.change_points()
+        if kind == "walk":
+            return self.walk_items()
         if kind == "local":
             name = self.fresh("g")
             function = self.lambda_(has_type=True).replace("fn(", f"fn {name}(", 1)

@@ -208,6 +208,81 @@ TEST(inline_leaves_no_code_for_a_lambda) {
 }
 
 namespace {
+// How many checks of this kind, or of any, are left in a function with this body.
+size_t checksIn(const std::string& body, const std::string& kind = "") {
+  std::string dump = dumpOf("fn f(xs: [int], s: string, n: int) -> int { let r = 0; " + body +
+                            " return r; } for i in 0..9 { print(f([i], str(i), i)); }", "f");
+  if (dump.empty()) throw std::runtime_error("there is no function f");
+  size_t count = 0;
+  for (size_t at = 0; (at = dump.find("= check." + kind, at)) != dump.npos; ++at) ++count;
+  return count;
+}
+}  // namespace
+
+TEST(checks_that_cannot_fail) {
+  for (std::string body : {
+           "for i in 0..len(xs) { r += xs[i]; }",
+           "let i = len(xs) - 1; while i >= 0 { r += xs[i]; i -= 1; }",
+           "for i in 0..len(xs) { for j in 0..i { r += xs[j]; } }",
+           "for i in 1..len(xs) { r += xs[i - 1]; }",
+           "for i in 0..len(xs) - 1 { r += xs[i + 1]; }",
+           "if n >= 0 && n < len(xs) { r = xs[n]; }",
+           "if len(xs) > 2 { r = xs[2]; }",
+           "if n >= 0 { r = xs[n % len(xs)]; }",  // only the one for a length of 0 is left
+           "for i in 0..len(xs) { r += xs[len(xs) - 1 - i]; }",
+           "for i in 0..len(xs) / 2 { r += xs[i] - xs[len(xs) - i - 1]; }",
+           "let i = 0; let j = len(xs) - 1; while i < j { r += xs[i] * xs[j]; i += 1; j -= 1; }",
+       }) {
+    bool isRemainder = body.find('%') != body.npos;
+    CHECK_EQ(checksIn(body), isRemainder ? 1u : 0u);
+  }
+}
+
+// A binary search with this way to find the middle.
+static std::string search(const std::string& middle) {
+  return "let low = 0; let high = len(xs); while low < high { let mid = " + middle + ";"
+         " if xs[mid] < n { low = mid + 1; } else { high = mid; } } r = low;";
+}
+TEST(checks_in_a_binary_search) {
+  for (std::string middle : {"low + (high - low) / 2", "(low + high) / 2", "(high - low) / 2 + low",
+                             "low + (high - low >> 1)", "high + low >>> 1"}) {
+    CHECK_EQ(checksIn(search(middle)), 0u);
+  }
+  CHECK_EQ(checksIn("let low = 0; let high = len(xs) - 1; while low <= high {"
+                    " let mid = (low + high) / 2; if xs[mid] == n { return mid; }"
+                    " if xs[mid] < n { low = mid + 1; } else { high = mid - 1; } }"), 0u);
+  for (std::string middle : {"low + (high - low + 1) / 2", "(low + high + 1) / 2", "high - 1 + low",
+                             "(high - low) / 2 - low", "(low + high) / -2", "high"}) {
+    CHECK_EQ(checksIn(search(middle), "index"), 1u);
+  }
+}
+
+TEST(checks_that_have_to_stay) {
+  for (std::string body : {
+           "r = xs[n];",
+           "if n < len(xs) { r = xs[n]; }",             // it could be negative
+           "if n >= 0 { r = xs[n]; }",
+           "for i in 0..n { r += xs[i]; }",             // n could be too large
+           "for i in n..len(xs) { r += xs[i]; }",       // or negative
+           "for i in 0..len(xs) { r += xs[i + 1]; }",   // one too far in the last round
+           "for i in 0..len(xs) { r += xs[i - 1]; }",   // and in the first
+           "if n >= 0 && n <= len(xs) { r = xs[n]; }",
+           "if n + 1 < len(xs) && n >= 0 { r = xs[n + 1]; }",  // n + 1 can wrap around
+           "if n >= 0 && n < len(s) { r = xs[n]; }",    // the length of something else
+           "let i = 0; while i < len(xs) { i += n; r += xs[i]; }",
+           "if n >= 0 && n < len(xs) { pop(xs); r = xs[n]; }",  // no longer true
+           "for i in 0..len(xs) { r += xs[len(xs) - i]; }",
+           "for i in 0..n { r += xs[len(xs) - 1 - i]; }",
+           "for i in n..len(xs) { r += xs[len(xs) - 1 - i]; }",
+           "if n < len(xs) { r = xs[n + (len(xs) - n) / 2]; }",             // n could be negative
+           "if n >= 0 && n <= len(xs) { r = xs[n + (len(xs) - n) / 2]; }",  // or the length
+           "let i = 0; let j = len(xs); while i < j { r += xs[j]; i += 1; j -= 1; }",
+       }) {
+    CHECK_EQ(checksIn(body, "index"), 1u);
+  }
+}
+
+namespace {
 int selectsIn(const std::string& body) {
   std::string dump = dumpOf("fn f(xs: [int], x: int, y: int) -> int { let r = x; " + body +
                             " return r; } for i in 0..9 { print(f([i], i, i)); }", "f");

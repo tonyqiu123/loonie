@@ -652,8 +652,12 @@ By a proof that the index is at least 0 and below the length ([`bool cannotFail`
 src/opt/checks.cpp:13](../src/opt/checks.cpp#L13)). The facts come from the tests and checks
 that must have passed on the way there. A loop needs induction: the claim holds for the
 first index, and if it holds for one round, it holds for the next ([`class Facts`
-src/opt/facts.h:22](../src/opt/facts.h#L22)). Additions are only trusted if they cannot wrap
+src/opt/facts.h:24](../src/opt/facts.h#L24)). Additions are only trusted if they cannot wrap
 around. If there is no proof, the check stays.
+
+A binary search needs one more fact: the middle of two positions lies between them, however it
+is computed ([`Facts::middle` src/opt/facts.cpp:189](../src/opt/facts.cpp#L189)). The upper one starts
+at the length and only gets smaller, so every middle is below the length.
 
 **37. What stops an optimization from moving a read in front of its check?**
 The read does not use the index. It uses the result of the check, and a value cannot be used
