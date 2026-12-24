@@ -53,22 +53,3 @@ jobs:
       - name: Fuzz for 30 seconds
         if: matrix.sanitize
         run: python3 tests/fuzz/fuzz.py build-san/loonie --seconds 30 --seed ${{ github.run_number }}
-
-  # macOS machines are scarce, so only main waits for one.
-  macos:
-    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
-    name: macOS arm64
-    runs-on: macos-15
-    timeout-minutes: 40  # three cores for what Linux does in two jobs with four
-    steps:
-      - uses: actions/checkout@v5
-      - name: Release build and tests
-        run: |
-          cmake -S . -B build
-          cmake --build build -j3
-          ctest --test-dir build -j3 --output-on-failure
-      - name: Tests under AddressSanitizer and UBSan
-        run: |
-          cmake -S . -B build-san -DLOONIE_SANITIZE=ON -DCMAKE_BUILD_TYPE=Debug
-          cmake --build build-san -j3
-          ctest --test-dir build-san -j3 --output-on-failure

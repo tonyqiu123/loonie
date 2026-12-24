@@ -177,8 +177,9 @@ questions an interviewer would ask.
 Two back ends for one language check each other. Every test program runs in the virtual
 machine and as machine code, with and without optimizations, with a garbage collection
 before every allocation, and with few registers. All runs have to print the same. CI does this
-on Linux with GCC and Clang, on x86-64 and arm64, and on macOS, each time also under
-AddressSanitizer and UBSan. Random programs do the same for half an hour every night.
+for every push on Linux with GCC and Clang, on x86-64 and arm64, and once a day on macOS, each
+time also under AddressSanitizer and UBSan. Random programs do the same for half an hour every
+night.
 
 ```
 ctest --test-dir build -j4

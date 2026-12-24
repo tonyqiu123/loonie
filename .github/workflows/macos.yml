@@ -1,0 +1,28 @@
+name: macOS
+
+# GitHub has few of these machines. On some days none turns up for a quarter of an hour, and
+# then the run fails. So no push waits for one: this runs once a day, and by hand before a
+# release.
+on:
+  schedule:
+    - cron: "43 6 * * *"
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: macOS arm64${{ matrix.sanitize && ', sanitizers' || '' }}
+    runs-on: macos-15
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitize: [false, true]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: >
+          cmake -S . -B build
+          ${{ matrix.sanitize && '-DLOONIE_SANITIZE=ON -DCMAKE_BUILD_TYPE=Debug' || '' }}
+          && cmake --build build -j3
+      - name: Test
+        run: ctest --test-dir build -j3 --output-on-failure
