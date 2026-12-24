@@ -69,7 +69,7 @@ class Emitter {
   void emitColdParts();
 
   std::vector<ir::Line> lines_;
-  Loc loc_ = ir::kNoLoc;
+  Loc loc_ = kNoLoc;
   std::vector<int> finalTarget_;
   int next_ = 0;  // the block that comes right behind the current one
   int labels_ = 0;

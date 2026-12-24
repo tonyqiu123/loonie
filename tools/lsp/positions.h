@@ -28,6 +28,8 @@ class Positions {
   Json range(Loc loc) const { return range(offset(loc), offset(loc) + loc.length); }
   Json range(const Range& range) const;
   std::string_view text(const Range& range) const;
+  // The other way. Both offsets are in one line.
+  Loc loc(size_t begin, size_t end) const;
 
  private:
   size_t lineEnd(size_t line) const;

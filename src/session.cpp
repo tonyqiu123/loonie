@@ -13,6 +13,7 @@ Session::Session(Options options, std::ostream& out)
       compiler_(program_, types_, {.peephole = options.peephole, .repl = options.repl}),
       modules_(program_.sources, checker_),
       vm_(program_, out, options.heap) {
+  if (options.uses) checker_.recordIn(*options.uses);
   Diagnostics diagnostics;
   const Source& prelude = add("std/prelude.loonie", std::string(standardText(kPrelude)));
   std::vector<Token> tokens = tokenize(prelude, diagnostics);
@@ -31,7 +32,14 @@ Block Session::analyze(const Source& source) {
   syntax::Block program = options_.repl
                               ? parseReplInput(std::move(tokens), checker_.imported(), diagnostics)
                               : parse(std::move(tokens), diagnostics);
+  size_t syntaxErrors = diagnostics.size();
   std::vector<int> imports = modules_.load(program, source, diagnostics);
+  if (options_.uses && syntaxErrors > 0 && diagnostics.size() == syntaxErrors) {
+    // An editor asks while somebody is typing. What the parser could read still has names,
+    // but errors about it would mostly come from the parts that are missing.
+    Diagnostics ignored;
+    checker_.check(std::move(program), imports, ignored);
+  }
   diagnostics.throwIfAny();
   if (options_.repl) undo_ = checker_.names();
   Block tree = checker_.check(std::move(program), imports, diagnostics);

@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "check/decision.h"
+#include "check/uses.h"
 #include "diagnostics.h"
 #include "syntax/syntax.h"
 #include "tree.h"
@@ -47,6 +48,9 @@ class Checker {
   // library can have external functions.
   int addModule(syntax::Block program, const std::vector<int>& imports, bool isStandard,
                 Diagnostics& diagnostics);
+
+  // From now on, writes down what every name stands for.
+  void recordIn(Uses& uses) { uses_ = &uses; }
 
   // Checks declarations that every program can use, and that it can replace.
   void addPrelude(syntax::Block program, Diagnostics& diagnostics);
@@ -116,6 +120,18 @@ class Checker {
   }
   // Reports the error and returns an expression with the error type.
   ExprPtr fail(const syntax::Expr& e, Diagnostic diagnostic);
+
+  // What the names stand for (uses.cpp). These do nothing if nobody wants to know, or in
+  // a part that is checked for the second time.
+  void record(Declared::Kind kind, const syntax::Ident& name, std::string text);
+  void recordFunction(const syntax::Function& fn, const Types& params, const Type* returnType,
+                      Declared::Kind kind = Declared::Kind::Function);
+  void recordType(const Declaration& decl);
+  void recordUse(Loc name, Loc declaration);
+  void recordUse(Loc name, Callee callee);
+  Loc variantLoc(Callee variant) const;
+  // The help line for a name that means nothing here, see suggest().
+  std::string suggestFor(const syntax::Ident& missing, const Candidates& known);
 
   // Imports (imports.cpp)
   void declareImports(const syntax::Block& program, const std::vector<int>& numbers);
@@ -304,6 +320,7 @@ class Checker {
   TypeTable& types_;
   bool repl_;
   Diagnostics* diagnostics_ = nullptr;  // of the current check()
+  Uses* uses_ = nullptr;
   std::deque<Symbol> symbols_;          // a deque, so pointers to symbols stay valid
   Names names_;                // the top level
   std::vector<Scope> scopes_;  // the blocks around this point, innermost last

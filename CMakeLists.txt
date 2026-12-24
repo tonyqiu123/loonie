@@ -50,7 +50,7 @@ add_library(loonie_core STATIC
   src/syntax/parse_match.cpp src/syntax/parse_declarations.cpp
   src/syntax/parse_types.cpp
   src/check/declarations.cpp src/check/statements.cpp src/check/expressions.cpp
-  src/check/calls.cpp src/check/generics.cpp src/check/suggest.cpp
+  src/check/calls.cpp src/check/generics.cpp src/check/suggest.cpp src/check/uses.cpp
   src/check/types.cpp src/check/methods.cpp src/check/inference.cpp src/check/patterns.cpp src/check/match.cpp
   src/check/decision.cpp src/check/lower_match.cpp src/check/interfaces.cpp
   src/check/operators.cpp
@@ -82,8 +82,9 @@ add_library(loonie_tools STATIC
   tools/commands.cpp tools/doc.cpp tools/explain.cpp tools/explain_native.cpp
   tools/fmt_command.cpp tools/format.cpp tools/json.cpp tools/register_use.cpp
   tools/stage.cpp tools/test_command.cpp tools/walk.cpp
-  tools/lsp/connection.cpp tools/lsp/document.cpp tools/lsp/lsp_command.cpp
-  tools/lsp/positions.cpp tools/lsp/server.cpp)
+  tools/lsp/analysis.cpp tools/lsp/completion.cpp tools/lsp/connection.cpp
+  tools/lsp/document.cpp tools/lsp/lsp_command.cpp tools/lsp/outline.cpp
+  tools/lsp/positions.cpp tools/lsp/rename.cpp tools/lsp/server.cpp tools/lsp/uri.cpp)
 target_include_directories(loonie_tools PUBLIC tools)
 target_compile_definitions(loonie_tools PRIVATE LOONIE_VERSION="${PROJECT_VERSION}")
 target_link_libraries(loonie_tools PUBLIC loonie_core)

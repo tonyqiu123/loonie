@@ -4,7 +4,6 @@
 #include <utility>
 
 #include "check/checker.h"
-#include "check/suggest.h"
 
 namespace loonie {
 namespace {
@@ -81,18 +80,21 @@ Pattern Checker::checkVariant(const syntax::Pattern& p, const Type* type, bool c
   Types inside;
   const Declaration* decl = type->declaration >= 0 ? &declarations_[type->declaration] : nullptr;
   if (type->is(Kind::Enum) && (p.owner.empty() || p.owner == decl->name)) {
+    if (!p.owner.empty()) recordUse(p.ownerLoc, decl->loc);
     auto variant = std::ranges::find(type->variants, p.name, &Variant::name);
     if (variant == type->variants.end()) {
-      std::set<std::string> known;
-      for (const Variant& other : type->variants) known.insert(other.name);
+      Candidates known;
+      for (const Variant& other : type->variants) known[other.name] = other.loc;
       return failed({{Code::UnknownVariant, p.loc,
                       std::format("enum '{}' has no variant '{}'", decl->name, p.name),
-                      suggest(p.name, known)}});
+                      suggestFor({p.loc, p.name}, known)}});
     }
     result.variant = static_cast<int>(variant - type->variants.begin());
     inside = variant->payload;
+    recordUse(p.loc, variant->loc);
   } else if (type->is(Kind::Struct) && p.owner.empty() && p.name == decl->name) {
     for (const FieldInfo& field : type->fields) inside.push_back(field.type);
+    recordUse(p.loc, decl->loc);
   } else {
     const Symbol* symbol = p.owner.empty() && !p.hasParts ? lookup(p.name) : nullptr;
     if (symbol && symbol->kind == Symbol::Kind::Constant) {

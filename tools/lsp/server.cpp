@@ -8,6 +8,7 @@ namespace {
 // Error codes of JSON-RPC.
 constexpr int kMethodNotFound = -32601;
 constexpr int kInvalidParams = -32602;
+constexpr int kRequestFailed = -32803;
 
 }  // namespace
 
@@ -20,6 +21,12 @@ const std::map<std::string, Server::Method, std::less<>> Server::kMethods = {
     {"textDocument/didClose", &Server::didClose},
     {"textDocument/documentSymbol", &Server::documentSymbol},
     {"textDocument/formatting", &Server::formatting},
+    {"textDocument/hover", &Server::hover},
+    {"textDocument/definition", &Server::definition},
+    {"textDocument/references", &Server::references},
+    {"textDocument/prepareRename", &Server::prepareRename},
+    {"textDocument/rename", &Server::rename},
+    {"textDocument/completion", &Server::completion},
 };
 
 void Server::handle(const Json& message) {
@@ -41,6 +48,8 @@ void Server::handle(const Json& message) {
     reply("result", (this->*method->second)(message["params"]));
   } catch (const JsonError& error) {
     fail(kInvalidParams, error.what());
+  } catch (const Refusal& refusal) {
+    fail(kRequestFailed, refusal.what());
   }
 }
 
@@ -48,9 +57,16 @@ void Server::handle(const Json& message) {
 
 Json Server::initialize(const Json&) {
   constexpr int kFullText = 1;  // the editor sends the whole text after a change
-  return Json::Object{{"capabilities", Json::Object{{"textDocumentSync", kFullText},
-                                                    {"documentSymbolProvider", true},
-                                                    {"documentFormattingProvider", true}}},
+  return Json::Object{{"capabilities",
+                       Json::Object{{"textDocumentSync", kFullText},
+                                    {"documentSymbolProvider", true},
+                                    {"documentFormattingProvider", true},
+                                    {"hoverProvider", true},
+                                    {"definitionProvider", true},
+                                    {"referencesProvider", true},
+                                    {"renameProvider", Json::Object{{"prepareProvider", true}}},
+                                    {"completionProvider",
+                                     Json::Object{{"triggerCharacters", Json::Array{"."}}}}}},
                       {"serverInfo", Json::Object{{"name", "loonie"}}}};
 }
 
@@ -115,6 +131,37 @@ Json Server::documentSymbol(const Json& params) {
 Json Server::formatting(const Json& params) {
   const Document* document = this->document(params);
   return document ? document->formatted() : Json();
+}
+
+Json Server::hover(const Json& params) {
+  const Document* document = this->document(params);
+  return document ? document->hover(params["position"]) : Json();
+}
+
+Json Server::definition(const Json& params) {
+  const Document* document = this->document(params);
+  return document ? document->definition(params["position"]) : Json();
+}
+
+Json Server::references(const Json& params) {
+  const Document* document = this->document(params);
+  bool withDeclaration = params["context"]["includeDeclaration"].asBool();
+  return document ? document->references(params["position"], withDeclaration) : Json();
+}
+
+Json Server::prepareRename(const Json& params) {
+  const Document* document = this->document(params);
+  return document ? document->renameable(params["position"]) : Json();
+}
+
+Json Server::rename(const Json& params) {
+  const Document* document = this->document(params);
+  return document ? document->rename(params["position"], params["newName"].asString()) : Json();
+}
+
+Json Server::completion(const Json& params) {
+  const Document* document = this->document(params);
+  return document ? document->completion(params["position"]) : Json();
 }
 
 }  // namespace loonie::lsp

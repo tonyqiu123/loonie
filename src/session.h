@@ -18,6 +18,7 @@ struct Options {
   bool removeDeadCode = true;
   bool peephole = true;
   bool repl = false;
+  Uses* uses = nullptr;  // where to record what the names stand for, if anywhere
   Heap::Options heap;
 };
 

@@ -1,8 +1,8 @@
 # Walkthrough
 
 One short program, followed through every stage of both back ends. Every dump below is real
-output. After that come 46 questions an interviewer may ask, with short answers and links to
-the code. For the shape of the whole, read [how the compiler works](ARCHITECTURE.md) first.
+output. After that come questions an interviewer may ask, with short answers and links to the
+code. For the shape of the whole, read [how the compiler works](ARCHITECTURE.md) first.
 
 The program is [examples/walkthrough.loonie](../examples/walkthrough.loonie). It
 prints 5, 10 and 15.
@@ -334,7 +334,7 @@ that a callee must give back unchanged. The new count is in `x0`, because that i
 `print_int` wants its argument. The labels `Lsite` mark where each call returns to. The
 tables for stack traces and for the garbage collector refer to them.
 
-# 45 questions
+# Questions
 
 ## The big choices
 
@@ -392,7 +392,7 @@ Hindley-Milner.
 **8. Then how do `[]` and `nil` get a type?**
 They have none of their own, so the checker passes the expected type down to them: from a
 type annotation, a parameter, a field, a return type, or the other side of `==`
-([`Checker::infer(const syntax::NilLit` src/check/expressions.cpp:98](../src/check/expressions.cpp#L98)). If nothing is
+([`Checker::infer(const syntax::NilLit` src/check/expressions.cpp:97](../src/check/expressions.cpp#L97)). If nothing is
 expected, as in `let x = nil;`, that is an error with a hint to add a type.
 
 **9. Why are there no implicit conversions?**
@@ -413,7 +413,7 @@ syntax has errors, the checker does not start.
 
 **11. How are generics compiled, and why not like in Java?**
 As copies: every set of type arguments in use gets a function of its own
-([`Checker::functionCopy` src/check/generics.cpp:75](../src/check/generics.cpp#L75)). Values have
+([`Checker::functionCopy` src/check/generics.cpp:77](../src/check/generics.cpp#L77)). Values have
 no tags and the collector finds pointers by static type, so code for "any type" could not
 know what it holds. Copies have real types and run as fast as code written by hand. The
 price is a larger program and more work for the compiler. The body is also checked once with
@@ -439,7 +439,7 @@ second one, a crash on alternatives such as `_ | 1`.
 
 **14. An interface has methods. Why is there no table of functions?**
 Because an interface is only a condition on a type parameter
-([`Checker::missingFor` src/check/interfaces.cpp:101](../src/check/interfaces.cpp#L101)). Every copy
+([`Checker::missingFor` src/check/interfaces.cpp:103](../src/check/interfaces.cpp#L103)). Every copy
 of a generic function knows its real types, so `shape.area()` in it is a direct call that the
 native back end can also inline. Rust does the same for `T: Shape`. The price is that there is
 no array of different shapes; an enum does that job, and its `match` says when a case is missing.
@@ -632,7 +632,7 @@ opened, and the error waits until compiled code goes on.
 
 **39. How can a stack trace name a function that was inlined?**
 Every instruction remembers the call that it was copied in for, and calls inside of calls
-form a chain ([`struct InlineSite` src/ir/ir.h:176](../src/ir/ir.h#L176)). The table in the
+form a chain ([`struct InlineSite` src/ir/ir.h:173](../src/ir/ir.h#L173)). The table in the
 program has these chains, and the trace prints one line for each link. So the trace is the
 same with and without optimizations, and the tests compare that.
 
@@ -665,13 +665,28 @@ breaks and comments were scattered at random, and format the result again, which
 change it.
 
 **44. Why does the language server compile the whole file after every change?**
-Because it is fast enough. From a change to the new errors it takes 4 ms for a file of 2,100
-lines and 22 ms for one of 9,800 (Apple M4). Reusing parts of an old tree would be faster,
+Because it is fast enough. From a change to the new errors it takes 3 ms for a file of 1,100
+lines and 28 ms for one of 11,100 (Apple M4). Reusing parts of an old tree would be faster,
 and it is where such servers get their bugs. One detail matters more: editors count columns
 in UTF-16 units, and the compiler counts bytes ([`class Positions`
 tools/lsp/positions.h:13](../tools/lsp/positions.h#L13)).
 
-**45. How does the playground run without a server?**
+**45. How does it know where a name is declared?**
+It asks the checker, which finds out anyway. If a tool wants to know, the checker writes down
+every name together with its declaration ([`struct Uses` src/check/uses.h:32](../src/check/uses.h#L32)).
+A second search in the server would be a second set of rules for scopes, methods and
+variants, and some day the two would disagree. Completion uses the same trick from the other
+side: it puts a name that does not exist at the cursor, and the names that the checker would
+suggest are the ones that can stand there ([`Json completions`
+tools/lsp/completion.cpp:107](../tools/lsp/completion.cpp#L107)).
+
+**46. Can a rename break a program?**
+Two declarations can end up with the same name, and then the program may still compile and do
+something else. So the server tries the change first and compares what every name stands for
+before and after. If one of them moved to another declaration, it refuses
+([`problemWithRename` tools/lsp/rename.cpp:38](../tools/lsp/rename.cpp#L38)).
+
+**47. How does the playground run without a server?**
 The compiler and the VM are compiled to WebAssembly and run in a worker, so an endless loop
 does not freeze the page, and Stop simply ends the worker. The stage explorer reads the
 output of `loonie explain`, which prints every stage as JSON with the place in the source
@@ -679,7 +694,7 @@ for each row. Machine code is only shown there: a page cannot run it.
 
 ## Trust
 
-**46. How do you know it is correct?**
+**48. How do you know it is correct?**
 Every golden program runs seven ways and must print the same text, errors included: in the
 VM and as machine code, each time also with `--no-opt` and with `--gc-stress`, and as
 machine code with few registers. All tests also run under AddressSanitizer and UBSan on

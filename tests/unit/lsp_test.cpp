@@ -3,6 +3,7 @@
 #include "lsp/connection.h"
 #include "lsp/positions.h"
 #include "lsp/server.h"
+#include "lsp/uri.h"
 #include "test.h"
 
 using namespace loonie;
@@ -126,6 +127,166 @@ TEST(lsp_formatting) {
   CHECK_EQ(edit["newText"].asString(), "let x = 1;\n");
   CHECK_EQ(showRange(edit["range"]), "0:0-0:10");
   CHECK(Editor("let x = ;").ask("textDocument/formatting")["result"].isNull());
+}
+
+// --- Names ---
+
+// A program with a cursor, which is written as | in the text.
+struct AtCursor {
+  explicit AtCursor(std::string text)
+      : cursor(text.find('|')), program(text.erase(cursor, 1)), editor(program) {}
+
+  Json ask(const std::string& method, Json::Object params = {}) {
+    params.push_back({"position", lsp::Positions(program).position(cursor)});
+    return editor.ask("textDocument/" + method, std::move(params));
+  }
+
+  size_t cursor;
+  std::string program;
+  Editor editor;
+};
+
+std::string hoverAt(const std::string& text) {
+  Json answer = AtCursor(text).ask("hover");
+  if (answer["result"].isNull()) return "";
+  std::string value = answer["result"]["contents"]["value"].asString();
+  std::string start = "```loonie\n";
+  CHECK(value.starts_with(start));
+  size_t end = value.find("\n```");
+  std::string comment = value.substr(end + 4);
+  return value.substr(start.size(), end - start.size()) + comment;
+}
+
+TEST(lsp_hover) {
+  CHECK_EQ(hoverAt("let x = [1.5];\nprint(x|);"), "x: [float]");
+  CHECK_EQ(hoverAt("const N = 2;\nprint(|N);"), "const N: int");
+  CHECK_EQ(hoverAt("// Twice as much.\n// Really.\nfn twice(n: int) -> int { return n * 2; }\nprint(tw|ice(1));"),
+           "fn twice(n: int) -> int\nTwice as much.\nReally.\n");
+  CHECK_EQ(hoverAt("fn first<T: Ordered>(items: [T]) -> T { return i|tems[0]; }"), "items: [T]");
+  CHECK_EQ(hoverAt("struct P { x: int, y: [P] }\nfn f(p: |P) {}"), "struct P { x: int, y: [P] }");
+  CHECK_EQ(hoverAt("struct P { x: int }\nprint(P(1).|x);"), "P.x: int");
+  CHECK_EQ(hoverAt("enum E { A, B(int) }\nmatch E.B(1) { |A => {}, B(_) => {} }"), "E.A");
+  CHECK_EQ(hoverAt("struct P { x: int }\nimpl P { fn go(self, n: int) {} }\nP(1).g|o(2);"), "fn go(self, n: int)");
+  CHECK_EQ(hoverAt("import std.math;\nprint(math.g|cd(1, 2));").substr(0, 28), "fn gcd(a: int, b: int) -> in");
+  CHECK_EQ(hoverAt("interface Sha|pe { fn area(self) -> float; }"), "interface Shape");
+  CHECK_EQ(hoverAt("let x = 1; print(1 |+ x);"), "");
+  // The rest of the program has a syntax error, which must not matter.
+  CHECK_EQ(hoverAt("let x = 1;\nlet y = ;\nprint(|x);"), "x: int");
+}
+
+// The places that an answer has, such as "0:4-0:5 1:6-1:7".
+std::string placesIn(const Json& list) {
+  std::string places;
+  for (const Json& item : list.asArray()) {
+    places += (places.empty() ? "" : " ") + showRange(item["range"]);
+  }
+  return places;
+}
+
+TEST(lsp_definition) {
+  Json answer = AtCursor("let x = 1;\n{ let x = 2; print(|x); }").ask("definition");
+  CHECK_EQ(showRange(answer["result"]["range"]), "1:6-1:7");
+  CHECK_EQ(answer["result"]["uri"].asString(), Editor::kUri);
+  // The library is part of the compiler, and no file that an editor could open.
+  CHECK(AtCursor("import std.math;\nprint(math.|gcd(1, 2));").ask("definition")["result"].isNull());
+}
+
+TEST(lsp_references) {
+  AtCursor at("enum Shape { Dot }\nlet s: Sha|pe = Shape.Dot;\nmatch s { Shape.Dot => {} }");
+  Json context = Json::Object{{"includeDeclaration", true}};
+  CHECK_EQ(placesIn(at.ask("references", {{"context", context}})["result"]),
+           "0:5-0:10 1:7-1:12 1:15-1:20 2:10-2:15");
+  context = Json::Object{{"includeDeclaration", false}};
+  CHECK_EQ(placesIn(at.ask("references", {{"context", context}})["result"]),
+           "1:7-1:12 1:15-1:20 2:10-2:15");
+}
+
+// The program after a rename, or why it was refused.
+std::string renamed(const std::string& text, const std::string& name) {
+  AtCursor at(text);
+  Json answer = at.ask("rename", {{"newName", name}});
+  if (!answer["error"].isNull()) return answer["error"]["message"].asString();
+  const Json::Array& edits = answer["result"]["changes"][Editor::kUri].asArray();
+  lsp::Positions positions(at.program);
+  std::string out = at.program;
+  for (auto edit = edits.rbegin(); edit != edits.rend(); ++edit) {
+    size_t begin = positions.offset((*edit)["range"]["start"]);
+    size_t end = positions.offset((*edit)["range"]["end"]);
+    out.replace(begin, end - begin, (*edit)["newText"].asString());
+  }
+  return out;
+}
+
+TEST(lsp_rename) {
+  CHECK_EQ(renamed("let a = 1;\nfn f(b: int) -> int { return |a + b; }\nprint(f\"{a}\");", "total"),
+           "let total = 1;\nfn f(b: int) -> int { return total + b; }\nprint(f\"{total}\");");
+  CHECK_EQ(renamed("struct P|<T> { x: T }\nimpl<T> P<T> { fn new(x: T) -> P<T> { return P(x); } }\n"
+                   "let p = P.new(1);\nmatch p { P(_) => {} }", "Point"),
+           "struct Point<T> { x: T }\nimpl<T> Point<T> { fn new(x: T) -> Point<T> { return Point(x); } }\n"
+           "let p = Point.new(1);\nmatch p { Point(_) => {} }");
+  // Self is not one of the names of the interface.
+  CHECK_EQ(renamed("interface |A { fn f(self) -> Self; }\nfn g<T: A>(x: T) {}", "Better"),
+           "interface Better { fn f(self) -> Self; }\nfn g<T: Better>(x: T) {}");
+  // A field, but not the variable of the same name.
+  CHECK_EQ(renamed("struct P { x: int }\nlet x = 1;\nprint(P(x).|x, x);", "y"),
+           "struct P { y: int }\nlet x = 1;\nprint(P(x).y, x);");
+}
+
+TEST(lsp_rename_refused) {
+  CHECK_EQ(renamed("let |a = 1;", "1a"), "'1a' is not a name");
+  CHECK_EQ(renamed("let |a = 1;", "if"), "'if' is not a name");
+  CHECK_EQ(renamed("let |a = 1;\nlet b = 2;", "b"),
+           "with the name 'b' the program has an error: 'b' is already declared in this scope");
+  // It would still compile, but print the wrong one.
+  CHECK_EQ(renamed("let |a = 1;\n{ let b = 2; print(a, b); }", "b"),
+           "there is another 'b', and some places would mean that one");
+  CHECK_EQ(renamed("print([1].|equals([2]));", "same"),
+           "'equals' is declared in another file, so rename it there");
+  CHECK_EQ(renamed("let a = 1 |+ 2;", "b"), "there is no name here that could be changed");
+}
+
+// What the editor offers, without words of the language: "x: int, y: float"
+std::string completionsAt(const std::string& text) {
+  Json answer = AtCursor(text).ask("completion");
+  std::string out;
+  for (const Json& item : answer["result"].asArray()) {
+    if (item["sortText"].asString()[0] != '0') continue;
+    const std::string& detail = item["detail"].asString();
+    out += (out.empty() ? "" : ", ") + (detail.empty() ? item["label"].asString() : detail);
+  }
+  return out;
+}
+
+TEST(lsp_completion) {
+  std::string point = "struct P { x: int }\nimpl P { fn go(self) {}\nfn new() -> P { return P(1); } }\n";
+  CHECK_EQ(completionsAt(point + "let p = P(1);\np.|"), "fn go(self), P.x: int");
+  CHECK_EQ(completionsAt(point + "let p = P(1);\nprint(p.|"), "fn go(self), P.x: int");
+  CHECK_EQ(completionsAt(point + "let p = P(1);\nprint(p.x|, 2);\nprint(3);"), "fn go(self), P.x: int");
+  CHECK_EQ(completionsAt(point + "let p = P.|;"), "fn new() -> P");
+  CHECK_EQ(completionsAt("enum E { A, B(int) }\nlet e = E.|"), "E.A, E.B(int)");
+  CHECK_EQ(completionsAt("enum E { A }\nimpl E { fn first() -> E { return A; } }\nprint(E.|"),
+           "E.A, fn first() -> E");
+  CHECK_EQ(completionsAt("enum E { A, B(int) }\nfn f(e: |) {}"), "enum E { A, B(int) }");
+  // The names that this place can see, the inner ones first.
+  CHECK_EQ(completionsAt("let a = 1;\nfn f(b: string) {\n  let a = 2.5;\n  |\n}\nlet c = 3;"),
+           "a: float, b: string, fn f(b: string)");
+  CHECK_EQ(completionsAt("// a comment |\nlet x = 1;"), "");
+}
+
+TEST(lsp_completion_of_words) {
+  std::string all = AtCursor("|").ask("completion").dump();
+  CHECK(all.find("\"label\":\"while\"") != std::string::npos);
+  CHECK(all.find("\"label\":\"print\"") != std::string::npos);
+  std::string members = AtCursor("print([1].|)").ask("completion").dump();
+  CHECK(members.find("\"label\":\"while\"") == std::string::npos);
+  CHECK(members.find("\"label\":\"equals\"") != std::string::npos);
+  CHECK_EQ(AtCursor("let s = \"|\";").ask("completion")["result"].dump(), "[]");
+}
+
+TEST(lsp_uris) {
+  CHECK_EQ(lsp::pathOf("file:///a%20b/%C3%A9.loonie"), "/a b/\xc3\xa9.loonie");
+  CHECK_EQ(lsp::uriOf("/a b/\xc3\xa9.loonie"), "file:///a%20b/%C3%A9.loonie");
+  CHECK_EQ(lsp::pathOf("untitled:Untitled-1"), "");
 }
 
 TEST(lsp_unknown_requests) {

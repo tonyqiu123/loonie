@@ -33,6 +33,12 @@ class Server {
   Json didClose(const Json& params);
   Json documentSymbol(const Json& params);
   Json formatting(const Json& params);
+  Json hover(const Json& params);
+  Json definition(const Json& params);
+  Json references(const Json& params);
+  Json prepareRename(const Json& params);
+  Json rename(const Json& params);
+  Json completion(const Json& params);
 
   // Null if the editor has not opened it.
   const Document* document(const Json& params) const;

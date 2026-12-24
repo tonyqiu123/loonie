@@ -3,7 +3,6 @@
 
 #include "check/builtins.h"
 #include "check/checker.h"
-#include "check/suggest.h"
 
 namespace loonie {
 namespace {
@@ -118,6 +117,7 @@ ExprPtr Checker::infer(const syntax::Name& n, const syntax::Expr& e, const Type*
                     std::format("'{}' takes no type arguments", n.name)});
   }
   if (!symbol) return undefined(e, n);
+  recordUse(e.loc, symbol->loc);
   if (symbol->kind == Symbol::Kind::Library) {
     return fail(e, {Code::NotAValue, e.loc, std::format("'{}' can only be called", n.name),
                     "put the call into a function, as in fn(x) => ..."});
@@ -170,13 +170,14 @@ ExprPtr Checker::fieldOf(ExprPtr object, const syntax::Field& n, const syntax::E
                          bool isCall) {
   const Type* type = object->type;
   if (type->hasError) return makeExpr(e, types_.errorType, NilLit{});
-  std::set<std::string> known;
+  Candidates known;
   for (size_t i = 0; i < type->fields.size(); ++i) {
     const FieldInfo& field = type->fields[i];
     if (field.name == n.name.text) {
+      recordUse(n.name.loc, field.loc);
       return makeExpr(e, field.type, Field{std::move(object), field.name, static_cast<int>(i)});
     }
-    known.insert(field.name);
+    known[field.name] = field.loc;
   }
   if (methodOf(type, n.name.text) >= 0) {
     return fail(e, {Code::NotAValue, e.loc,
@@ -185,7 +186,7 @@ ExprPtr Checker::fieldOf(ExprPtr object, const syntax::Field& n, const syntax::E
   }
   std::string help;
   for (const auto& [name, numbers] : visible_->methods) {
-    if (methodOf(type, name) >= 0) known.insert(name);
+    if (int method = methodOf(type, name); method >= 0) known[name] = declarations_[method].loc;
     if (type->declaration < 0 || name != n.name.text) continue;
     bool isInType = std::ranges::any_of(numbers, [&](int number) {
       return declarations_[number].self->declaration == type->declaration;
@@ -198,7 +199,7 @@ ExprPtr Checker::fieldOf(ExprPtr object, const syntax::Field& n, const syntax::E
   return fail(e, {Code::UnknownField, e.loc,
                   std::format("{} has no {} '{}'", type->name, isCall ? "method" : "field",
                               n.name.text),
-                  help.empty() ? suggest(n.name.text, known) : help});
+                  help.empty() ? suggestFor(n.name, known) : help});
 }
 
 ExprPtr Checker::infer(const syntax::ArrayLit& n, const syntax::Expr& e, const Type* expected) {

@@ -5,7 +5,6 @@
 #include <utility>
 
 #include "check/checker.h"
-#include "check/suggest.h"
 
 namespace loonie {
 
@@ -23,6 +22,7 @@ void Checker::declareInterfaces(const syntax::Block& program) {
              {{interfaces_[other->second].loc, "first declared here"}}});
       continue;
     }
+    record(Declared::Kind::Interface, decl->name, "interface " + name);
     names_.interfaces[name] = static_cast<int>(interfaces_.size());
     interfaces_.push_back({name, loc, decl, {}});
   }
@@ -35,7 +35,7 @@ void Checker::declareInterfaceFunctions() {
   for (Interface& interface : interfaces_) {
     if (!interface.functions.empty()) continue;  // from an earlier program
     for (const auto& fn : interface.syntax->functions) {
-      int number = newDeclaration(fn->name, {{interface.loc, "Self", {}}});
+      int number = newDeclaration(fn->name, {{kNoLoc, "Self", {}}});
       Declaration& decl = declarations_[number];
       decl.function = fn.get();
       decl.self = decl.params[0];
@@ -45,6 +45,7 @@ void Checker::declareInterfaceFunctions() {
       typeNames_ = {};
       decl.takes = {type->params};
       decl.gives = type->returnType;
+      recordFunction(*fn, type->params, type->returnType, Declared::Kind::Method);
       interface.functions.push_back(number);
     }
   }
@@ -55,6 +56,7 @@ void Checker::declareBounds(const syntax::TypeParam& param, const Type* type) {
     const Names& names = namesIn(module);
     auto found = names.interfaces.find(name);
     if (found != names.interfaces.end()) {
+      recordUse(loc, interfaces_[found->second].loc);
       bounds_[type].push_back(found->second);
       continue;
     }
@@ -62,10 +64,10 @@ void Checker::declareBounds(const syntax::TypeParam& param, const Type* type) {
       unknownInModule(loc, module, name);
       continue;
     }
-    std::set<std::string> known;
-    for (const auto& [other, number] : names.interfaces) known.insert(other);
+    Candidates known;
+    for (const auto& [other, number] : names.interfaces) known[other] = interfaces_[number].loc;
     error({Code::UnknownType, loc, std::format("unknown interface '{}'", name),
-           suggest(name, known)});
+           suggestFor({loc, name}, known)});
   }
 }
 
