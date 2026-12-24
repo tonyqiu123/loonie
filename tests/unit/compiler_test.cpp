@@ -123,11 +123,11 @@ TEST(peephole_respects_jump_targets) {
 }
 
 TEST(peephole_fixes_jumps_after_removing_code) {
-  Compiled c("fn f(n: int) -> int { while n < 100 { n = n + 1; } return n; }", true);
-  CHECK_EQ(c.ops(0), "JUMP ADD_INT LOAD_INT JUMP_LT_I JUMP RETURN");
+  Compiled c("fn f(n: int, end: int) -> int { while n < end { n = n + 1; } return n; }", true);
+  CHECK_EQ(c.ops(0), "JUMP ADD_INT JUMP_LT_I JUMP RETURN");
   const auto& code = c.function(0).code;
   CHECK_EQ(0 + 1 + code[0].distance(), 2);  // to the test
-  CHECK_EQ(4 + 1 + code[4].distance(), 1);  // back to the body
+  CHECK_EQ(3 + 1 + code[3].distance(), 1);  // back to the body
 }
 
 TEST(peephole_drops_unreachable_code) {
