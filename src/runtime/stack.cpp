@@ -54,8 +54,8 @@ State stateOf(const ucontext_t& context) {
   uintptr_t top = registers[REG_RSP];
 #endif
   const auto* code = reinterpret_cast<const uint8_t*>(state.pc);
-  // Either the call itself fails, when it pushes the return address, or the first
-  // instruction of the callee, `push rbp`.
+  // Either the call itself fails, when it pushes the return address, or the instruction
+  // that starts the frame of the callee, `push rbp`.
   if (code[0] == 0x55) state.caller = *reinterpret_cast<const uintptr_t*>(top);
   if (code[0] == 0xe8) state.caller = state.pc + 5;                     // call function
   if (code[0] == 0xff) state.caller = state.pc + 2;                     // call register
@@ -73,7 +73,7 @@ State stateOf(const ucontext_t& context) {
   State state = {registers.pc, registers.regs[29]};
   uintptr_t link = registers.regs[30];
 #endif
-  // The first instruction of a function: stp x29, x30, [sp, #-16]!
+  // This starts the frame of a function: stp x29, x30, [sp, #-16]!
   if (*reinterpret_cast<const uint32_t*>(state.pc) == 0xa9bf7bfd) state.caller = link;
   return state;
 }

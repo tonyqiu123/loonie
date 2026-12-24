@@ -1,0 +1,74 @@
+// Functions that return early. Compiled code makes the stack frame only behind the first tests,
+// so what they return early, and what the rest reads, has to be in the right registers.
+struct Tree { left: Tree?, right: Tree?, value: int }
+
+fn grow(depth: int, value: int) -> Tree? {
+  if depth == 0 { return None; }
+  return Some(Tree(grow(depth - 1, value * 2), grow(depth - 1, value * 2 + 1), value));
+}
+fn sum(tree: Tree?) -> int {
+  let Some(node) = tree else { return 0; };
+  return sum(node.left) * 3 + sum(node.right) + node.value;
+}
+print(sum(grow(6, 1)));
+
+// Two ways out, and one of them needs a value that was calculated in front of them.
+fn power(base: int, exponent: int, modulus: int) -> int {
+  if exponent == 0 { return 1; }
+  let reduced = base % 1000003;
+  if exponent == 1 { return reduced; }
+  let half = power(reduced, exponent / 2, modulus);
+  let square = half * half % modulus;
+  return if exponent % 2 == 0 { square } else { square * reduced % modulus };
+}
+print(power(3, 0, 97), power(2000009, 1, 97), power(3, 1000, 997));
+
+// Floats, and more arguments than registers.
+fn mix(a: float, b: float, n: int) -> float {
+  if a < b { return a - b; }
+  if n == 0 { return b; }
+  return mix(a / 2.0, b, n - 1) + mix(a - 1.0, b + 0.5, n - 1);
+}
+print(mix(100.0, 0.25, 6), mix(0.0, 1.0, 6), mix(1.0, 1.0, 0));
+fn many(a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int, j: int) -> int {
+  if a > j { return a * 2 + i; }
+  if b > j { return b * 3 + h; }
+  return many(a + 1, b, c, d, e, f, g, h, i, j) + many(b, c, d, e, f, g, h, i, a + 5, j) + c;
+}
+print(many(1, 2, 3, 4, 5, 6, 7, 8, 9, 10));
+
+// A loop that ends the function before the rest.
+fn firstOf(items: [int], wanted: int) -> int {
+  if len(items) == 0 { return -1; }
+  let i = 0;
+  while items[i] != wanted {
+    i += 1;
+    if i == len(items) { return -firstOf(items[..i - 1], wanted) - 2; }
+  }
+  return i;
+}
+print(firstOf([], 1), firstOf([5, 6, 7], 7), firstOf([5, 6, 7], 8));
+
+// A closure that calls itself gets its own values in a register, too.
+struct Self { call: fn(int) -> int }
+let step = 3;
+let me = Self(fn(n: int) -> int { return n; });
+me.call = fn(n: int) -> int {
+  if n < step { return n; }
+  return me.call(n - step) + me.call(n - 1) % 7;
+};
+print(me.call(20));
+
+// The early part does nothing but decide.
+fn log(text: string, level: int) {
+  if level < 2 { return; }
+  log(text + "!", level - 1);
+  print(text, level);
+}
+log("deep", 4);
+
+fn endless(n: int) -> int {
+  if n < 0 { return 0; }
+  return endless(n + 1) * 3 + endless(n);
+}
+if sum(None) != 0 { print(endless(1)); }

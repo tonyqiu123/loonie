@@ -682,7 +682,7 @@ machine code without this.
 **40. How does register allocation work?**
 Every value has a lifetime, from its definition to its last use. The allocator goes through
 them by their start and hands out free registers ([`void scan`
-src/native/regalloc.cpp:115](../src/native/regalloc.cpp#L115)). If none is free, the value
+src/native/regalloc.cpp:116](../src/native/regalloc.cpp#L116)). If none is free, the value
 that is needed last goes to the stack. Lifetimes can be cut, so a value can be on the stack
 around a call and in a register inside a loop. Coloring a graph can give better code, but it
 takes longer and is harder to combine with cutting. `--few-registers` leaves only a few
@@ -690,11 +690,17 @@ registers, so that the tests go through the rare paths.
 
 Code that seldom runs, like the growing of an array, stands at the end of the function, where it
 is in nobody's way. If a value leaves its register only there, it is also stored there and not in
-every round of the loop ([`void chooseLateStores` src/native/regalloc.cpp:345](../src/native/regalloc.cpp#L345)).
+every round of the loop ([`void chooseLateStores` src/native/regalloc.cpp:346](../src/native/regalloc.cpp#L346)).
+
+Most calls of a naive `fib` only test `n < 2` and return. They should not have to save registers
+for the rest of the function, so such first blocks run before the stack frame is made. A value
+that both parts use would need a register that survives calls, and that one has to be saved
+first. So it gets a second register behind the test ([`void separateEarlyExit`
+src/native/early_exit.cpp:47](../src/native/early_exit.cpp#L47)).
 
 **41. How does the collector find references in the registers of compiled code?**
 It never looks there. A reference that is needed after a call that can collect is also in
-its stack slot during that call, and a table says which slots those are ([`findValuesInStackMaps` src/native/regalloc.cpp:78](../src/native/regalloc.cpp#L78)). It can
+its stack slot during that call, and a table says which slots those are ([`findValuesInStackMaps` src/native/regalloc.cpp:79](../src/native/regalloc.cpp#L79)). It can
 stay in a register at the same time, because objects never move. The price is one store per
 reference that lives across a call.
 

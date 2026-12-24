@@ -67,6 +67,16 @@ def check_file(program):
     check("entries", entries, r"DW_AT_producer\s*: loonie", r"DW_AT_name\s*: walk")
 
 
+def check_early_stop(program):
+    """Stops where the innermost call has not made its stack frame yet, and maybe never will."""
+    out = run("gdb", "-batch", "-nx", "-ex", "set debuginfod enabled off",
+              "-ex", "break calls.loonie:14", "-ex", "ignore 1 3", "-ex", "run",
+              "-ex", "backtrace", program)
+    frames = [r"#0 .*\bwalk \(.*\) at calls\.loonie:14"]
+    frames += [r"\bwalk \(.*\) at calls\.loonie:18"] * 3
+    check("gdb", out, *frames, r"\bscript \(.*\) at calls\.loonie:21")
+
+
 def check_calls(program):
     out = run("gdb", "-batch", "-nx", "-ex", "set debuginfod enabled off",
               "-ex", "break calls.loonie:8", "-ex", "run", "-ex", "backtrace", program)
@@ -89,6 +99,7 @@ def main():
             check_file("./calls")
             if "--gdb" in sys.argv:
                 check_calls("./calls")
+                check_early_stop("./calls")
 
 
 if __name__ == "__main__":

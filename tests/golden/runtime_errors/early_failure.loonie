@@ -1,0 +1,8 @@
+// The index is checked before the function has made its stack frame. Its callers have theirs.
+fn walk(next: [int], at: int) -> int {
+  if next[at] < 0 { return at; }
+  let found = walk(next, next[at]);
+  return found * 2 + walk(next, found);
+}
+print(walk([-1], 0));
+print(walk([1, 2, -1], 0));

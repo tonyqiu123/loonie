@@ -131,6 +131,7 @@ struct MBlock {
   std::vector<MInstr> instrs;
   std::vector<int> preds, succs;
   int loopDepth = 0;
+  bool isBeforeFrame = false;  // runs without the stack frame, see early_exit.h
 };
 
 struct MFunction {

@@ -77,7 +77,9 @@ class Arm64Emitter : public Emitter {
 
   void linkFrame() override {
     line("stp x29, x30, [sp, #-16]!");
+    frame_ = ir::Frame::Saved;
     line("mov x29, sp");
+    frame_ = ir::Frame::Linked;
   }
 
   void prologue() override {
@@ -94,10 +96,11 @@ class Arm64Emitter : public Emitter {
   }
 
   void epilogue() {
-    if (hasFrame_) {
+    if (frame_ != ir::Frame::None) {
       savedRegisters("ldr", "ldp");
       if (frameBytes_ > 0) line("mov sp, x29");
       line("ldp x29, x30, [sp], #16");
+      frame_ = ir::Frame::None;
     }
     line("ret");
   }

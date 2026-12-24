@@ -262,11 +262,16 @@ void branchToJump(Block* block, size_t taken);
 
 // --- Text form ---
 
+// How much of its stack frame a function in assembly has made: nothing, saved the frame pointer
+// of its caller, or set its own as well.
+enum class Frame : uint8_t { None, Saved, Linked };
+
 // One line of a dump. The position lets a tool link it to the source.
 struct Line {
   std::string text;
   Loc loc = kNoLoc;
   int inlinedAt = -1;  // index into Function::inlineSites, or -1
+  Frame frame = Frame::None;  // when this line starts
 };
 std::vector<Line> describe(const Function& function);
 std::string dump(const Module& module);
