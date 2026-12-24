@@ -18,7 +18,7 @@ class VM {
   // Runs a compiled script. Globals survive, so a REPL can call this again.
   void run(const Proto& script);
 
-  const Heap::Stats& heapStats() const { return heap_.stats(); }
+  Heap::Stats heapStats() const { return heap_.stats(); }
 
  private:
   static constexpr size_t kStackSize = 1 << 18;  // values

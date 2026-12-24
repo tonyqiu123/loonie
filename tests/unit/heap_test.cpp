@@ -1,5 +1,9 @@
 #include "heap.h"
 
+#include <memory>
+#include <random>
+#include <utility>
+
 #include "test.h"
 
 using namespace loonie;
@@ -208,4 +212,118 @@ TEST(heap_copies_a_slice_of_an_array) {
   f.roots.clear();
   f.heap.collect();
   CHECK_EQ(f.heap.stats().bytes, 0u);
+}
+
+// Objects of all sizes that refer to each other at random, checked against a copy of
+// the graph. A cell that is freed too early gets overwritten by a later object, which
+// shows in its number or its links.
+TEST(heap_keeps_exactly_what_is_reachable) {
+  std::mt19937 random(1);
+  auto below = [&](size_t n) { return static_cast<size_t>(random() % n); };
+  TypeTable types;
+  std::vector<Type*> layouts;  // a number, two references, and some more numbers
+  for (int words = 3; words <= 90; words += 7) {
+    Type* type = layouts.emplace_back(types.newStruct("Node" + std::to_string(words)));
+    type->fields.assign(words, {"number", types.intType});
+    type->fields[1].type = type->fields[2].type = type;
+    type->refFields = {1, 2};
+  }
+
+  struct Node {
+    StructObject* object;
+    Node* links[2];
+    bool seen;
+  };
+  Fixture f;
+  std::vector<std::unique_ptr<Node>> nodes;
+  std::vector<Node*> roots(20, nullptr);
+  for (int round = 0; round < 40; ++round) {
+    for (int i = 0; i < 1500; ++i) {
+      const Type* type = layouts[below(layouts.size())];
+      auto node = std::make_unique<Node>(Node{f.heap.newStruct(type), {}, false});
+      size_t words = type->fields.size();
+      for (size_t w = 0; w < words; ++w) {
+        node->object->fields()[w] = Value::ofInt(reinterpret_cast<intptr_t>(node.get()));
+      }
+      for (Node*& link : node->links) {
+        link = roots[below(roots.size())];
+        node->object->fields()[&link - node->links + 1] =
+            Value::ofRef(link ? link->object : nullptr);
+      }
+      Node*& root = roots[below(roots.size())];
+      root = below(8) == 0 ? nullptr : node.get();
+      nodes.push_back(std::move(node));
+
+      f.roots.clear();
+      for (Node* kept : roots) f.roots.push_back(kept ? kept->object : nullptr);
+    }
+    f.heap.collect();
+
+    std::vector<Node*> work = roots;
+    size_t reachable = 0;
+    bool intact = true;
+    while (!work.empty()) {
+      Node* node = work.back();
+      work.pop_back();
+      if (!node || std::exchange(node->seen, true)) continue;
+      ++reachable;
+      Value* fields = node->object->fields();
+      for (size_t w = 0; w < node->object->type->fields.size(); ++w) {
+        if (w == 1 || w == 2) {
+          Node* link = node->links[w - 1];
+          intact &= fields[w].asRef() == (link ? link->object : nullptr);
+          work.push_back(link);
+        } else {
+          intact &= fields[w].asInt() == reinterpret_cast<intptr_t>(node);
+        }
+      }
+    }
+    CHECK(intact);
+    std::erase_if(nodes, [](const auto& node) { return !std::exchange(node->seen, false); });
+    CHECK_EQ(nodes.size(), reachable);
+    CHECK_EQ(f.heap.stats().objectsFreed, 1500u * (round + 1) - reachable);
+  }
+}
+
+TEST(heap_uses_freed_cells_again) {
+  Fixture f;
+  for (int i = 0; i < 1000000; ++i) f.heap.newCell(Value::ofInt(i), false);
+  // 16 MB in total, of which nothing stays alive.
+  CHECK(f.heap.stats().collections > 0);
+  CHECK(f.heap.stats().peakBytes <= 2 << 20);
+}
+
+TEST(heap_gives_large_objects_memory_of_their_own) {
+  Fixture f;
+  ArrayObject* array = f.heap.newArray(false);
+  f.roots.push_back(array);
+  for (int i = 0; i < 100000; ++i) f.heap.push(array, Value::ofInt(i));
+  f.heap.collect();
+  CHECK(array->items && ItemsObject::of(array->items)->place == Object::Place::Large);
+  bool intact = true;
+  for (int i = 0; i < 100000; ++i) intact &= array->items[i].asInt() == i;
+  CHECK(intact);
+  f.roots.clear();
+  f.heap.collect();
+  CHECK_EQ(f.heap.stats().bytes, 0u);
+}
+
+TEST(heap_reports_a_full_heap) {
+  std::vector<Object*> roots;
+  Heap heap{[&] {
+              for (Object* root : roots) heap.mark(root);
+            },
+            {.maxBytes = 4 << 20}};
+  bool full = false;
+  try {
+    for (int i = 0; i < 1000000; ++i) roots.push_back(heap.newCell(Value::ofInt(i), false));
+  } catch (const OutOfMemory&) {
+    full = true;
+  }
+  CHECK(full);
+  // The limit counts what is alive, give or take a collection's worth of new cells.
+  CHECK(roots.size() * sizeof(CellObject) > (4 << 20) * 9 / 10);
+  CHECK(heap.stats().collections < 50);
+  roots.clear();
+  CHECK(heap.newCell(Value::ofInt(1), false) != nullptr);
 }

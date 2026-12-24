@@ -14,6 +14,8 @@
 #include "runtime_error.h"
 #include "types.h"
 
+extern "C" loonie::Run loonie_runs[];
+
 namespace loonie::runtime {
 namespace {
 
@@ -53,6 +55,7 @@ void loadTypes() {
     for (size_t f = 0; f < type.fields.size(); ++f) {
       if (type.fields[f].type->isRef()) type.refFields.push_back(static_cast<uint8_t>(f));
     }
+    loonie_type_pointers[&type - types.data()] = &type;
   }
 }
 
@@ -60,7 +63,7 @@ void loadTypes() {
 
 void startHeap() {
   loadTypes();
-  Heap::Options options;
+  Heap::Options options{.runs = loonie_runs};
   options.stress = std::getenv("LOONIE_GC_STRESS") != nullptr;
   if (const char* megabytes = std::getenv("LOONIE_MAX_HEAP")) {
     options.maxBytes = std::strtoull(megabytes, nullptr, 10) << 20;
@@ -91,6 +94,9 @@ using runtime::heap;
 
 extern "C" {
 
+// Where compiled programs take small objects from.
+Run loonie_runs[kCellSizes];
+
 void loonie_print_string(const StringObject* string) { runtime::write(string->view()); }
 
 void loonie_print_value(uint64_t bits, int64_t type) {
@@ -120,20 +126,14 @@ Object* loonie_slice_array(ArrayObject* whole, int64_t from, int64_t to) {
   LOONIE_ALLOCATE(return heap->newSlice(whole, from, to));
 }
 
-Object* loonie_new_struct(int64_t type) {
-  LOONIE_ALLOCATE(return heap->newStruct(&runtime::types[type]));
+Object* loonie_allocate(int64_t bytes, int64_t header) {
+  Object object(static_cast<Object::Kind>(header & 0xff));
+  object.itemsAreRefs = (header >> 16) != 0;
+  LOONIE_ALLOCATE(return heap->allocate(bytes, object));
 }
 
 Object* loonie_new_array(int64_t length, int64_t itemsAreRefs) {
   LOONIE_ALLOCATE(return heap->newArray(itemsAreRefs != 0, length));
-}
-
-Object* loonie_new_cell(int64_t isRef) {
-  LOONIE_ALLOCATE(return heap->newCell(Value(), isRef != 0));
-}
-
-Object* loonie_new_closure(const ClosureObject* original) {
-  LOONIE_ALLOCATE(return heap->newClosure(original->code, original->shape));
 }
 
 Object* loonie_filled_array(uint64_t item, int64_t length, int64_t itemsAreRefs) {

@@ -67,6 +67,8 @@ class DataWriter {
     line(".data");
     line(".p2align 3");
     strings();
+    symbol("type_pointers");
+    line(std::format(".space {}", (module_.types.size() + 1) * layout::kWord));
     symbol("globals");
     line(std::format(".space {}", (module_.globals.size() + 1) * layout::kGlobalSize));
     return std::move(out_);
@@ -97,7 +99,7 @@ class DataWriter {
   void strings() {
     for (size_t i = 0; i < module_.strings.size(); ++i) {
       symbol(std::format("string_{}", i));
-      line(std::format(".quad 0, {}", layout::kStaticString));
+      line(std::format(".quad {}", layout::kStringHeader | layout::kConstant));
       pointer(std::format("string_bytes_{}", i));
       line(std::format(".quad {}, 0", module_.strings[i].size()));
     }
@@ -127,34 +129,35 @@ class DataWriter {
     line(".quad 0");
   }
 
-  // One closure object for every function that is used as a value. If the function
-  // captures nothing, this is the value. Otherwise new closures are copies of it.
+  // A function that captures nothing needs only one closure object, which is a constant.
+  // The others need a shape, which tells the collector what their closures contain.
   void closures() {
-    std::set<int64_t> used;
+    std::set<int64_t> constants, shapes;
     for (const auto& function : module_.functions) {
       if (!function->isUsed) continue;
       for (const auto& block : function->blocks) {
         for (const ir::Instr* instr : block->instrs) {
-          if (instr->op == ir::Op::StaticClosure || instr->op == ir::Op::NewClosure) {
-            used.insert(instr->imm);
-          }
+          if (instr->op == ir::Op::StaticClosure) constants.insert(instr->imm);
+          if (instr->op == ir::Op::NewClosure) shapes.insert(instr->imm);
         }
       }
     }
-    for (int64_t i : used) {
-      const ir::Function& function = *module_.functions[i];
+    for (int64_t i : constants) {
       symbol(std::format("closure_{}", i));
-      line(std::format(".quad 0, {}", layout::kStaticClosure));
-      line(std::format(".quad {}{}", target_.symbolPrefix(), symbolOf(function)));
-      pointer(std::format("shape_{}", i));
-      symbol(std::format("shape_{}", i));
-      line(std::format(".quad {}", function.captureIsRef.size()));
-      pointer(std::format("shape_refs_{}", i));
-      symbol(std::format("shape_refs_{}", i));
-      for (bool isRef : function.captureIsRef) line(std::format(".byte {}", isRef ? 1 : 0));
-      line(".p2align 3");
+      line(std::format(".quad {}", layout::kClosureHeader | layout::kConstant));
+      line(std::format(".quad {}{}", target_.symbolPrefix(), symbolOf(*module_.functions[i])));
       line(".quad 0");
     }
+    for (int64_t i : shapes) {
+      const std::vector<bool>& isRef = module_.functions[i]->captureIsRef;
+      symbol(std::format("shape_{}", i));
+      line(std::format(".quad {}", isRef.size()));
+      pointer(std::format("shape_refs_{}", i));
+      symbol(std::format("shape_refs_{}", i));
+      for (bool ref : isRef) line(std::format(".byte {}", ref ? 1 : 0));
+      line(".p2align 3");
+    }
+    line(".quad 0");
   }
 
   void globals() {

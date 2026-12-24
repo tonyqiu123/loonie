@@ -397,10 +397,10 @@ class Selector {
       case Op::IntToFloat: return unary(MOp::IntToFloat, instr);
       case Op::FloatToInt: return unary(MOp::FloatToInt, instr);
       case Op::FloatBits: return unary(MOp::FloatBits, instr);
-      case Op::NewStruct:
-      case Op::NewArray:
-      case Op::NewClosure:
-      case Op::NewCell: return create(instr);
+      case Op::NewStruct: return newStruct(instr);
+      case Op::NewArray: return newArray(instr);
+      case Op::NewClosure: return newClosure(instr);
+      case Op::NewCell: return newCell(instr);
       case Op::FieldGet: return load(instr, layout::kStructFields + instr.imm * layout::kWord);
       case Op::FieldSet:
         return store(reg(instr.args[0]), layout::kStructFields + instr.imm * layout::kWord,
@@ -652,54 +652,77 @@ class Selector {
     return instr.imm * layout::kGlobalSize + offset;
   }
 
-  // Makes an object and fills it in. Nothing can collect garbage between the two.
-  void create(const Instr& instr) {
-    Fn fn = Fn::NewCell;
-    std::vector<int64_t> numbers;
-    int64_t offset = 0;
-    switch (instr.op) {
-      case Op::NewStruct:
-        fn = Fn::NewStruct;
-        numbers = {instr.imm};
-        offset = layout::kStructFields;
-        break;
-      case Op::NewArray:
-        fn = Fn::NewArray;
-        numbers = {static_cast<int64_t>(instr.args.size()), instr.type->element->isRef()};
-        break;
-      case Op::NewClosure:
-        fn = Fn::NewClosure;
-        emit({.op = MOp::Address, .def = target_.intArgs[0],
-              .symbol = std::format("loonie_closure_{}", instr.imm)});
-        offset = layout::kClosureCaptures;
-        break;
-      default:
-        numbers = {instr.args[0]->ty == Ty::Ref};
-        offset = layout::kCellValue;
-        break;
-    }
-    MInstr call{.op = MOp::Call, .symbol = std::string(runtime::info(fn).symbol),
-                .uses = maskOf(target_.intArgs[0]), .clobbers = target_.callerSaved,
-                .collects = true, .position = position(instr)};
-    for (size_t i = 0; i < numbers.size(); ++i) {
-      emit({.op = MOp::MoveImm, .def = target_.intArgs[i], .imm = numbers[i]});
-      call.uses |= maskOf(target_.intArgs[i]);
-    }
-    emit(std::move(call));
-    Reg object = define(&instr);
-    emit({.op = MOp::Move, .def = object, .a = target_.intResult});
-    if (instr.op == Op::NewArray && !instr.args.empty()) {
-      Reg items = out_.newRegister(false);
-      emit({.op = MOp::Load, .def = items, .a = object, .imm = layout::kArrayItems});
-      object = items;
-    }
-    for (size_t i = 0; i < instr.args.size(); ++i) {
+  // --- New objects ---
+  //
+  // They are filled in at once, so the collector never sees one that is not complete.
+
+  void newStruct(const Instr& instr) {
+    Reg object = allocate(instr, layout::kStructFields, layout::kStructHeader);
+    Reg type = out_.newRegister(false);
+    emit({.op = MOp::LoadStatic, .def = type, .imm = instr.imm * layout::kWord,
+          .symbol = "loonie_type_pointers"});
+    emit({.op = MOp::Store, .a = object, .c = type, .imm = layout::kStructType});
+    fill(object, layout::kStructFields, instr.args);
+  }
+
+  void newClosure(const Instr& instr) {
+    Reg object = allocate(instr, layout::kClosureCaptures, layout::kClosureHeader);
+    storeAddress(object, layout::kClosureCode, symbolOf(*source_.module->functions[instr.imm]));
+    storeAddress(object, layout::kClosureShape, std::format("loonie_shape_{}", instr.imm));
+    fill(object, layout::kClosureCaptures, instr.args);
+  }
+
+  void newCell(const Instr& instr) {
+    int64_t flags = instr.args[0]->ty == Ty::Ref ? layout::kItemsAreRefs : 0;
+    fill(allocate(instr, layout::kCellValue, layout::kCellHeader | flags), layout::kCellValue,
+         instr.args);
+  }
+
+  void newArray(const Instr& instr) {
+    Reg object = newObject(instr, Fn::NewArray, static_cast<int64_t>(instr.args.size()),
+                           instr.type->element->isRef());
+    if (instr.args.empty()) return;
+    Reg items = out_.newRegister(false);
+    emit({.op = MOp::Load, .def = items, .a = object, .imm = layout::kArrayItems});
+    fill(items, 0, instr.args);
+  }
+
+  // An object with `offset` bytes of its own and one word for each argument.
+  Reg allocate(const Instr& instr, int64_t offset, int64_t header) {
+    int64_t bytes = offset + static_cast<int64_t>(instr.args.size()) * layout::kWord;
+    if (bytes > layout::kLargestCell) return newObject(instr, Fn::Allocate, bytes, header);
+    emit({.op = MOp::Allocate, .imm = bytes, .constant = header, .clobbers = target_.callerSaved,
+          .collects = true, .position = position(instr)});
+    return result(instr);
+  }
+
+  Reg newObject(const Instr& instr, Fn fn, int64_t first, int64_t second) {
+    emit({.op = MOp::MoveImm, .def = target_.intArgs[0], .imm = first});
+    emit({.op = MOp::MoveImm, .def = target_.intArgs[1], .imm = second});
+    emit({.op = MOp::Call, .symbol = std::string(runtime::info(fn).symbol),
+          .uses = maskOf(target_.intArgs[0]) | maskOf(target_.intArgs[1]),
+          .clobbers = target_.callerSaved, .collects = true, .position = position(instr)});
+    return result(instr);
+  }
+  Reg result(const Instr& instr) {
+    emit({.op = MOp::Move, .def = define(&instr), .a = target_.intResult});
+    return define(&instr);
+  }
+
+  void storeAddress(Reg object, int64_t offset, std::string symbol) {
+    Reg address = out_.newRegister(false);
+    emit({.op = MOp::Address, .def = address, .symbol = std::move(symbol)});
+    emit({.op = MOp::Store, .a = object, .c = address, .imm = offset});
+  }
+
+  void fill(Reg object, int64_t offset, const std::vector<Instr*>& values) {
+    for (size_t i = 0; i < values.size(); ++i) {
       int64_t at = offset + static_cast<int64_t>(i) * layout::kWord;
       if (target_.fitsImmediate(MOp::Store, at)) {
-        store(object, at, instr.args[i]);
-      } else {  // a very long array literal
-        Reg index = number(static_cast<int64_t>(i));
-        emit({.op = MOp::Store, .a = object, .b = index, .c = reg(instr.args[i])});
+        store(object, at, values[i]);
+      } else {  // a very long array literal or closure
+        emit({.op = MOp::Store, .a = object, .b = number(at / layout::kWord),
+              .c = reg(values[i])});
       }
     }
   }

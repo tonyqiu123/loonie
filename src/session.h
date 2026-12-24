@@ -36,7 +36,7 @@ class Session {
   void run(const Source& source);
 
   const Program& program() const { return program_; }
-  const Heap::Stats& heapStats() const { return vm_.heapStats(); }
+  Heap::Stats heapStats() const { return vm_.heapStats(); }
 
  private:
   Options options_;

@@ -5,6 +5,7 @@
 
 #include "native/emit.h"
 #include "native/emitter.h"
+#include "native/layout.h"
 
 namespace loonie::native {
 namespace {
@@ -179,6 +180,18 @@ class Arm64Emitter : public Emitter {
     }
   }
 
+  void allocate(const MInstr& instr, const std::string& empty) override {
+    const auto& [run, end, next] = target_.scratch;
+    address(name(run), std::format("loonie_runs+{}", layout::runOffset(instr.imm)));
+    line("ldp {}, {}, [{}]", name(target_.intResult), name(end), name(run));
+    line("add {}, {}, #{}", name(next), name(target_.intResult), layout::cellSize(instr.imm));
+    line("cmp {}, {}", name(next), name(end));
+    line("b.hi {}", empty);
+    line("str {}, [{}]", name(next), name(run));
+    immediate(next, instr.constant);
+    line("str {}, [{}]", name(next), name(target_.intResult));
+  }
+
   void jumpTo(const std::string& label) override { line("b {}", label); }
 
   void branchIf(Cond cond, const MInstr& instr, const std::string& label) override {
@@ -250,6 +263,7 @@ class Arm64Emitter : public Emitter {
         return line("bl {}{}", target_.symbolPrefix(), instr.symbol);
       case MOp::Return: return epilogue();
       case MOp::Trap: return line("brk #1");
+      case MOp::Allocate:
       case MOp::Guard:
       case MOp::Jump:
       case MOp::Branch: return;  // see Emitter

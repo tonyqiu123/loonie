@@ -27,6 +27,8 @@ class Emitter {
   virtual void jumpTo(const std::string& label) = 0;
   // Compares and jumps if `cond` holds.
   virtual void branchIf(Cond cond, const MInstr& instr, const std::string& label) = 0;
+  // Takes a cell from the current run, or jumps to `empty` if there is none left.
+  virtual void allocate(const MInstr& instr, const std::string& empty) = 0;
   // Puts the arguments of the failed guard in place and calls its function.
   virtual void fail(const MInstr& guard) = 0;
 
@@ -64,13 +66,16 @@ class Emitter {
   bool isSkipped(int block) const { return block != 0 && finalTarget_[block] != block; }
   void jump(int block);
   void emitAny(const MInstr& instr);
+  void emitColdParts();
 
   std::vector<ir::Line> lines_;
   Loc loc_;
   std::vector<int> finalTarget_;
   int next_ = 0;  // the block that comes right behind the current one
   int labels_ = 0;
+  // These have a part that rarely runs. It comes behind the function.
   std::vector<const MInstr*> guards_;
+  std::vector<const MInstr*> allocations_;
 };
 
 }  // namespace loonie::native

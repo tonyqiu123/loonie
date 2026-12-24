@@ -8,24 +8,34 @@ namespace loonie::native::layout {
 
 constexpr int64_t kWord = 8;
 
-constexpr int64_t kStringData = 16;
-constexpr int64_t kStringLength = 24;
+constexpr int64_t kStringData = 8;
+constexpr int64_t kStringLength = 16;
 
-constexpr int64_t kArrayItems = 16;
-constexpr int64_t kArraySize = 24;
-constexpr int64_t kArrayCapacity = 32;
+constexpr int64_t kArrayItems = 8;
+constexpr int64_t kArraySize = 16;
+constexpr int64_t kArrayCapacity = 24;
 
-constexpr int64_t kStructFields = 24;
+constexpr int64_t kStructType = 8;
+constexpr int64_t kStructFields = 16;
 
-constexpr int64_t kClosureCode = 16;
-constexpr int64_t kClosureCaptures = 32;
+constexpr int64_t kClosureCode = 8;
+constexpr int64_t kClosureShape = 16;
+constexpr int64_t kClosureCaptures = 24;
 
-constexpr int64_t kCellValue = 16;
+constexpr int64_t kCellValue = 8;
 
-// Object::kind, marked and itemsAreRefs as one word, for objects in the data section.
-// They count as marked for good, so the collector never looks at them.
-constexpr int64_t kStaticString = 0x0100;
-constexpr int64_t kStaticClosure = 0x0104;
+// Object::kind, place and itemsAreRefs as one word.
+constexpr int64_t kStructHeader = 0x000004;
+constexpr int64_t kClosureHeader = 0x000005;
+constexpr int64_t kCellHeader = 0x000006;
+constexpr int64_t kItemsAreRefs = 0x010000;
+constexpr int64_t kConstant = 0x000200;  // for objects in the data section
+constexpr int64_t kStringHeader = 0x000000;
+
+// The free cells for objects of n bytes: the words `next` and `end` at `runs` plus this.
+constexpr int64_t runOffset(int64_t bytes) { return (bytes - 1) / 16 * 16; }
+constexpr int64_t cellSize(int64_t bytes) { return (bytes + 15) / 16 * 16; }
+constexpr int64_t kLargestCell = 512;
 
 // The runtime keeps each shared top-level variable in two words.
 constexpr int64_t kGlobalSize = 16;

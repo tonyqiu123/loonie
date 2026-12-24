@@ -103,6 +103,10 @@ Things that a pass has to respect:
   be dropped, so a program near its memory limit can behave differently in the VM.
 - References that live across a call that can collect are in stack slots, and the stack map
   of the call lists those slots. Objects never move.
+- Compiled code allocates small objects itself, from the runs in `loonie_runs` (see
+  `blocks.h`). Only when a run is used up does it call the runtime, which can collect then.
+  `native/layout.h` has the layout of every object, and `layout.cpp` checks it against
+  `heap.h` when the project is built.
 
 ## State
 

@@ -58,6 +58,8 @@ enum class MOp : uint8_t {
   StoreOutgoing,  // argument word `imm` of the next call = a
   Call,         // call `symbol`, or the address in a. The arguments are in `uses`,
                 // already in place
+  Allocate,     // the result register = a new object of `imm` bytes with the header word
+                // `constant`. Counts as a call, which it is if the free cells run out
   Guard,        // unless `cond` holds for a and (b or imm), call `fail`, which never returns
   Jump,         // to target
   Branch,       // to target if `cond` holds for a and (b or imm), else to otherwise

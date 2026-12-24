@@ -6,6 +6,7 @@
 #include <cstring>
 #include <format>
 #include <new>
+#include <utility>
 
 namespace loonie {
 
@@ -25,17 +26,23 @@ constexpr std::array<char, 256> kBytes = [] {
 }  // namespace
 
 Heap::Heap(std::function<void()> markRoots, Options options)
-    : markRoots_(std::move(markRoots)), options_(options) {
+    : markRoots_(std::move(markRoots)), options_(options), runs_(options.runs) {
+  for (int i = 1; i <= kCellSizes; ++i) spaces_.emplace_back(i * kCellStep);
+  if (!runs_) {
+    ownRuns_.resize(kCellSizes);
+    runs_ = ownRuns_.data();
+  }
+  nextCollection_ = limitFor(0);
   oneByteStrings_.reserve(kBytes.size());
   for (const char& byte : kBytes) oneByteStrings_.push_back(StringObject::constant({&byte, 1}));
 }
 
 Heap::~Heap() {
-  while (objects_) {
-    Object* next = objects_->next;
-    destroy(objects_);
-    objects_ = next;
+  for (LargeHeader* large : large_) std::free(large);
+  for (const Space& space : spaces_) {
+    for (CellBlock* block : space.blocks()) CellBlock::destroy(block);
   }
+  for (CellBlock* block : empty_) CellBlock::destroy(block);
 }
 
 // --- Printing ---
@@ -131,28 +138,101 @@ std::string toString(Value value, const Type* type, bool quoted) {
 
 // Array lengths are cut off here, which is far over any limit, so that computing
 // their size in bytes cannot overflow.
-static constexpr size_t kTooManyItems = size_t{1} << 48;
+static constexpr uint64_t kTooManyItems = uint64_t{1} << 48;
+
+static size_t spaceFor(size_t bytes) { return (bytes - 1) / kCellStep; }
 
 // Called before memory is taken: the only place where a collection starts.
-void Heap::prepare(size_t bytes) {
-  if (options_.stress || stats_.bytes + bytes > nextCollection_) collect();
-  if (stats_.bytes + bytes > options_.maxBytes) {
+void Heap::prepare(uint64_t bytes) {
+  if (!options_.stress && used_.bytes + bytes <= nextCollection_) return;
+  collect();
+  if (used_.bytes + bytes > options_.maxBytes) {
     throw OutOfMemory(std::format("out of memory (the limit is {} MB)", options_.maxBytes >> 20));
   }
 }
 
-void Heap::add(size_t bytes) {
-  stats_.bytes += bytes;
-  stats_.peakBytes = std::max(stats_.peakBytes, stats_.bytes);
+// How much may be in use before the next collection, if `live` is in use now.
+size_t Heap::limitFor(size_t live) const {
+  // Waiting until the heap has doubled keeps the total marking work in proportion to
+  // the amount allocated.
+  size_t limit = std::max(kFirstCollection, live * 2);
+  if (limit <= options_.maxBytes) return limit;
+  // Go a little over the maximum rather than collect for every few bytes near it.
+  return std::max(options_.maxBytes, live + options_.maxBytes / 32);
+}
+
+Object* Heap::allocate(size_t bytes, Object header) {
+  prepare(bytes);
+  Object* object = take(bytes);
+  header.place = object->place;
+  *object = header;
+  return object;
+}
+
+// The caller has called prepare(). The result has the right place in its header.
+Object* Heap::take(size_t bytes) {
+  if (bytes > kLargestCell || options_.stress) return takeLarge(bytes);
+  Run& run = runs_[spaceFor(bytes)];
+  if (run.next == run.end) refill(spaceFor(bytes));
+  auto* cell = reinterpret_cast<Object*>(run.next);
+  run.next += cellSizeFor(bytes);
+  cell->place = Object::Place::Cell;
+  return cell;
+}
+
+Object* Heap::takeLarge(size_t bytes) {
+  auto* large = static_cast<LargeHeader*>(std::malloc(sizeof(LargeHeader) + bytes));
+  if (!large) throw std::bad_alloc();
+  *large = {.bytes = bytes, .index = static_cast<uint32_t>(large_.size()), .isMarked = false};
+  large_.push_back(large);
+  used_.bytes += bytes;
+  ++used_.objects;
+  large->object()->place = Object::Place::Large;
+  return large->object();
+}
+
+void Heap::refill(size_t index) {
+  Space& space = spaces_[index];
+  Run run = space.nextRun();
+  if (run.next == run.end) {
+    if (empty_.empty()) {
+      space.add(CellBlock::create(space.cellSize()));
+    } else {
+      empty_.back()->reset(space.cellSize());
+      space.add(empty_.back());
+      empty_.pop_back();
+    }
+    run = space.nextRun();
+  }
+  runs_[index] = run;
+  size_t bytes = run.end - run.next;
+  used_.bytes += bytes;
+  used_.objects += bytes / space.cellSize();
+}
+
+Heap::Usage Heap::unusedInRuns() const {
+  Usage unused;
+  for (int i = 0; i < kCellSizes; ++i) {
+    size_t bytes = runs_[i].end - runs_[i].next;
+    unused.bytes += bytes;
+    unused.objects += bytes / spaces_[i].cellSize();
+  }
+  return unused;
+}
+
+Heap::Stats Heap::stats() const {
+  Stats stats = stats_;
+  stats.bytes = used_.bytes - unusedInRuns().bytes;
+  stats.peakBytes = std::max(stats.peakBytes, stats.bytes);
+  return stats;
 }
 
 template <typename T, typename... Args>
 T* Heap::create(size_t extraBytes, Args&&... args) {
-  size_t bytes = sizeof(T) + extraBytes;
-  T* object = new (::operator new(bytes)) T(std::forward<Args>(args)...);
-  object->next = objects_;
-  objects_ = object;
-  add(bytes);
+  Object* memory = take(sizeof(T) + extraBytes);
+  Object::Place place = memory->place;
+  T* object = new (memory) T(std::forward<Args>(args)...);
+  object->place = place;
   return object;
 }
 
@@ -217,7 +297,7 @@ ArrayObject* Heap::newSlice(ArrayObject* whole, int64_t from, int64_t to) {
   return slice;
 }
 
-ArrayObject* Heap::newArray(bool itemsAreRefs, size_t length) {
+ArrayObject* Heap::newArray(bool itemsAreRefs, uint64_t length) {
   length = std::min(length, kTooManyItems);
   prepare(sizeof(ArrayObject) + length * sizeof(Value));
   auto* array = create<ArrayObject>(0, itemsAreRefs);
@@ -250,11 +330,11 @@ void Heap::push(ArrayObject* array, Value value) {
 
 void Heap::grow(ArrayObject* array) {
   size_t capacity = std::max<size_t>(4, array->capacity * 2);
-  prepare((capacity - array->capacity) * sizeof(Value));
+  prepare(capacity * sizeof(Value));  // the old items may stay until the next collection
   setCapacity(array, capacity);
 }
 
-void Heap::fill(ArrayObject* array, Value value, size_t count) {
+void Heap::fill(ArrayObject* array, Value value, uint64_t count) {
   if (count > 0) {
     count = std::min(count, kTooManyItems);
     prepare(count * sizeof(Value));
@@ -266,45 +346,40 @@ void Heap::fill(ArrayObject* array, Value value, size_t count) {
 
 // The caller has called prepare().
 void Heap::setCapacity(ArrayObject* array, size_t capacity) {
-  void* items = std::realloc(array->items, capacity * sizeof(Value));
-  if (!items) throw std::bad_alloc();
-  array->items = static_cast<Value*>(items);
-  add((capacity - array->capacity) * sizeof(Value));
+  capacity |= 1;  // with the header, that makes a multiple of 16 bytes
+  size_t extra = capacity * sizeof(Value);
+  if (array->items && ItemsObject::of(array->items)->place == Object::Place::Large) {
+    array->items = growLarge(ItemsObject::of(array->items), sizeof(ItemsObject) + extra)->items();
+  } else {
+    auto* items = create<ItemsObject>(extra);
+    std::copy_n(array->items, array->size, items->items());
+    array->items = items->items();
+  }
   array->capacity = static_cast<int64_t>(capacity);
 }
 
-size_t Heap::sizeOf(Object* object) {
-  switch (object->kind) {
-    case Object::Kind::String: {
-      auto* string = static_cast<StringObject*>(object);
-      return sizeof(StringObject) + (string->data == string->ownBytes() ? string->length : 0);
-    }
-    case Object::Kind::Buffer:
-      return sizeof(BufferObject) + static_cast<BufferObject*>(object)->capacity;
-    case Object::Kind::Array:
-      return sizeof(ArrayObject) +
-             static_cast<ArrayObject*>(object)->capacity * sizeof(Value);
-    case Object::Kind::Struct:
-      return sizeof(StructObject) +
-             static_cast<StructObject*>(object)->type->fields.size() * sizeof(Value);
-    case Object::Kind::Closure:
-      return sizeof(ClosureObject) +
-             static_cast<ClosureObject*>(object)->shape->count * sizeof(Value);
-    case Object::Kind::Cell: return sizeof(CellObject);
-  }
-  return 0;
-}
-
-// Objects have no virtual destructor, so the kind decides what to run.
-void Heap::destroy(Object* object) {
-  if (object->kind == Object::Kind::Array) std::free(static_cast<ArrayObject*>(object)->items);
-  ::operator delete(object);
+// Nothing but its array refers to `items`, so they can move, which is often possible
+// without copying them.
+ItemsObject* Heap::growLarge(ItemsObject* items, size_t bytes) {
+  LargeHeader* old = LargeHeader::of(items);
+  used_.bytes += bytes - old->bytes;
+  auto* large = static_cast<LargeHeader*>(std::realloc(old, sizeof(LargeHeader) + bytes));
+  if (!large) throw std::bad_alloc();
+  large->bytes = bytes;
+  large_[large->index] = large;
+  return static_cast<ItemsObject*>(large->object());
 }
 
 // --- Collection ---
 
 void Heap::collect() {
+  Usage unused = unusedInRuns();
+  used_.bytes -= unused.bytes;
+  used_.objects -= unused.objects;
   ++stats_.collections;
+  stats_.peakBytes = std::max(stats_.peakBytes, used_.bytes);
+
+  clearMarks();
   markRoots_();
   // A work list and not recursion: a long linked list would overflow the C++ stack.
   while (!pending_.empty()) {
@@ -312,24 +387,48 @@ void Heap::collect() {
     pending_.pop_back();
     markChildren(object);
   }
+
+  size_t objectsBefore = used_.objects;
   sweep();
-  // Waiting until the heap has doubled keeps the total marking work in
-  // proportion to the amount allocated.
-  nextCollection_ = std::max(kFirstCollection, stats_.bytes * 2);
+  stats_.objectsFreed += objectsBefore - used_.objects;
+  nextCollection_ = limitFor(used_.bytes);
+  // Keep as many empty blocks as can be needed until then.
+  size_t needed = (nextCollection_ - used_.bytes) / CellBlock::kBytes;
+  while (empty_.size() > needed) {
+    CellBlock::destroy(empty_.back());
+    empty_.pop_back();
+  }
+}
+
+void Heap::clearMarks() {
+  for (LargeHeader* large : large_) large->isMarked = false;
+  for (const Space& space : spaces_) {
+    for (CellBlock* block : space.blocks()) block->clearMarks();
+  }
+}
+
+// Returns false if there is nothing left to do for the object.
+bool Heap::setMark(Object* object) {
+  switch (object->place) {
+    case Object::Place::Cell: return CellBlock::of(object)->mark(object);
+    case Object::Place::Large: return !std::exchange(LargeHeader::of(object)->isMarked, true);
+    case Object::Place::Constant: return false;
+  }
+  return false;
 }
 
 void Heap::mark(Object* object) {
-  if (!object || object->marked) return;
-  object->marked = true;
-  pending_.push_back(object);
+  if (object && setMark(object)) pending_.push_back(object);
 }
 
 void Heap::markChildren(Object* object) {
   switch (object->kind) {
     case Object::Kind::String: mark(static_cast<StringObject*>(object)->owner); break;
     case Object::Kind::Buffer: break;
+    case Object::Kind::Items: break;  // the array knows what they are
     case Object::Kind::Array: {
       auto* array = static_cast<ArrayObject*>(object);
+      if (array->items) setMark(ItemsObject::of(array->items));
       if (!array->itemsAreRefs) break;
       for (int64_t i = 0; i < array->size; ++i) mark(array->items[i].asRef());
       break;
@@ -354,17 +453,28 @@ void Heap::markChildren(Object* object) {
   }
 }
 
+// Frees the large objects without a mark, and counts what is left. The free cells are
+// only found when they are needed, see Space::nextRun().
 void Heap::sweep() {
-  Object** link = &objects_;
-  while (Object* object = *link) {
-    if (object->marked) {
-      object->marked = false;
-      link = &object->next;
-    } else {
-      *link = object->next;
-      stats_.bytes -= sizeOf(object);
-      ++stats_.objectsFreed;
-      destroy(object);
+  used_ = {};
+  std::vector<LargeHeader*> kept;
+  for (LargeHeader* large : large_) {
+    if (!large->isMarked) {
+      std::free(large);
+      continue;
+    }
+    large->index = static_cast<uint32_t>(kept.size());
+    kept.push_back(large);
+    used_.bytes += large->bytes;
+    ++used_.objects;
+  }
+  large_ = std::move(kept);
+  for (int i = 0; i < kCellSizes; ++i) {
+    runs_[i] = {};
+    spaces_[i].restart(empty_);
+    for (const CellBlock* block : spaces_[i].blocks()) {
+      used_.bytes += block->markedCells() * spaces_[i].cellSize();
+      used_.objects += block->markedCells();
     }
   }
 }

@@ -29,10 +29,8 @@ enum Property : unsigned {
   X(SliceString, "slice_string", "r", "rii", kCollects | kEffect) /* whole, from, to */     \
   X(SliceArray, "slice_array", "r", "rii", kCollects | kEffect)                             \
   /* New objects. The caller fills them in before anything else can happen */               \
-  X(NewStruct, "new_struct", "r", "i", kCollects) /* type */                                \
+  X(Allocate, "allocate", "r", "ii", kCollects) /* size, header */                          \
   X(NewArray, "new_array", "r", "ii", kCollects) /* length, are they references */          \
-  X(NewCell, "new_cell", "r", "i", kCollects) /* is it a reference */                       \
-  X(NewClosure, "new_closure", "r", "r", kCollects) /* static closure to copy */            \
   X(FilledArray, "filled_array", "r", "vii", kCollects | kEffect) /* item, then as above */ \
   X(GrowArray, "grow_array", "", "r", kCollects | kEffect)                                  \
   X(Clock, "clock", "f", "", 0)                                                             \

@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "blocks.h"
 #include "types.h"
 #include "value.h"
 
@@ -16,14 +17,16 @@ namespace loonie {
 
 // Compiled programs read and write these objects directly, so their fields are plain
 // data at offsets that src/native/layout.h knows.
-struct Object {
-  enum class Kind : uint8_t { String, Buffer, Array, Struct, Closure, Cell };
+struct alignas(8) Object {
+  enum class Kind : uint8_t { String, Buffer, Array, Items, Struct, Closure, Cell };
+  // Small objects are cells in blocks (see blocks.h), large ones have memory of their
+  // own, and constants are not in the heap at all, so the collector ignores them.
+  enum class Place : uint8_t { Cell, Large, Constant };
 
   explicit Object(Kind kind) : kind(kind) {}
 
-  Object* next = nullptr;  // every heap object is in one linked list
   Kind kind;
-  bool marked = false;
+  Place place = Place::Cell;
   bool itemsAreRefs = false;  // for arrays and cells: whether the collector looks inside
 };
 
@@ -34,11 +37,9 @@ struct StringObject : Object {
   StringObject(const char* data, int64_t length, Object* owner)
       : Object(Kind::String), data(data), length(length), owner(owner) {}
 
-  // A constant lives outside the heap. It counts as marked from the start, so the
-  // collector never touches it.
   static StringObject constant(std::string_view text) {
     StringObject object(text.data(), static_cast<int64_t>(text.size()), nullptr);
-    object.marked = true;
+    object.place = Place::Constant;
     return object;
   }
 
@@ -61,16 +62,24 @@ struct BufferObject : Object {
   int64_t used = 0;
 };
 
+// The memory for the items of one array, right behind the object.
+struct ItemsObject : Object {
+  ItemsObject() : Object(Kind::Items) {}
+  Value* items() { return reinterpret_cast<Value*>(this + 1); }
+  static ItemsObject* of(Value* items) { return reinterpret_cast<ItemsObject*>(items) - 1; }
+};
+
 struct ArrayObject : Object {
   explicit ArrayObject(bool refs) : Object(Kind::Array) { itemsAreRefs = refs; }
-  Value* items = nullptr;  // from malloc, or null
+  Value* items = nullptr;  // in an ItemsObject, or null
   int64_t size = 0;
   int64_t capacity = 0;
 };
 
 // The field values sit in memory right behind the object, so creating a struct
-// is one allocation. Closures do the same with their captured values.
-struct StructObject : Object {
+// is one allocation. Closures do the same with their captured values. Without
+// alignas the size would not be a multiple of 8 where pointers have 4 bytes.
+struct alignas(Value) StructObject : Object {
   explicit StructObject(const Type* type) : Object(Kind::Struct), type(type) {}
   Value* fields() { return reinterpret_cast<Value*>(this + 1); }
   const Type* type;
@@ -82,7 +91,7 @@ struct ClosureShape {
   const uint8_t* isRef = nullptr;  // one entry per captured value, 1 for references
 };
 
-struct ClosureObject : Object {
+struct alignas(Value) ClosureObject : Object {
   ClosureObject(const void* code, const ClosureShape* shape)
       : Object(Kind::Closure), code(code), shape(shape) {}
   Value* captures() { return reinterpret_cast<Value*>(this + 1); }
@@ -118,8 +127,13 @@ class Heap {
   };
 
   struct Options {
-    bool stress = false;  // collect before every allocation, to expose missing roots
+    // Collect before every allocation, to expose missing roots. All objects get memory
+    // of their own then, so that a tool like ASan sees every use of a freed one.
+    bool stress = false;
     size_t maxBytes = size_t{1} << 30;
+    // Where to keep the free cells, one run for each cell size. Compiled programs pass
+    // a table that they can reach themselves. Null: the heap makes its own.
+    Run* runs = nullptr;
   };
 
   // `markRoots` must call mark() on every root.
@@ -137,7 +151,7 @@ class Heap {
   // `whole`[from..to], which must be inside. A long slice shares the bytes.
   StringObject* newSlice(StringObject* whole, int64_t from, int64_t to);
   // The caller must set all items of a new array before anything else is allocated.
-  ArrayObject* newArray(bool itemsAreRefs, size_t length = 0);
+  ArrayObject* newArray(bool itemsAreRefs, uint64_t length = 0);
   // A new array with a copy of the items whole[from..to].
   ArrayObject* newSlice(ArrayObject* whole, int64_t from, int64_t to);
   StructObject* newStruct(const Type* type);
@@ -146,35 +160,64 @@ class Heap {
 
   // Array growth goes through the heap so that its bytes are counted.
   void push(ArrayObject* array, Value value);
-  void fill(ArrayObject* array, Value value, size_t count);
+  void fill(ArrayObject* array, Value value, uint64_t count);
   void grow(ArrayObject* array);  // makes room for at least one more item
 
   void mark(Object* object);
   void collect();
-  const Stats& stats() const { return stats_; }
+  Stats stats() const;
+
+  // For compiled programs, when the run for this size is used up: an object with this
+  // header. The caller has to fill in the rest.
+  Object* allocate(size_t bytes, Object header);
 
  private:
   static constexpr size_t kFirstCollection = 1 << 20;  // 1 MiB
   // Shorter results of newConcat and newSlice are copied and share nothing.
   static constexpr int64_t kSmallestBuffer = 64;
 
+  // In front of every large object.
+  struct alignas(16) LargeHeader {
+    size_t bytes;
+    uint32_t index;  // in large_
+    bool isMarked;
+    Object* object() { return reinterpret_cast<Object*>(this + 1); }
+    static LargeHeader* of(Object* object) { return reinterpret_cast<LargeHeader*>(object) - 1; }
+  };
+
+  // What the heap holds. The free cells of the current runs count as used up.
+  struct Usage {
+    size_t bytes = 0;
+    size_t objects = 0;
+  };
+
   template <typename T, typename... Args>
   T* create(size_t extraBytes, Args&&... args);
   StringObject* createString(std::string_view first, std::string_view second);
-  void prepare(size_t bytes);
-  void add(size_t bytes);
+  void prepare(uint64_t bytes);  // 64 bits also where size_t has 32
+  Object* take(size_t bytes);
+  Object* takeLarge(size_t bytes);
+  void refill(size_t index);
+  size_t limitFor(size_t live) const;
+  Usage unusedInRuns() const;
+  bool setMark(Object* object);
   void markChildren(Object* object);
+  void clearMarks();
   void sweep();
   void setCapacity(ArrayObject* array, size_t capacity);
-  static size_t sizeOf(Object* object);
-  static void destroy(Object* object);
+  ItemsObject* growLarge(ItemsObject* items, size_t bytes);
 
   std::function<void()> markRoots_;
   Options options_;
-  Object* objects_ = nullptr;
+  std::vector<Run> ownRuns_;
+  Run* runs_;                   // the current run of each space
+  std::vector<Space> spaces_;   // one for each cell size
+  std::vector<CellBlock*> empty_;   // blocks that any space may take
+  std::vector<LargeHeader*> large_;
   std::vector<Object*> pending_;  // marked, but children not visited yet
   std::vector<StringObject> oneByteStrings_;
-  size_t nextCollection_ = kFirstCollection;
+  size_t nextCollection_;
+  Usage used_;
   Stats stats_;
 };
 

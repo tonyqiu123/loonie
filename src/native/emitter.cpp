@@ -13,7 +13,8 @@ Emitter::Emitter(const MFunction& function, const Target& target)
   hasFrame_ = frameBytes_ > 0;
   for (const MBlock& block : function.blocks) {
     for (const MInstr& instr : block.instrs) {
-      hasFrame_ |= instr.op == MOp::Call || instr.op == MOp::LoadIncoming;
+      hasFrame_ |= instr.op == MOp::Call || instr.op == MOp::Allocate ||
+                   instr.op == MOp::LoadIncoming;
     }
   }
 }
@@ -34,7 +35,20 @@ std::vector<ir::Line> Emitter::run() {
       loc_ = {};
     }
   }
-  // The cold ends of the guards, behind the function.
+  emitColdParts();
+  return std::move(lines_);
+}
+
+void Emitter::emitColdParts() {
+  for (const MInstr* instr : allocations_) {
+    loc_ = function_.positions[instr->position].loc;
+    label(local("empty", instr->position));
+    emit({.op = MOp::MoveImm, .def = target_.intArgs[0], .imm = instr->imm});
+    emit({.op = MOp::MoveImm, .def = target_.intArgs[1], .imm = instr->constant});
+    emit({.op = MOp::Call, .symbol = std::string(info(runtime::Fn::Allocate).symbol)});
+    label(siteLabel(function_, instr->position, target_));
+    jumpTo(local("allocated", instr->position));
+  }
   for (const MInstr* guard : guards_) {
     loc_ = function_.positions[guard->position].loc;
     label(local("fail", guard->position));
@@ -42,7 +56,6 @@ std::vector<ir::Line> Emitter::run() {
     fail(*guard);
     label(siteLabel(function_, guard->position, target_));
   }
-  return std::move(lines_);
 }
 
 std::string Emitter::local(std::string_view kind, int number) const {
@@ -79,6 +92,10 @@ void Emitter::emitAny(const MInstr& instr) {
     case MOp::Call:
       emit(instr);
       return label(siteLabel(function_, instr.position, target_));
+    case MOp::Allocate:
+      allocations_.push_back(&instr);
+      allocate(instr, local("empty", instr.position));
+      return label(local("allocated", instr.position));
     case MOp::Guard:
       guards_.push_back(&instr);
       return branchIf(negate(instr.cond), instr, local("fail", instr.position));

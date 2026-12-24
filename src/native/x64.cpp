@@ -6,6 +6,7 @@
 
 #include "native/emit.h"
 #include "native/emitter.h"
+#include "native/layout.h"
 
 namespace loonie::native {
 namespace {
@@ -274,6 +275,17 @@ class X64Emitter : public Emitter {
     line("movzx {}, {}", name32(instr.def), name8(instr.def));
   }
 
+  void allocate(const MInstr& instr, const std::string& empty) override {
+    std::string run = std::format("qword ptr [rip + {}loonie_runs + ", target_.symbolPrefix());
+    int64_t offset = layout::runOffset(instr.imm);
+    line("mov rax, {}{}]", run, offset);
+    line("lea {}, [rax + {}]", name(kHelper), layout::cellSize(instr.imm));
+    line("cmp {}, {}{}]", name(kHelper), run, offset + layout::kWord);
+    line("ja {}", empty);
+    line("mov {}{}], {}", run, offset, name(kHelper));
+    line("mov qword ptr [rax], {}", instr.constant);
+  }
+
   void jumpTo(const std::string& label) override { line("jmp {}", label); }
 
   // --- Instructions ---
@@ -331,6 +343,7 @@ class X64Emitter : public Emitter {
       case MOp::Trap: return line("ud2");
       case MOp::MulAdd:
       case MOp::MulSub:
+      case MOp::Allocate:
       case MOp::Guard:
       case MOp::Jump:
       case MOp::Branch: return;  // not on this processor, or see Emitter

@@ -30,7 +30,7 @@ add_library(loonie_core STATIC
   src/types.cpp src/tree.cpp src/optimizer.cpp
   src/bytecode.cpp src/compile/functions.cpp src/compile/statements.cpp
   src/compile/expressions.cpp src/peephole.cpp
-  src/heap.cpp src/vm.cpp src/session.cpp
+  src/blocks.cpp src/heap.cpp src/vm.cpp src/session.cpp
   src/ir/dominators.cpp src/ir/ir.cpp src/ir/loops.cpp src/ir/lower.cpp src/ir/print.cpp
   src/ir/verify.cpp
   src/native/arm64.cpp src/native/build.cpp src/native/emit.cpp src/native/emitter.cpp
@@ -49,7 +49,7 @@ endif()
 add_library(loonie_runtime STATIC
   src/runtime/objects.cpp src/runtime/output.cpp src/runtime/runtime.cpp src/runtime/stack.cpp
   src/runtime/trace.cpp
-  src/diagnostics.cpp src/heap.cpp src/runtime_error.cpp src/source.cpp src/types.cpp
+  src/diagnostics.cpp src/blocks.cpp src/heap.cpp src/runtime_error.cpp src/source.cpp src/types.cpp
   src/value.cpp)
 target_include_directories(loonie_runtime PUBLIC src)
 # Stack traces and the collector follow the frame pointers.

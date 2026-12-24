@@ -208,7 +208,7 @@ $ loonie --gc-stress --gc-stats examples/walkthrough.loonie
 5
 10
 15
-gc: 2 collections, 0 objects freed, 64 bytes in use, 64 at peak
+gc: 2 collections, 0 objects freed, 56 bytes in use, 56 at peak
 ```
 
 # 28 questions
@@ -312,7 +312,7 @@ an int that happens to look like an address is never followed.
 **14. When does the collector run, and what are its roots?**
 Only right before memory is taken, when the heap would pass a threshold: twice what
 survived the last collection, but at least 1 MiB
-([`Heap::prepare` src/heap.cpp:137](../src/heap.cpp#L137)). The roots are the reference
+([`Heap::prepare` src/heap.cpp:146](../src/heap.cpp#L146)). The roots are the reference
 registers of all active calls, the closures they run, and the globals that hold
 references ([`VM::markRoots` src/vm.cpp:46](../src/vm.cpp#L46)).
 
@@ -321,7 +321,14 @@ Reference counting makes every copy of a reference more expensive, and it needs 
 work for cycles, such as a list whose tail points at its head. A copying collector makes
 allocation very cheap, but it moves objects, so every pointer in the C++ code would have
 to be updated. Mark-sweep handles cycles and never moves anything; the price is a pause
-that grows with the heap ([`Heap::collect` src/heap.cpp:306](../src/heap.cpp#L306)).
+that grows with the heap ([`Heap::collect` src/heap.cpp:375](../src/heap.cpp#L375)).
+
+Allocation is still cheap. Small objects are cells in blocks of 64 KB, each block with cells
+of one size, and the heap keeps one run of free cells per size
+([`struct Run` src/blocks.h:18](../src/blocks.h#L18)). To allocate is to move the start of the
+run forward, which compiled programs do without a call. The marks are in the block and not
+in the objects, so nobody ever visits a dead object: a block without marks is empty, and in
+the others the gaps are looked for when they are needed.
 
 **16. What stops the collector from freeing an object that is still being built?**
 The order of steps. A collection can only start before the new object exists, and every
@@ -331,7 +338,7 @@ needed. `--gc-stress` collects at every chance and would expose a mistake here.
 
 **17. Why does marking use a work list?**
 Recursion would use one C++ stack frame per object in a chain, so a linked list with a
-million nodes could crash the VM. The work list ([`pending_` src/heap.h:175](../src/heap.h#L175))
+million nodes could crash the VM. The work list ([`pending_` src/heap.h:217](../src/heap.h#L217))
 is on the heap and can grow. A unit test marks a chain of 300,000 cells.
 
 ## Closures and calls
@@ -408,7 +415,7 @@ quadratic: 30 times slower than CPython at building a string of 200,000 characte
 string is a pointer, a length and an owner, and the bytes can sit in a buffer with room at
 the end. If a string ends exactly where the used part of its buffer ends, the new bytes go
 right behind it, and the result is a new, longer view of the same buffer
-([`Heap::newConcat` src/heap.cpp:174](../src/heap.cpp#L174)). The old string still sees
+([`Heap::newConcat` src/heap.cpp:254](../src/heap.cpp#L254)). The old string still sees
 only its own part, so nobody can notice. If two strings grow from the same start, the
 second one no longer ends at the used part, and it is copied. The price is memory: a short
 string can keep a long buffer alive.

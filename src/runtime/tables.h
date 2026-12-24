@@ -4,6 +4,10 @@
 
 #include <cstdint>
 
+namespace loonie {
+struct Type;
+}
+
 namespace loonie::runtime {
 
 // One entry for every call and every failing check in the program, in the order of
@@ -62,6 +66,7 @@ extern const int32_t loonie_stack_maps[];  // a count, then that many offsets fr
 extern const loonie::runtime::TypeRecord loonie_types[];
 extern const int64_t loonie_type_count;
 extern const loonie::runtime::FieldRecord loonie_type_fields[];
+extern const loonie::Type* loonie_type_pointers[];  // for StructObject::type. Set at the start
 extern loonie::runtime::Global loonie_globals[];
 extern const loonie::runtime::GlobalRecord loonie_global_records[];
 extern const int64_t loonie_global_count;
