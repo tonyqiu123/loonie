@@ -7,6 +7,7 @@
 #include <unordered_map>
 
 #include "diagnostics.h"
+#include "library.h"
 #include "runtime/abi.h"
 
 namespace loonie::ir {
@@ -18,7 +19,7 @@ using runtime::Fn;
 [[noreturn, maybe_unused]] void unsupported(Loc loc, std::string_view what) {
   throw CompileError(Code::NotInNativeBackend, loc,
                      std::format("{} not supported by the native backend yet", what),
-                     "run it without --native to use the virtual machine");
+                     "the virtual machine can run it: loonie FILE");
 }
 
 class Lowering {
@@ -565,6 +566,14 @@ class Lowering {
     }
   }
 
+  // Names the function that the program calls, because few people know what it calls itself.
+  [[noreturn]] void refuse(std::string_view called, Loc loc) {
+    const Function& caller = *scope_->function;
+    unsupported(loc, caller.source->name.starts_with("std/")
+                         ? std::format("'{}' uses '{}', which is", caller.name, called)
+                         : std::format("'{}' is", called));
+  }
+
   Instr* lower(const Call& n, const Expr& e) {
     std::vector<Instr*> args;
     if (n.target == Call::Target::Value) args.push_back(value(*n.callee));
@@ -572,7 +581,7 @@ class Lowering {
     Ty result = lowered(e.type);
     switch (n.target) {
       case Call::Target::Builtin: return builtin(n, args, e);
-      case Call::Target::Library: unsupported(e.loc, "a function of the library is");
+      case Call::Target::Library: refuse(libraryFunctions()[n.library].name, e.loc);
       case Call::Target::Value: return emit(Op::CallClosure, result, std::move(args), 0, e.loc);
       case Call::Target::TopLevelFunction: {
         int callee = functions_.at(std::get<Name>(n.callee->node).symbol);

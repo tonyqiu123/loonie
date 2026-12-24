@@ -225,7 +225,7 @@ gc: 2 collections, 0 objects freed, 56 bytes in use, 56 at peak
 ## 9. The other way down: SSA form
 
 `loonie --native` and `loonie build` take the typed tree from stage 4 and go another way.
-Lowering ([`class Lowering` src/ir/lower.cpp:24](../src/ir/lower.cpp#L24)) turns it into a
+Lowering ([`class Lowering` src/ir/lower.cpp:25](../src/ir/lower.cpp#L25)) turns it into a
 graph of blocks, and `mem2reg` puts the variables into SSA form: each value is defined once.
 This is the script (`loonie --dump-ir`):
 

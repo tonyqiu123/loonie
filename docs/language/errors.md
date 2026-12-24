@@ -839,5 +839,6 @@ Expressions, blocks and types can be nested 200 levels deep.
 
 ## E504: something that only the virtual machine can do
 
-`--native` and `loonie build` do not know this part of the language yet. Run the program
-without them.
+`--native` and `loonie build` do not know this part of the language yet: `panic`, `assert`, and
+the functions of the [standard library](library.md) that use them or call C++. The message names
+the function. Run the program without them.
