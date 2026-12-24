@@ -1,0 +1,15 @@
+// The third order has no price, and the error says how the program got there.
+fn priceOf(prices: [float], order: int) -> float {
+  return prices[order];
+}
+
+fn total(prices: [float], orders: int) -> float {
+  let sum = 0.0;
+  for order in 0..orders {
+    sum += priceOf(prices, order);
+  }
+  return sum;
+}
+
+print(total([101.5, 99.0], 2));
+print(total([101.5, 99.0], 3));

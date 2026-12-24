@@ -1,0 +1,39 @@
+// Conway's Game of Life: a glider crosses a board whose edges are connected.
+const SIZE = 16;
+
+struct Cell { x: int, y: int }
+
+fn at(board: [bool], x: int, y: int) -> int {
+  if board[(y + SIZE) % SIZE * SIZE + (x + SIZE) % SIZE] { return 1; }
+  return 0;
+}
+
+fn next(board: [bool]) -> [bool] {
+  let result = [false; SIZE * SIZE];
+  for y in 0..SIZE {
+    for x in 0..SIZE {
+      let around = -at(board, x, y);
+      for dy in -1..2 {
+        for dx in -1..2 { around += at(board, x + dx, y + dy); }
+      }
+      result[y * SIZE + x] = around == 3 || around == 2 && board[y * SIZE + x];
+    }
+  }
+  return result;
+}
+
+fn show(board: [bool]) {
+  for y in 0..SIZE {
+    let line = "";
+    for alive in board[y * SIZE..(y + 1) * SIZE] {
+      if alive { line += "# "; } else { line += ". "; }
+    }
+    print(line);
+  }
+}
+
+let board = [false; SIZE * SIZE];
+let glider = [Cell(1, 0), Cell(2, 1), Cell(0, 2), Cell(1, 2), Cell(2, 2)];
+for cell in glider { board[cell.y * SIZE + cell.x] = true; }
+for generation in 0..40 { board = next(board); }
+show(board);

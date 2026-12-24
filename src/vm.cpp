@@ -294,7 +294,7 @@ next:
       FAIL(message::negativeLength(C.asInt()));
     }
     SAVE_PC();
-    heap_.fill(A.as<ArrayObject>(), B, static_cast<size_t>(C.asInt()));
+    heap_.fill(A.as<ArrayObject>(), B, static_cast<uint64_t>(C.asInt()));
     NEXT;
   }
   OP(PUSH) : SAVE_PC(); heap_.push(A.as<ArrayObject>(), B); NEXT;

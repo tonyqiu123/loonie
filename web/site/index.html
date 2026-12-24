@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loonie: a programming language you can look inside</title>
+<meta name="description" content="A statically typed language with its own compiler and virtual machine, written in C++20 without libraries. Type a program and see what every stage makes of it.">
+<link rel="icon" href="coin.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/overpass.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/overpass-mono.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./"><img src="coin.svg" alt="" width="30" height="30">Loonie</a>
+  <nav>
+    <a href="https://github.com/tonyqiu123/loonie/blob/main/docs/WALKTHROUGH.md">Walkthrough</a>
+    <a href="https://github.com/tonyqiu123/loonie">Source on GitHub</a>
+  </nav>
+</header>
+
+<main>
+<div class="intro">
+  <h1>A small typed language, and a compiler you can look inside</h1>
+  <p>Edit the program and see what each stage makes of it. The compiler is C++20 without libraries, and runs in this page as WebAssembly.</p>
+</div>
+
+<div class="playground">
+  <section class="source" aria-label="Program">
+    <div class="bar">
+      <label class="pick"><span>Example</span><select id="example">{{options}}<option value="" hidden>Your own</option></select></label>
+      <button type="button" id="share">Copy link</button>
+      <button type="button" id="run" class="primary" title="Ctrl or Command and Enter">Run</button>
+    </div>
+    <div class="editor" id="editor">
+      <div class="gutter" aria-hidden="true">{{gutter}}</div>
+      <div class="paper">
+        <div class="marks pointer" aria-hidden="true">{{marks}}</div>
+        <div class="marks errors" aria-hidden="true">{{errors}}</div>
+        <pre aria-hidden="true">{{code}}
+</pre>
+        <textarea aria-label="Loonie program. Press Escape and then Tab to leave the editor." spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off">{{source}}</textarea>
+      </div>
+    </div>
+    <div class="status" id="compile-time" role="status">{{time}}</div>
+    <div class="bar"><h2>Output</h2><span id="run-state">{{run}}</span></div>
+    <pre class="output" id="output" tabindex="0" aria-label="Output">{{output}}</pre>
+  </section>
+
+  <section class="explorer" aria-label="Compiler stages">
+    <div class="pipeline" id="pipeline" role="tablist" aria-label="Stages, in the order the compiler runs them">{{pipeline}}</div>
+    <div class="pass-bar">
+      <div class="passes" id="passes" role="group" aria-label="Passes">{{passes}}</div>
+      <p id="pass-note">{{note}}</p>
+      <label class="toggle"{{changes}}><input type="checkbox" id="show-changes" checked> Mark changes</label>
+    </div>
+    <div class="stage" id="stage" role="tabpanel" tabindex="0">{{stage}}</div>
+    <div class="legend" aria-label="Legend">
+      <span><svg width="11" height="14" aria-hidden="true"><rect class="val" x="2" y="3.5" width="7" height="7"/></svg>written</span>
+      <span><svg width="11" height="14" aria-hidden="true"><circle class="val" cx="5.5" cy="7" r="3.2"/></svg>read</span>
+      <span><svg width="11" height="14" aria-hidden="true"><path class="val" d="M5.5 0V14"/></svg>still needed</span>
+      <span><svg width="11" height="14" aria-hidden="true"><path class="ref" d="M5.5 0V14"/><rect class="ref" x="2" y="3.5" width="7" height="7"/></svg>reference, followed by the garbage collector</span>
+    </div>
+    <div class="status" id="peek">Point at a row or tap it to see the source it comes from.</div>
+  </section>
+</div>
+
+<section class="about">
+  <h2>What the stages are</h2>
+  <dl>
+    <div><dt>Tokens</dt><dd>The lexer cuts the text into words and symbols. Each one keeps its line and column, and every later stage passes that position on. That is how a bytecode row still knows its source.</dd></div>
+    <div><dt>Typed tree</dt><dd>A Pratt parser builds the tree and the checker adds a type to every expression. Two passes then make it smaller.</dd></div>
+    <div><dt>Bytecode</dt><dd>One 32-bit word per instruction, for a machine with up to 255 registers in each function. A register holds either plain values or references for the whole function, so one list per function tells the garbage collector where to look. This is what runs in this page.</dd></div>
+    <div><dt>SSA form</dt><dd>For native code the tree becomes basic blocks in which every value is defined once. Eight kinds of passes work on it. A bounds check is an instruction like any other, so they can prove that it is not needed. Point at a value to see where it is used.</dd></div>
+    <div><dt>Assembly</dt><dd>A linear scan gives every value a register or a place on the stack. The result links with a small C++ runtime that has the same garbage collector as the virtual machine.</dd></div>
+  </dl>
+  <p>The <a href="https://github.com/tonyqiu123/loonie/blob/main/docs/WALKTHROUGH.md">walkthrough</a> follows one program through all of this with links into the code.</p>
+</section>
+</main>
+
+<footer>
+  <p>Loonie was built with <a href="https://claude.com/claude-code">Claude Code</a>, which wrote the code, the tests, the docs and this page. The <a href="https://github.com/tonyqiu123/loonie">source</a> is public.</p>
+</footer>
+
+<script type="application/json" id="examples">{{examples}}</script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

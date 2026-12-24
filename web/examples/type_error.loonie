@@ -1,0 +1,9 @@
+// The checker finds three mistakes. The tokens are fine, so they are still shown.
+struct Order { price: float, size: int }
+
+fn value(order: Order) -> float {
+  return order.price * order.size;
+}
+
+let order = Order(101.25, "300");
+print(value(ordr));

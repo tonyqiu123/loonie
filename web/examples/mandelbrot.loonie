@@ -1,0 +1,26 @@
+// Draws the Mandelbrot set. Each sign says how many rounds a point took to escape.
+const SHADES = " .:-=+*#%@";
+const WIDTH = 72;
+const HEIGHT = 26;
+
+fn rounds(cx: float, cy: float, limit: int) -> int {
+  let x = 0.0;
+  let y = 0.0;
+  for n in 0..limit {
+    if x * x + y * y > 4.0 { return n; }
+    let next = x * x - y * y + cx;
+    y = 2.0 * x * y + cy;
+    x = next;
+  }
+  return limit;
+}
+
+for row in 0..HEIGHT {
+  let line = "";
+  for column in 0..WIDTH {
+    let cx = float(column) / float(WIDTH) * 3.2 - 2.3;
+    let cy = float(row) / float(HEIGHT) * 2.4 - 1.2;
+    line += str(SHADES[rounds(cx, cy, 90) % 10]);
+  }
+  print(line);
+}

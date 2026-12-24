@@ -12,6 +12,12 @@ option(LOONIE_SANITIZE "Build with AddressSanitizer and UBSan" OFF)
 option(LOONIE_INCLUSIVE_RANGE "Run the tests for a..=b (docs/YOUR_TURN.md)" OFF)
 option(LOONIE_COMPARE_CONSTANT "Run the tests for JUMP_LT_INT (docs/YOUR_TURN.md)" OFF)
 option(LOONIE_SWITCH_DISPATCH "Use a switch in the VM instead of computed goto" OFF)
+if(EMSCRIPTEN)
+  # WebAssembly has no computed goto. The compiler would turn it into a slower switch.
+  set(LOONIE_SWITCH_DISPATCH ON)
+  add_compile_options(-fwasm-exceptions)
+  add_link_options(-fwasm-exceptions)
+endif()
 
 # Leaving fields out of `{.name = value}` on purpose is common here: they get
 # their defaults.
@@ -34,15 +40,37 @@ add_library(loonie_core STATIC
   src/ir/dominators.cpp src/ir/ir.cpp src/ir/loops.cpp src/ir/lower.cpp src/ir/print.cpp
   src/ir/verify.cpp
   src/native/arm64.cpp src/native/build.cpp src/native/emit.cpp src/native/emitter.cpp
-  src/native/intervals.cpp src/native/layout.cpp src/native/mir.cpp src/native/regalloc.cpp
+  src/native/intervals.cpp src/native/mir.cpp src/native/regalloc.cpp
   src/native/select.cpp src/native/x64.cpp
   src/opt/cfg.cpp src/opt/checks.cpp src/opt/dce.cpp src/opt/evaluate.cpp src/opt/facts.cpp
   src/opt/gvn.cpp src/opt/inline.cpp src/opt/licm.cpp src/opt/mem2reg.cpp
   src/opt/memory.cpp src/opt/pipeline.cpp src/opt/rewrite.cpp src/opt/sccp.cpp
   src/opt/simplify.cpp src/opt/strength.cpp)
 target_include_directories(loonie_core PUBLIC src)
+if(NOT EMSCRIPTEN)
+  # Compares the object layout with the one that native code relies on. In the web page
+  # pointers have 32 bits, and native code is only shown there.
+  target_sources(loonie_core PRIVATE src/native/layout.cpp)
+endif()
 if(LOONIE_SWITCH_DISPATCH)
   target_compile_definitions(loonie_core PRIVATE LOONIE_SWITCH_DISPATCH)
+endif()
+
+add_library(loonie_tools STATIC
+  tools/commands.cpp tools/explain.cpp tools/explain_native.cpp tools/json.cpp
+  tools/register_use.cpp tools/stage.cpp)
+target_include_directories(loonie_tools PUBLIC tools)
+target_link_libraries(loonie_tools PUBLIC loonie_core)
+
+if(EMSCRIPTEN)
+  # The compiler for the web page. The page loads it as a JavaScript module.
+  add_executable(loonie_web web/wasm.cpp)
+  target_link_libraries(loonie_web PRIVATE loonie_tools)
+  target_compile_options(loonie_web PRIVATE -Wno-dollar-in-identifier-extension)
+  target_link_options(loonie_web PRIVATE -O3 -sMODULARIZE -sEXPORT_ES6 -sALLOW_MEMORY_GROWTH
+    -sSTACK_SIZE=1MB -sENVIRONMENT=web,worker,node -sEXPORTED_RUNTIME_METHODS=ccall)
+  set_target_properties(loonie_web PROPERTIES OUTPUT_NAME loonie)
+  return()
 endif()
 
 # What `loonie build` links into every program.
@@ -59,7 +87,7 @@ add_executable(loonie src/main.cpp src/native/toolchain.cpp)
 target_compile_definitions(loonie PRIVATE LOONIE_CXX="${CMAKE_CXX_COMPILER}"
   $<$<BOOL:${LOONIE_SANITIZE}>:LOONIE_SANITIZED>)
 add_dependencies(loonie loonie_runtime)
-target_link_libraries(loonie PRIVATE loonie_core)
+target_link_libraries(loonie PRIVATE loonie_tools)
 
 # --- Tests ---
 
@@ -71,9 +99,11 @@ add_executable(unit_tests
   tests/unit/parser_test.cpp
   tests/unit/checker_test.cpp tests/unit/optimizer_test.cpp tests/unit/compiler_test.cpp
   tests/unit/heap_test.cpp tests/unit/ir_test.cpp tests/unit/vm_test.cpp
-  tests/unit/your_turn_test.cpp)
-target_link_libraries(unit_tests PRIVATE loonie_core)
-foreach(stage diagnostics lexer parser checker optimizer instr compiler peephole heap vm ir)
+  tests/unit/your_turn_test.cpp
+  tests/unit/json_test.cpp tests/unit/explain_test.cpp)
+target_link_libraries(unit_tests PRIVATE loonie_tools)
+foreach(stage diagnostics lexer parser checker optimizer instr compiler peephole heap vm ir json
+        explain registers)
   add_test(NAME unit.${stage} COMMAND unit_tests ${stage}_)
 endforeach()
 

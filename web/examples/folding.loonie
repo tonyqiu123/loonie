@@ -1,0 +1,17 @@
+// Step through the passes above the tree to see this program shrink.
+let debug = false;
+let secondsPerDay = 24 * 60 * 60;
+
+fn describe(seconds: int) -> string {
+  if debug {
+    print("seconds:", seconds);
+  }
+  if seconds >= secondsPerDay {
+    return f"{seconds / secondsPerDay} days";
+  }
+  return f"{seconds} seconds";
+  print("nothing gets here");
+}
+
+print(describe(7 * secondsPerDay));
+print(describe(90));

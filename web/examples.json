@@ -1,0 +1,12 @@
+[
+  { "id": "tour", "title": "A tour of the language", "file": "examples/tour.loonie" },
+  { "id": "counter", "title": "Closures and a loop", "file": "examples/walkthrough.loonie" },
+  { "id": "quicksort", "title": "Quicksort", "file": "tests/golden/programs/quicksort.loonie" },
+  { "id": "sieve", "title": "Prime numbers", "file": "web/examples/primes.loonie" },
+  { "id": "mandelbrot", "title": "Mandelbrot set in text", "file": "web/examples/mandelbrot.loonie" },
+  { "id": "life", "title": "Game of Life", "file": "web/examples/life.loonie" },
+  { "id": "garbage", "title": "Trees for the garbage collector", "file": "web/examples/trees.loonie" },
+  { "id": "folding", "title": "Code the passes can remove", "file": "web/examples/folding.loonie", "stage": "tree" },
+  { "id": "type-error", "title": "Type errors", "file": "web/examples/type_error.loonie", "stage": "tokens" },
+  { "id": "stack-trace", "title": "A run-time error", "file": "web/examples/stack_trace.loonie" }
+]

@@ -1,0 +1,19 @@
+// The sieve of Eratosthenes. Look at how the inner loop uses its registers.
+fn primesBelow(limit: int) -> [int] {
+  let crossedOut = [false; limit];
+  let primes: [int] = [];
+  for n in 2..limit {
+    if crossedOut[n] { continue; }
+    push(primes, n);
+    let multiple = n * n;
+    while multiple < limit {
+      crossedOut[multiple] = true;
+      multiple += n;
+    }
+  }
+  return primes;
+}
+
+const LIMIT = 2_000_000;
+let primes = primesBelow(LIMIT);
+print(f"{len(primes)} primes below {LIMIT}, the last one is {primes[len(primes) - 1]}");

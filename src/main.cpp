@@ -1,11 +1,10 @@
 // Command line entry point: run a file, dump a stage, or start the REPL.
 #include <cstdlib>
 #include <format>
-#include <fstream>
 #include <iostream>
-#include <iterator>
 #include <utility>
 
+#include "commands.h"
 #include "native/build.h"
 #include "native/toolchain.h"
 #include "session.h"
@@ -22,6 +21,7 @@ enum ExitCode {
 
 constexpr const char* kUsage = R"(usage: loonie [options] [file.loonie]
        loonie build [options] file.loonie -o program
+       loonie COMMAND [arguments]
 
 Without a file, starts a REPL. `build` compiles to a program for this machine.
 
@@ -133,6 +133,9 @@ int runNative(std::shared_ptr<const Source> source, NativeJob job, const Options
 
 int main(int argc, char** argv) {
   std::ios::sync_with_stdio(false);
+  if (argc > 1) {
+    if (const Command* command = findCommand(argv[1])) return command->run({argv + 2, argv + argc});
+  }
   Options options;
   bool showTree = false;
   bool showBytecode = false;
@@ -178,7 +181,7 @@ int main(int argc, char** argv) {
     } else if (arg == "--max-heap" && i + 1 < argc) {
       options.heap.maxBytes = std::strtoull(argv[++i], nullptr, 10) << 20;
     } else if (arg == "--help") {
-      std::cout << kUsage;
+      std::cout << kUsage << "\nCommands:\n" << describeCommands();
       return kOk;
     } else if (!arg.starts_with("-") && path.empty()) {
       path = arg;
@@ -193,15 +196,11 @@ int main(int argc, char** argv) {
   }
   if (path.empty()) return repl(options);
 
-  std::ifstream file(path, std::ios::binary);
-  if (!file) {
-    std::cerr << "cannot open " << path << "\n";
-    return kNoInput;
-  }
-  std::string text{std::istreambuf_iterator<char>(file), {}};
+  std::optional<Source> file = readSource(path);
+  if (!file) return kNoInput;
 
   Session session(options, std::cout);
-  const Source& source = session.add(path.substr(path.find_last_of('/') + 1), std::move(text));
+  const Source& source = session.add(file->name, file->text);
   try {
     if (useNative) {
       job.options.foldConstants = options.foldConstants;
