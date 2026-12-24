@@ -1,6 +1,7 @@
 // Heap objects and the mark-sweep garbage collector.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -23,7 +24,7 @@ struct alignas(8) Object {
   // own, and constants are not in the heap at all, so the collector ignores them.
   enum class Place : uint8_t { Cell, Large, Constant };
 
-  explicit Object(Kind kind) : kind(kind) {}
+  constexpr explicit Object(Kind kind) : kind(kind) {}
 
   Kind kind;
   Place place = Place::Cell;
@@ -34,10 +35,10 @@ struct alignas(8) Object {
 // object, in a buffer or another string that `owner` keeps alive, or outside the
 // heap (a constant). Compiled programs read these fields too, so they are plain.
 struct StringObject : Object {
-  StringObject(const char* data, int64_t length, Object* owner)
+  constexpr StringObject(const char* data, int64_t length, Object* owner)
       : Object(Kind::String), data(data), length(length), owner(owner) {}
 
-  static StringObject constant(std::string_view text) {
+  static constexpr StringObject constant(std::string_view text) {
     StringObject object(text.data(), static_cast<int64_t>(text.size()), nullptr);
     object.place = Place::Constant;
     return object;
@@ -50,6 +51,10 @@ struct StringObject : Object {
   int64_t length;
   Object* owner;
 };
+
+// The 256 strings that are one byte long, by their byte. They are constants, so compiled
+// programs only have to compute the address of the one they need.
+extern "C" std::array<StringObject, 256> loonie_byte_strings;
 
 // Bytes that several strings share, with room at the end. Bytes are only ever
 // added after `used`, so no string sees a change. That makes building a string
@@ -146,8 +151,7 @@ class Heap {
   // `left` + `right`. If `left` ends where the used part of its buffer ends, the
   // new bytes go right behind it and nothing is copied but `right`.
   StringObject* newConcat(StringObject* left, StringObject* right);
-  // The string that is just this byte. All 256 exist from the start.
-  StringObject* oneByte(unsigned char byte) { return &oneByteStrings_[byte]; }
+  static StringObject* oneByte(unsigned char byte) { return &loonie_byte_strings[byte]; }
   // `whole`[from..to], which must be inside. A long slice shares the bytes.
   StringObject* newSlice(StringObject* whole, int64_t from, int64_t to);
   // The caller must set all items of a new array before anything else is allocated.
@@ -195,6 +199,7 @@ class Heap {
   T* create(size_t extraBytes, Args&&... args);
   StringObject* createString(std::string_view first, std::string_view second);
   void prepare(uint64_t bytes);  // 64 bits also where size_t has 32
+  void makeRoom(uint64_t bytes);
   Object* take(size_t bytes);
   Object* takeLarge(size_t bytes);
   void refill(size_t index);
@@ -215,7 +220,6 @@ class Heap {
   std::vector<CellBlock*> empty_;   // blocks that any space may take
   std::vector<LargeHeader*> large_;
   std::vector<Object*> pending_;  // marked, but children not visited yet
-  std::vector<StringObject> oneByteStrings_;
   size_t nextCollection_;
   Usage used_;
   Stats stats_;

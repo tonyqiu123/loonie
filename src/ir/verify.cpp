@@ -71,6 +71,7 @@ Signature signature(Op op) {
     case Op::CheckIndex: return {"ii", 'i'};
     case Op::CheckNotEmpty: return {"i", 'i'};
     case Op::StringByte: return {"rii", 'i'};
+    case Op::ByteString: return {"i", 'r'};
     case Op::ItemGet: return {"rii", '?'};
     case Op::ItemSet: return {"rii?", 'v'};
     case Op::CheckGlobal:

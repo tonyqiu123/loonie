@@ -101,6 +101,7 @@ enum Trait : unsigned {
   X(StringLen, "string.len", kPure)                                             \
   X(StringData, "string.data", kPure) /* the address of the bytes */            \
   X(StringByte, "string.byte", kPure) /* string, its data, index */             \
+  X(ByteString, "byte.string", kPure) /* the constant string of this one byte */ \
   X(ArrayLen, "array.len", kRead)                                               \
   X(ArrayCapacity, "array.capacity", kRead)                                     \
   X(ArrayData, "array.data", kRead) /* the address of the items */              \

@@ -330,7 +330,7 @@ an int that happens to look like an address is never followed.
 **16. When does the collector run, and what are its roots?**
 Only right before memory is taken, when the heap would pass a threshold: twice what
 survived the last collection, but at least 1 MiB
-([`Heap::prepare` src/heap.cpp:183](../src/heap.cpp#L183)). The roots are the reference
+([`Heap::prepare` src/heap.cpp:189](../src/heap.cpp#L189)). The roots are the reference
 registers of all active calls, the closures they run, and the globals that hold
 references ([`VM::markRoots` src/vm.cpp:46](../src/vm.cpp#L46)).
 
@@ -339,7 +339,7 @@ Reference counting makes every copy of a reference more expensive, and it needs 
 work for cycles, such as a list whose tail points at its head. A copying collector makes
 allocation very cheap, but it moves objects, so every pointer in the C++ code would have
 to be updated. Mark-sweep handles cycles and never moves anything; the price is a pause
-that grows with the heap ([`Heap::collect` src/heap.cpp:412](../src/heap.cpp#L412)).
+that grows with the heap ([`Heap::collect` src/heap.cpp:421](../src/heap.cpp#L421)).
 
 Allocation is still cheap. Small objects are cells in blocks of 64 KB, each block with cells
 of one size, and the heap keeps one run of free cells per size
@@ -356,7 +356,7 @@ needed. `--gc-stress` collects at every chance and would expose a mistake here.
 
 **19. Why does marking use a work list?**
 Recursion would use one C++ stack frame per object in a chain, so a linked list with a
-million nodes could crash the VM. The work list ([`pending_` src/heap.h:217](../src/heap.h#L217))
+million nodes could crash the VM. The work list ([`pending_` src/heap.h:222](../src/heap.h#L222))
 is on the heap and can grow. A unit test marks a chain of 300,000 cells.
 
 ## Closures and calls
@@ -433,7 +433,7 @@ quadratic: 30 times slower than CPython at building a string of 200,000 characte
 string is a pointer, a length and an owner, and the bytes can sit in a buffer with room at
 the end. If a string ends exactly where the used part of its buffer ends, the new bytes go
 right behind it, and the result is a new, longer view of the same buffer
-([`Heap::newConcat` src/heap.cpp:291](../src/heap.cpp#L291)). The old string still sees
+([`Heap::newConcat` src/heap.cpp:300](../src/heap.cpp#L300)). The old string still sees
 only its own part, so nobody can notice. If two strings grow from the same start, the
 second one no longer ends at the used part, and it is copied. The price is memory: a short
 string can keep a long buffer alive.

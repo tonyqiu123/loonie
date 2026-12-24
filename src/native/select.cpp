@@ -184,7 +184,8 @@ class Selector {
     auto [found, isNew] = registers_.try_emplace(instr, kNoReg);
     if (isNew) {
       // The collector has no business with objects in the data section.
-      bool isConstant = instr->op == Op::String || instr->op == Op::StaticClosure;
+      bool isConstant = instr->op == Op::String || instr->op == Op::ByteString ||
+                        instr->op == Op::StaticClosure;
       bool isRef = instr->ty == Ty::Ref && !isConstant;
       found->second = out_.newRegister(instr->ty == Ty::F64, isRef);
     }
@@ -432,6 +433,15 @@ class Selector {
       case Op::CellSet: return store(reg(instr.args[0]), layout::kCellValue, instr.args[1]);
       case Op::StringLen: return load(instr, layout::kStringLength);
       case Op::StringData: return load(instr, layout::kStringData);
+      case Op::ByteString: {
+        Reg strings = out_.newRegister(false);
+        Reg offset = out_.newRegister(false);
+        emit({.op = MOp::Address, .def = strings, .symbol = "loonie_byte_strings"});
+        emit({.op = MOp::Shl, .def = offset, .a = reg(instr.args[0]),
+              .imm = std::countr_zero(static_cast<uint64_t>(layout::kStringSize))});
+        emit({.op = MOp::Add, .def = define(&instr), .a = strings, .b = offset});
+        return;
+      }
       case Op::StringByte:
         emit({.op = MOp::LoadByte, .def = define(&instr), .a = reg(instr.args[1]),
               .b = reg(instr.args[2]), .keepAlive = {reg(instr.args[0])}});

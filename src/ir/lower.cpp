@@ -522,6 +522,9 @@ class Lowering {
       case Builtin::Push: push(args[0], args[1], first->element, e.loc); return nullptr;
       case Builtin::Pop: return pop(args[0], e.type, e.loc);
       case Builtin::Str: {
+        if (first->kind == Type::Kind::Char) {
+          return emit(Op::ByteString, Ty::Ref, {args[0]}, 0, e.loc);
+        }
         Instr* value = bits(args[0], e.loc);
         return runtimeCall(Fn::ToString, {value, typeOf(first, e.loc)}, e.loc);
       }
