@@ -144,7 +144,9 @@ TEST(format_methods) {
   CHECK_EQ(formatted("impl <T> [ T ]{fn len(self)->int{return 1;}}"),
            "impl<T> [T] {\n  fn len(self) -> int { return 1; }\n}\n");
   CHECK_EQ(formatted("interface Ordered { fn compare(self,other:Self)->int; }"),
-           "interface Ordered {\n  fn compare(self, other: Self) -> int;\n}\n");
+           "interface Ordered { fn compare(self, other: Self) -> int; }\n");
+  CHECK_EQ(formatted("interface A { fn f(self); fn g(self); }"),
+           "interface A {\n  fn f(self);\n  fn g(self);\n}\n");
   CHECK_EQ(formatted("fn max<T:Ordered+Equal>(a:T)->T{return a;}"),
            "fn max<T: Ordered + Equal>(a: T) -> T { return a; }\n");
 }

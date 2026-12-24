@@ -329,7 +329,7 @@ class Formatter {
       if (piece.kind == Tok::Semicolon) ++semicolons;
       Tok kind = piece.kind;
       bool startsBlock = kind == Tok::If || kind == Tok::While || kind == Tok::For ||
-                         (kind == Tok::Fn && pieces_[i + 1].kind == Tok::Identifier);
+                         (kind == Tok::Fn && pieces_[i + 1].kind == Tok::Identifier && hasBody(i));
       if (startsBlock) return false;
     }
     return false;
@@ -495,7 +495,7 @@ class Formatter {
         out.pop_back();
         target = &rest;
       }
-      if (kind == Tok::Fn && lambdas) lambda = isLambda();
+      if (kind == Tok::Fn && lambdas) lambda = hasBody(pos_);
       if (kind == Tok::Match) ++matches;
       if (kind == Tok::Else && before) lambda = true;  // let P = e else { ... };
       if (kind == Tok::FatArrow && peek(1).kind == Tok::LeftBrace) lambda = true;
@@ -550,10 +550,10 @@ class Formatter {
     return loosest;
   }
 
-  // Tells a function value from a function type: only the first has a body.
-  bool isLambda() const {
+  // Tells a function from a function type, or from one that an interface asks for.
+  bool hasBody(size_t fn) const {
     int depth = 0;
-    for (size_t i = pos_; i < pieces_.size(); ++i) {
+    for (size_t i = fn; i < pieces_.size(); ++i) {
       Tok kind = pieces_[i].kind;
       if (kind == Tok::LeftBrace && depth == 0) return true;
       if (isOpen(pieces_[i])) ++depth;
