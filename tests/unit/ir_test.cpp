@@ -908,6 +908,20 @@ TEST(vectors_need_rounds_that_do_not_depend_on_each_other) {
   }
 }
 
+TEST(equal_counters_become_one) {
+  auto phis = [](const std::string& loop) {
+    std::string dump = dumpOf("fn f(x: [int], n: int) { let j = 0; " + loop + " }", "f");
+    int n = 0;
+    for (size_t at = 0; (at = dump.find("= phi", at)) != std::string::npos; ++at) ++n;
+    return n;
+  };
+  CHECK_EQ(phis("for i in 0..n { print(i, j); j += 1; }"), 1);
+  CHECK_EQ(phis("for i in 0..n { print(i, j); j = 1 + j; }"), 1);
+  CHECK_EQ(phis("for i in 1..n { print(i, j); j += 1; }"), 2);   // do not start alike
+  CHECK_EQ(phis("for i in 0..n { print(i, j); j += 2; }"), 2);
+  CHECK_EQ(phis("for i in 0..n { print(i, j); j += x[0]; }"), 2);
+}
+
 TEST(equality_with_a_literal_happens_in_place) {
   auto counts = [](const std::string& test) {
     std::string dump = dumpOf("fn f(s: string, t: string) -> bool { return " + test + "; }", "f");

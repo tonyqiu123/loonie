@@ -167,6 +167,7 @@ class Numbering {
       }
       Instr* same = simplify(*instr, makeConst);
       if (!same) same = readString(*instr, makeConst);
+      if (!same && instr->op == Op::Phi) same = findTwin(*instr, block->instrs);
       if (same) {
         replacements_.replace(instr, replacements_.find(same));
         continue;
@@ -189,6 +190,32 @@ class Numbering {
       learnFromEffect(*instr, versions, makeConst);
     }
     versionsAtEnd_[block] = std::move(versions);
+  }
+
+  // Finds another phi of the block that always has the same value, like a second counter of a
+  // loop. That is so if both start alike, and if each round does the same to both.
+  static Instr* findTwin(const Instr& phi, const std::vector<Instr*>& before) {
+    for (Instr* other : before) {
+      if (other->op != Op::Phi || other->ty != phi.ty) continue;
+      bool areEqual = true;
+      for (size_t i = 0; areEqual && i < phi.args.size(); ++i) {
+        areEqual = isEqual(phi.args[i], other->args[i], phi, *other);
+      }
+      if (areEqual) return other;
+    }
+    return nullptr;
+  }
+
+  // Whether two values are the same if these two phis are.
+  static bool isEqual(const Instr* a, const Instr* b, const Instr& phi, const Instr& other,
+                      int depth = 3) {
+    if (a == b || (a == &phi && b == &other)) return true;
+    if (a->op != b->op || a->ty != b->ty || a->imm != b->imm || a->type != b->type) return false;
+    if (a->isConst()) return true;
+    if (!a->has(ir::kPure) || a->op == Op::Phi || depth == 0) return false;
+    return std::ranges::equal(a->args, b->args, [&](const Instr* x, const Instr* y) {
+      return isEqual(x, y, phi, other, depth - 1);
+    });
   }
 
   // Constant strings are known at compile time.
