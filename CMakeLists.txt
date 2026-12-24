@@ -224,6 +224,11 @@ endforeach()
 add_test(NAME selfhost.bootstrap COMMAND Python3::Interpreter
   ${PROJECT_SOURCE_DIR}/tests/bootstrap.py $<TARGET_FILE:loonie>)
 
+if(native_modes)
+  add_test(NAME commands.native COMMAND Python3::Interpreter
+    ${PROJECT_SOURCE_DIR}/tests/native_command.py $<TARGET_FILE:loonie>)
+endif()
+
 # The benchmarks take too long to run here, but they have to compile.
 file(GLOB benchmarks CONFIGURE_DEPENDS bench/*.loonie)
 foreach(program ${benchmarks})

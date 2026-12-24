@@ -1,10 +1,12 @@
 #include "native/toolchain.h"
 
+#include <signal.h>
 #include <spawn.h>
 #include <stdlib.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cerrno>
 #include <cstring>
 #include <fstream>
@@ -42,6 +44,44 @@ fs::path runtimeLibrary() {
   throw std::runtime_error("cannot find libloonie_runtime.a next to the compiler");
 }
 
+std::atomic<pid_t> runningChild = 0;
+std::atomic<int> receivedSignal = 0;
+
+extern "C" void passOn(int signal) {
+  receivedSignal = signal;
+  if (pid_t child = runningChild) kill(child, signal);
+}
+
+// While this exists, a signal that asks this process to stop goes to the child, too. The
+// child then ends, and with it the wait for it, so temporary files are still deleted.
+// Without this, the child would go on alone, for ever if it is an endless loop.
+class SignalsForChild {
+ public:
+  SignalsForChild() {
+    receivedSignal = 0;
+    for (size_t i = 0; i < std::size(kSignals); ++i) {
+      sigaction(kSignals[i], nullptr, &before_[i]);
+      if (before_[i].sa_handler == SIG_IGN) continue;  // under nohup, for example
+      struct sigaction action = {};
+      action.sa_handler = passOn;
+      sigaction(kSignals[i], &action, nullptr);
+    }
+  }
+  ~SignalsForChild() {
+    runningChild = 0;
+    for (size_t i = 0; i < std::size(kSignals); ++i) sigaction(kSignals[i], &before_[i], nullptr);
+  }
+
+  void setChild(pid_t child) {
+    runningChild = child;
+    if (int signal = receivedSignal) kill(child, signal);  // it came before there was a child
+  }
+
+ private:
+  static constexpr int kSignals[] = {SIGHUP, SIGINT, SIGTERM};
+  struct sigaction before_[std::size(kSignals)];
+};
+
 }  // namespace
 
 void assembleAndLink(const std::string& assembly, const fs::path& output) {
@@ -71,11 +111,13 @@ int runProgram(const std::vector<std::string>& command) {
     arguments.push_back(const_cast<char*>(argument.c_str()));
   }
   arguments.push_back(nullptr);
+  SignalsForChild signals;
   pid_t child;
   int error = posix_spawnp(&child, arguments[0], nullptr, nullptr, arguments.data(), environ);
   if (error != 0) {
     throw std::runtime_error("cannot run " + command[0] + ": " + std::strerror(error));
   }
+  signals.setChild(child);
   int status = 0;
   while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
   }
