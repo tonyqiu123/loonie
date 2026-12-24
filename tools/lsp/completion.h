@@ -3,11 +3,10 @@
 
 #include "json.h"
 #include "lsp/workspace.h"
-#include "source.h"
 
 namespace loonie::lsp {
 
-// For the word between these two offsets, which can be empty.
-Json completions(const Source& source, const Workspace& workspace, size_t begin, size_t end);
+// For the word between these two offsets in the text of the file, which can be empty.
+Json completions(const std::string& path, const Workspace& workspace, size_t begin, size_t end);
 
 }  // namespace loonie::lsp

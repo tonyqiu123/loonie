@@ -117,12 +117,15 @@ def a_program_of_several_files(command):
     with tempfile.TemporaryDirectory(prefix="loonie lsp ") as name:
         folder = pathlib.Path(name).resolve()
         files = {
-            "main.loonie": "import lib.stack { Stack };\nimport lib.twice;\nimport lib.more;\nprint(Stack { items: [1] }.twice());\n",
+            "main.loonie": "import lib.stack { Stack };\nimport lib.twice;\nimport lib.more;\n"
+                           "print(Stack([1]).twice());\n",
             "lib/stack.loonie": "struct Stack { items: [int] }\n",
-            "lib/more.loonie": "import lib.stack { Stack };\nimpl Stack { fn size(self) -> int { return len(self.items); } }\n",
-            "lib/twice.loonie": "import lib.stack { Stack };\nimpl Stack { fn twice(self) -> int { return self.size() * 2; } }\n",
+            "lib/more.loonie": "import lib.stack { Stack };\n"
+                               "impl Stack { fn size(self) -> int { return len(self.items); } }\n",
+            "lib/twice.loonie": "import lib.stack { Stack };\n"
+                                "impl Stack { fn twice(self) -> int { return self.size() * 2; } }\n",
             # Not the start of the program, although it imports a part of it.
-            "a_test.loonie": "import lib.twice;\n",
+            "a_test.loonie": "import lib.twice;\nimport lib.stack { Stack };\nimport lib.more;\n",
         }
         (folder / "lib").mkdir()
         for path, text in files.items():
@@ -151,6 +154,25 @@ def a_program_of_several_files(command):
         expect(server.receive()["params"]["diagnostics"] == [], "stale")
         answer = server.receive()
         expect(answer["result"]["uri"] == document("lib/more.loonie")["uri"], answer)
+
+        # A rename changes every file that has the name, also those that are not open, and the
+        # test, which is a program of its own.
+        on_struct = {"textDocument": document("lib/twice.loonie"),
+                     "position": {"line": 1, "character": 6}}
+        server.send(request(4, "textDocument/references", **on_struct,
+                            context={"includeDeclaration": True}))
+        found = sorted(place["uri"].rsplit("/", 1)[1] for place in server.receive()["result"])
+        expect(found == ["a_test.loonie"] + ["main.loonie"] * 2 + ["more.loonie"] * 2 +
+               ["stack.loonie"] + ["twice.loonie"] * 2, found)
+        server.send(request(5, "textDocument/rename", **on_struct, newName="Pile"))
+        answer = server.receive()
+        changes = answer["result"]["changes"]
+        expect(changes[document("a_test.loonie")["uri"]] ==
+               [{"range": {"start": {"line": 1, "character": 19},
+                           "end": {"line": 1, "character": 24}}, "newText": "Pile"}], answer)
+        expect(sorted(map(len, changes.values())) == [1, 1, 2, 2, 2], answer)
+        server.send(request(6, "textDocument/rename", **on_struct, newName="len"))
+        expect("error" in server.receive(), "a function has this name")
 
         # The method gets another name, and nothing is saved.
         answer = change("lib/more.loonie", files["lib/more.loonie"].replace("size", "count"))

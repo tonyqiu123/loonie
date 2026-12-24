@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <iostream>
-#include <optional>
+#include <set>
 
 #include "session.h"
 #include "syntax/lexer.h"
@@ -15,7 +15,8 @@ namespace {
 // folder of `source` or in one above, as Modules::find has it.
 int fileOf(const std::string& path, const Source& source, const Sources& sources) {
   auto numberOf = [&](const std::string& name) {
-    auto found = std::ranges::find_if(sources, [&](const auto& file) { return file->name == name; });
+    auto isIt = [&](const auto& file) { return file->name == name; };
+    auto found = std::ranges::find_if(sources, isIt);
     return found == sources.end() ? -1 : (*found)->file;
   };
   std::string folder = source.name;
@@ -29,9 +30,10 @@ int fileOf(const std::string& path, const Source& source, const Sources& sources
 
 // Records what the names of imported files stand for. The checker does not know them, because
 // the parser has put them together with the name behind the dot.
-void addModules(Analysis& analysis, const std::vector<Token>& tokens, const Source& source) {
+void addModules(Analysis& analysis, const syntax::Block& program, const std::vector<Token>& tokens,
+                const Source& source) {
   std::map<std::string_view, Loc> modules;
-  for (const syntax::StmtPtr& stmt : analysis.program) {
+  for (const syntax::StmtPtr& stmt : program) {
     const auto* import = std::get_if<syntax::ImportStmt>(&stmt->node);
     if (!import || !import->bringsModule()) continue;
     std::string text = "import ";
@@ -43,9 +45,9 @@ void addModules(Analysis& analysis, const std::vector<Token>& tokens, const Sour
     const std::string& name = import->name.text;
     if (import->hasAlias) text += " as " + name;
     Loc loc = import->name.loc;
-    loc.file = analysis.file;
     modules[name] = loc;
-    analysis.uses.declarations.insert_or_assign(loc, Declared{Declared::Kind::Module, name, text, loc});
+    Declared declared{Declared::Kind::Module, name, text, loc};
+    analysis.uses.declarations.insert_or_assign(loc, std::move(declared));
     if (int file = fileOf(path, source, analysis.sources); file >= 0) analysis.modules[loc] = file;
   }
   bool isImport = false;
@@ -56,9 +58,7 @@ void addModules(Analysis& analysis, const std::vector<Token>& tokens, const Sour
     if (isImport || !isFirst || tokens[i + 1].kind != Tok::Dot) continue;
     auto module = modules.find(tokens[i].text);
     if (tokens[i].kind != Tok::Identifier || module == modules.end()) continue;
-    Loc loc = tokens[i].loc;
-    loc.file = analysis.file;
-    analysis.uses.names.insert_or_assign(loc, module->second);
+    analysis.uses.names.insert_or_assign(tokens[i].loc, module->second);
   }
 }
 
@@ -70,54 +70,43 @@ const Declared* Analysis::declarationOf(Place place) const {
   return declaration == uses.declarations.end() ? nullptr : &declaration->second;
 }
 
-namespace {
-
-// Checks the program that starts with `start`. Nothing if this says little about the file,
-// because it is not reached or cannot be read.
-std::optional<Analysis> analyzeFrom(const Source& start, const Source& source,
-                                    const Workspace& workspace) {
+Analysis analyzeFrom(const std::string& start, const std::string& path,
+                     const Workspace& workspace) {
   Analysis result;
-  result.isStart = pathOf(start) == pathOf(source);
-  Diagnostics diagnostics;
-  std::vector<Token> tokens = tokenize(source, diagnostics);
-  result.program = parse(tokens, diagnostics);
-  if (!result.isStart && !diagnostics.empty()) return std::nullopt;
-
-  OpenFiles texts = workspace.texts();
-  if (!result.isStart) texts[pathOf(source)] = source.text;
+  result.file = Analysis::kNoFile;
+  result.isStart = start == path;
   Options options;
   options.uses = &result.uses;
-  options.openFiles = &texts;
+  options.openFiles = &workspace.texts();
   Session session(options, std::cerr);
-  const Source& added = session.add(start.name, start.text, start.directory);
-  result.file = added.file;
+  Source first = workspace.read(start);
   try {
-    session.analyze(added);
+    session.analyze(session.add(first.name, first.text, first.directory));
   } catch (const CompileError& error) {
     result.errors = error.diagnostics;
   }
   result.sources = session.program().sources;
-  if (!result.isStart) {
-    auto isThis = [&](const auto& file) { return pathOf(*file) == pathOf(source); };
-    auto found = std::ranges::find_if(result.sources, isThis);
-    if (found == result.sources.end()) return std::nullopt;
-    result.file = (*found)->file;
-    auto isHere = [&](const auto& entry) { return entry.first.file == result.file; };
-    if (std::ranges::none_of(result.uses.declarations, isHere)) return std::nullopt;
+
+  std::set<int> checked;
+  for (const auto& [place, _] : result.uses.declarations) checked.insert(place.file);
+  for (const auto& source : result.sources) {
+    std::string from = pathOf(*source);
+    if (from.empty()) continue;
+    Diagnostics syntaxErrors;
+    std::vector<Token> tokens = tokenize(*source, syntaxErrors);
+    syntax::Block program = parse(tokens, syntaxErrors);
+    addModules(result, program, tokens, *source);
+    bool isUseful = result.isStart || (syntaxErrors.empty() && checked.contains(source->file));
+    if (from != path || !isUseful) continue;
+    result.file = source->file;
+    result.program = std::move(program);
   }
-  addModules(result, tokens, *result.sources[result.file]);
   return result;
 }
 
-}  // namespace
-
-Analysis analyze(const Source& source, const Workspace& workspace) {
-  std::string path = pathOf(source);
-  if (!path.empty() && workspace.mainOf(path) != path) {
-    Source start = workspace.read(workspace.mainOf(path));
-    if (std::optional<Analysis> whole = analyzeFrom(start, source, workspace)) return *std::move(whole);
-  }
-  return *analyzeFrom(source, source, workspace);
+Analysis analyze(const std::string& path, const Workspace& workspace) {
+  Analysis whole = analyzeFrom(workspace.startsOf(path).front(), path, workspace);
+  return whole.file == Analysis::kNoFile ? analyzeFrom(path, path, workspace) : std::move(whole);
 }
 
 }  // namespace loonie::lsp

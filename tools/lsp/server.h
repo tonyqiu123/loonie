@@ -53,8 +53,7 @@ class Server {
 
   std::function<void(const Json&)> send_;
   Workspace workspace_;
-  std::map<std::string, std::string> texts_;   // of the open files, by URI
-  std::map<std::string, Document> documents_;  // what is known about them
+  std::map<std::string, Document> documents_;  // by URI
   // Files whose analysis is older than a change in another one. To repeat all of them at
   // every key would be slow, so it waits until somebody asks about one or saves.
   std::set<std::string> stale_;

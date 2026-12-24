@@ -48,12 +48,13 @@ std::string commentAtTop(const Source& source) {
 
 }  // namespace
 
-Document::Document(std::string uri, std::string text, const Workspace& workspace)
+Document::Document(std::string uri, const Workspace& workspace)
     : uri_(std::move(uri)),
+      path_(pathOf(uri_)),
       workspace_(workspace),
-      source_(workspace.sourceOf(pathOf(uri_), std::move(text))),
+      source_(workspace.read(path_)),
       positions_(source_.text),
-      analysis_(analyze(source_, workspace)) {}
+      analysis_(analyze(path_, workspace)) {}
 
 Document::Word Document::wordAt(const Json& position) const {
   const std::string& text = source_.text;
@@ -66,14 +67,29 @@ Document::Word Document::wordAt(const Json& position) const {
   return {begin, end, loc};
 }
 
+std::string Document::uriFor(const std::string& path) const {
+  return path == path_ ? uri_ : uriOf(path);
+}
+
 Json Document::location(Loc loc) const {
-  if (loc.file == analysis_.file) {
-    return Json::Object{{"uri", uri_}, {"range", positions_.range(loc)}};
-  }
   const Source& source = *analysis_.sources[loc.file];
   std::string path = pathOf(source);
   if (path.empty()) return {};
-  return Json::Object{{"uri", uriOf(path)}, {"range", Positions(source.text).range(loc)}};
+  return Json::Object{{"uri", uriFor(path)}, {"range", Positions(source.text).range(loc)}};
+}
+
+std::map<std::string, std::vector<Json>> Document::rangesOf(const Places& places,
+                                                            size_t length) const {
+  std::map<std::string, std::vector<Json>> result;
+  for (const auto& [path, inFile] : places) {
+    const std::string text = workspace_.read(path).text;
+    Positions positions(text);
+    for (const Place& place : inFile) {
+      size_t begin = positions.offset(place.line, place.column);
+      result[path].push_back(positions.range(begin, begin + length));
+    }
+  }
+  return result;
 }
 
 // --- Errors ---
@@ -86,8 +102,7 @@ std::optional<Loc> Document::inThisFile(const Diagnostic& error) const {
   for (const syntax::StmtPtr& stmt : analysis_.program) {
     const auto* import = std::get_if<syntax::ImportStmt>(&stmt->node);
     if (!import) continue;
-    Loc loc = import->name.loc;
-    loc.file = analysis_.file;
+    const Loc& loc = import->name.loc;
     auto file = analysis_.modules.find(loc);
     if (file != analysis_.modules.end() && file->second == error.loc.file) return loc;
     if (!first) first = loc;
@@ -179,26 +194,24 @@ Json Document::definition(const Json& position) const {
   return location(declared->loc);
 }
 
-std::vector<Loc> Document::placesOf(const Declared& declared) const {
-  std::vector<Loc> places;
-  auto add = [&](Place place) {
-    if (place.file != analysis_.file) return;
-    places.push_back({place.line, place.column, static_cast<int>(declared.name.size()), place.file});
-  };
-  add(declared.loc);
-  for (const auto& [place, declaration] : analysis_.uses.names) {
-    if (Place(declaration) == Place(declared.loc)) add(place);
-  }
-  std::ranges::sort(places, {}, [](Loc loc) { return Place(loc); });
-  return places;
-}
-
 Json Document::references(const Json& position, bool withDeclaration) const {
   const Declared* declared = analysis_.declarationOf(wordAt(position).loc);
   if (!declared) return {};
+  Places places;
+  std::string home = pathOf(*analysis_.sources[declared->loc.file]);
+  if (home.empty()) {
+    addPlaces(places, analysis_, declared->loc);
+  } else {
+    places = Renaming(workspace_, home, *declared).places();
+    Place declaration = declared->loc;
+    declaration.file = 0;
+    if (!withDeclaration) places[home].erase(declaration);
+  }
   Json::Array out;
-  for (Loc place : placesOf(*declared)) {
-    if (withDeclaration || Place(place) != Place(declared->loc)) out.push_back(location(place));
+  for (const auto& [path, ranges] : rangesOf(places, declared->name.size())) {
+    for (const Json& range : ranges) {
+      out.push_back(Json::Object{{"uri", uriFor(path)}, {"range", range}});
+    }
   }
   return out;
 }
@@ -206,34 +219,39 @@ Json Document::references(const Json& position, bool withDeclaration) const {
 Json Document::renameable(const Json& position) const {
   Word word = wordAt(position);
   const Declared* declared = analysis_.declarationOf(word.loc);
-  if (!declared || declared->loc.file != analysis_.file) return {};
+  if (!declared || pathOf(*analysis_.sources[declared->loc.file]).empty()) return {};
   return positions_.range(word.loc);
 }
 
 Json Document::rename(const Json& position, const std::string& name) const {
   const Declared* declared = analysis_.declarationOf(wordAt(position).loc);
   if (!declared) throw Refusal("there is no name here that could be changed");
-  if (declared->loc.file != analysis_.file) {
-    throw Refusal(std::format("'{}' is declared in another file, so rename it there", declared->name));
+  std::string home = pathOf(*analysis_.sources[declared->loc.file]);
+  if (home.empty()) {
+    throw Refusal(std::format("'{}' belongs to the standard library", declared->name));
   }
-  if (declared->kind == Declared::Kind::Module && declared->text.find(" as ") == std::string::npos) {
-    throw Refusal(std::format("'{}' is the name of a file. To call it something else here, write {} as {};",
-                              declared->name, declared->text, name));
+  bool isFile = declared->kind == Declared::Kind::Module;
+  if (isFile && declared->text.find(" as ") == std::string::npos) {
+    throw Refusal(std::format(
+        "'{}' is the name of a file. To call it something else here, write {} as {};",
+        declared->name, declared->text, name));
   }
-  std::vector<Loc> places = placesOf(*declared);
-  if (std::string problem = problemWithRename(source_, workspace_, analysis_, places, name); !problem.empty()) {
-    throw Refusal(problem);
+  Renaming renaming(workspace_, home, *declared);
+  if (std::string problem = renaming.problemWith(name); !problem.empty()) throw Refusal(problem);
+  Json::Object changes;
+  for (const auto& [path, ranges] : rangesOf(renaming.places(), declared->name.size())) {
+    Json::Array edits;
+    for (const Json& range : ranges) {
+      edits.push_back(Json::Object{{"range", range}, {"newText", name}});
+    }
+    changes.push_back({uriFor(path), std::move(edits)});
   }
-  Json::Array edits;
-  for (Loc place : places) {
-    edits.push_back(Json::Object{{"range", positions_.range(place)}, {"newText", name}});
-  }
-  return Json::Object{{"changes", Json::Object{{uri_, std::move(edits)}}}};
+  return Json::Object{{"changes", std::move(changes)}};
 }
 
 Json Document::completion(const Json& position) const {
   Word word = wordAt(position);
-  return completions(source_, workspace_, word.begin, word.end);
+  return completions(path_, workspace_, word.begin, word.end);
 }
 
 }  // namespace loonie::lsp

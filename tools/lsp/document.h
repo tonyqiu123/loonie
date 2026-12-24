@@ -8,6 +8,7 @@
 #include "json.h"
 #include "lsp/analysis.h"
 #include "lsp/positions.h"
+#include "lsp/rename.h"
 #include "lsp/workspace.h"
 #include "source.h"
 
@@ -21,7 +22,8 @@ class Refusal : public std::runtime_error {
 
 class Document {
  public:
-  Document(std::string uri, std::string text, const Workspace& workspace);
+  // The text is the one in the workspace.
+  Document(std::string uri, const Workspace& workspace);
   Document(const Document&) = delete;
   Document& operator=(const Document&) = delete;
 
@@ -45,16 +47,19 @@ class Document {
   };
   // The word that the cursor is in, or right behind.
   Word wordAt(const Json& position) const;
-  // Null for a file that is not on disk, such as those of the standard library.
+  // The same as `uri_` for this file, however the editor has written it.
+  std::string uriFor(const std::string& path) const;
+  // Null for the files of the standard library, which are not on disk.
   Json location(Loc loc) const;
+  // For names of this length, in the words of the protocol.
+  std::map<std::string, std::vector<Json>> rangesOf(const Places& places, size_t length) const;
   // What the program says about it in a comment, or "".
   std::string commentOn(const Declared& declared) const;
-  // Every place in this file with a name for this declaration, in order.
-  std::vector<Loc> placesOf(const Declared& declared) const;
   // Where to show an error, if this file has to do with it.
   std::optional<Loc> inThisFile(const Diagnostic& error) const;
 
   std::string uri_;
+  std::string path_;
   const Workspace& workspace_;
   Source source_;
   Positions positions_;

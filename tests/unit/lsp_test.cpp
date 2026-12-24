@@ -247,7 +247,7 @@ TEST(lsp_rename_refused) {
   CHECK_EQ(renamed("let |a = 1;\n{ let b = 2; print(a, b); }", "b"),
            "there is another 'b', and some places would mean that one");
   CHECK_EQ(renamed("print([1].|equals([2]));", "same"),
-           "'equals' is declared in another file, so rename it there");
+           "'equals' belongs to the standard library");
   CHECK_EQ(renamed("let a = 1 |+ 2;", "b"), "there is no name here that could be changed");
 }
 
@@ -315,7 +315,7 @@ TEST(lsp_completion_of_words) {
 TEST(lsp_uris) {
   CHECK_EQ(lsp::pathOf("file:///a%20b/%C3%A9.loonie"), "/a b/\xc3\xa9.loonie");
   CHECK_EQ(lsp::uriOf("/a b/\xc3\xa9.loonie"), "file:///a%20b/%C3%A9.loonie");
-  CHECK_EQ(lsp::pathOf("untitled:Untitled-1"), "");
+  CHECK_EQ(lsp::pathOf("untitled:Untitled-1"), "untitled:Untitled-1");
 }
 
 TEST(lsp_unknown_requests) {

@@ -96,7 +96,7 @@ const Document* Server::document(const Json& params) {
 void Server::check(const std::string& uri) {
   stale_.erase(uri);
   documents_.erase(uri);
-  auto [entry, _] = documents_.try_emplace(uri, uri, texts_.at(uri), workspace_);
+  auto [entry, _] = documents_.try_emplace(uri, uri, workspace_);
   publish(uri, entry->second.diagnostics());
 }
 
@@ -112,9 +112,8 @@ void Server::publish(const std::string& uri, Json diagnostics) {
 }
 
 void Server::update(const std::string& uri, std::string text) {
-  if (std::string path = pathOf(uri); !path.empty()) workspace_.write(path, text);
-  texts_[uri] = std::move(text);
-  for (const auto& [other, _] : texts_) stale_.insert(other);
+  workspace_.write(pathOf(uri), std::move(text));
+  for (const auto& [other, _] : documents_) stale_.insert(other);
   check(uri);
 }
 
@@ -141,10 +140,9 @@ Json Server::didSave(const Json&) {
 Json Server::didClose(const Json& params) {
   const std::string& uri = params["textDocument"]["uri"].asString();
   workspace_.close(pathOf(uri));
-  texts_.erase(uri);
   documents_.erase(uri);
-  for (const auto& [other, _] : texts_) stale_.insert(other);
   stale_.erase(uri);
+  for (const auto& [other, _] : documents_) stale_.insert(other);
   publish(uri, Json::Array{});
   return {};
 }

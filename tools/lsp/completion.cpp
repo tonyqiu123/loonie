@@ -82,12 +82,13 @@ using Items = std::map<std::string, Json>;
 // What the checker would have suggested for `unknown`, written in place of the word between
 // `begin` and `end`. Nothing if this makes no sense there, as in a comment. A name that is no
 // member of something can also be the one of a module.
-Items suggestions(const Source& source, const Workspace& workspace, size_t begin, size_t end,
+Items suggestions(const std::string& path, const Workspace& workspace, size_t begin, size_t end,
                   const std::string& unknown, bool isMember) {
-  Source changed = source;
-  changed.text.replace(begin, end - begin, unknown);
-  Analysis analysis = analyze(changed, workspace);
-  Loc loc = Positions(changed.text).loc(begin, begin);
+  std::string text = workspace.read(path).text.replace(begin, end - begin, unknown);
+  Workspace changed = workspace;
+  changed.write(path, text);
+  Analysis analysis = analyze(path, changed);
+  Loc loc = Positions(text).loc(begin, begin);
   loc.file = analysis.file;
   auto missing = analysis.uses.missing.find(loc);
   if (missing == analysis.uses.missing.end()) return {};
@@ -104,7 +105,8 @@ Items suggestions(const Source& source, const Workspace& workspace, size_t begin
     }
   }
   for (const auto& [place, declared] : analysis.uses.declarations) {
-    if (isMember || declared.kind != Declared::Kind::Module) continue;
+    bool isModule = declared.kind == Declared::Kind::Module && place.file == analysis.file;
+    if (isMember || !isModule) continue;
     items[declared.name] = item(declared.name, ItemKind::Module, declared.text, '0');
   }
   return items;
@@ -122,16 +124,17 @@ Items standardModules() {
 
 }  // namespace
 
-Json completions(const Source& source, const Workspace& workspace, size_t begin, size_t end) {
-  size_t lineStart = begin == 0 ? 0 : source.text.rfind('\n', begin - 1) + 1;
-  std::string_view line = std::string_view(source.text).substr(lineStart, begin - lineStart);
+Json completions(const std::string& path, const Workspace& workspace, size_t begin, size_t end) {
+  std::string text = workspace.read(path).text;
+  size_t lineStart = begin == 0 ? 0 : text.rfind('\n', begin - 1) + 1;
+  std::string_view line = std::string_view(text).substr(lineStart, begin - lineStart);
   bool isMember = line.ends_with('.');
 
   Items items;
   if (line == "import std.") items = standardModules();
   for (std::string unknown : std::span(kUnknownNames).first(isMember ? 2 : 1)) {
     for (const std::string& ending : endings(line)) {
-      Items found = suggestions(source, workspace, begin, end, unknown + ending, isMember);
+      Items found = suggestions(path, workspace, begin, end, unknown + ending, isMember);
       if (found.empty()) continue;
       items.merge(found);
       break;

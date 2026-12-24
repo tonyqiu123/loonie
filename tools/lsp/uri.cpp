@@ -12,7 +12,7 @@ constexpr std::string_view kFile = "file://";
 }  // namespace
 
 std::string pathOf(std::string_view uri) {
-  if (!uri.starts_with(kFile)) return "";
+  if (!uri.starts_with(kFile)) return std::string(uri);
   uri.remove_prefix(kFile.size());
   std::string path;
   for (size_t i = 0; i < uri.size(); ++i) {

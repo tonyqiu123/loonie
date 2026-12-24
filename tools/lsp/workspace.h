@@ -5,6 +5,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <vector>
 
 #include "source.h"
 
@@ -26,21 +27,21 @@ class Workspace {
   Source sourceOf(const std::string& path, std::string text) const;
   Source read(const std::string& path) const;
 
-  // The file that a program with this one in it starts with. The methods of a type can come
-  // from several files, and only there it is certain that all of them are known. It is this
-  // file itself if no other imports it.
-  const std::string& mainOf(const std::string& path) const;
+  // The files that the programs with this one in them start with, the most important first.
+  // The methods of a type can come from several files, and only a whole program has all of
+  // them. It is this file itself if no other imports it.
+  const std::vector<std::string>& startsOf(const std::string& path) const;
 
  private:
-  std::string findMain(const std::string& path) const;
+  std::vector<std::string> findStarts(const std::string& path) const;
   std::set<std::string> importsOf(const std::string& path) const;
 
   std::string root_;  // with a / at its end
   std::map<std::string, std::string> texts_;
-  mutable std::map<std::string, std::string> mains_;  // what mainOf has found
+  mutable std::map<std::string, std::vector<std::string>> starts_;  // what startsOf has found
 };
 
-// Where the file is, or "" if it is not on disk, as those of the standard library.
+// Where the file is, or "" for those of the standard library, which are not on disk.
 std::string pathOf(const Source& source);
 
 }  // namespace loonie::lsp

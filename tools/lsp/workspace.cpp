@@ -25,8 +25,9 @@ bool isTest(const std::string& path) { return path.ends_with("_test.loonie"); }
 }  // namespace
 
 std::string pathOf(const Source& source) {
-  std::string path = source.directory + source.name.substr(source.name.rfind('/') + 1);
-  return path.starts_with('/') ? path : "";
+  bool isOnDisk = source.directory.starts_with('/');
+  if (!isOnDisk) return source.name.starts_with("std/") ? "" : source.name;
+  return source.directory + source.name.substr(source.name.rfind('/') + 1);
 }
 
 void Workspace::setRoot(std::string folder) {
@@ -38,12 +39,12 @@ void Workspace::write(const std::string& path, std::string text) {
   bool isNew = !texts_.contains(path);
   std::set<std::string> before = isNew ? std::set<std::string>() : importsOf(path);
   texts_[path] = std::move(text);
-  if (isNew || importsOf(path) != before) mains_.clear();
+  if (isNew || importsOf(path) != before) starts_.clear();
 }
 
 void Workspace::close(const std::string& path) {
   texts_.erase(path);
-  mains_.clear();
+  starts_.clear();
 }
 
 Source Workspace::sourceOf(const std::string& path, std::string text) const {
@@ -58,14 +59,14 @@ Source Workspace::read(const std::string& path) const {
   return sourceOf(path, std::string(std::istreambuf_iterator<char>(file), {}));
 }
 
-const std::string& Workspace::mainOf(const std::string& path) const {
-  auto [main, isNew] = mains_.try_emplace(path);
-  if (isNew) main->second = findMain(path);
-  return main->second;
+const std::vector<std::string>& Workspace::startsOf(const std::string& path) const {
+  auto [starts, isNew] = starts_.try_emplace(path);
+  if (isNew) starts->second = findStarts(path);
+  return starts->second;
 }
 
-std::string Workspace::findMain(const std::string& path) const {
-  if (root_.empty() || !path.starts_with(root_)) return path;
+std::vector<std::string> Workspace::findStarts(const std::string& path) const {
+  if (root_.empty() || !path.starts_with(root_)) return {path};
   // An import leads down or sideways, so the start is in the folder of the file or above.
   std::vector<std::string> above;
   for (std::string folder = folderOf(path);; folder = folderOf(folder)) {
@@ -100,9 +101,10 @@ std::string Workspace::findMain(const std::string& path) const {
     imported.merge(reached);
   }
   std::erase_if(starts, [&](const std::string& file) { return imported.contains(file); });
-  if (starts.empty()) return path;
+  if (starts.empty()) return {path};
   // A test may know only a part of the program.
-  return std::ranges::min(starts, {}, [](const std::string& file) { return std::pair(isTest(file), file); });
+  std::ranges::sort(starts, {}, [](const auto& file) { return std::pair(isTest(file), file); });
+  return starts;
 }
 
 std::set<std::string> Workspace::importsOf(const std::string& path) const {

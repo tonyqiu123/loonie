@@ -6,7 +6,7 @@
 
 namespace loonie::lsp {
 
-// "" if it is not a file, as for a text that has not been saved yet.
+// The address itself if it is not a file, as for a text that has not been saved yet.
 std::string pathOf(std::string_view uri);
 std::string uriOf(std::string_view path);
 

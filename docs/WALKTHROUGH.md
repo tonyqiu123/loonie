@@ -459,7 +459,7 @@ the first call.
 
 **16. How do several files become one program?**
 Every file is parsed by itself, and the checker gets them in the order in which they need each
-other ([`Modules::load(const syntax::ImportStmt` src/modules.cpp:65](../src/modules.cpp#L65)). An
+other ([`Modules::load(const syntax::ImportStmt` src/modules.cpp:59](../src/modules.cpp#L59)). An
 imported file has declarations only, so nothing has to run before the main file does. Its
 functions are treated like generic ones that have no type parameters: the body is checked once,
 after all files have declared their names, and it is compiled only if somebody calls it. That is why a program that imports `std.math` for
@@ -693,9 +693,13 @@ tools/format.cpp:664](../tools/format.cpp#L664)). The tests also format programs
 breaks and comments were scattered at random, and format the result again, which must not
 change it.
 
-**47. Why does the language server compile the whole file after every change?**
+**47. Why does the language server compile the whole program after every change?**
 Because it is fast enough. From a change to the new errors it takes 3 ms for a file of 1,100
-lines and 28 ms for one of 11,100 (Apple M4). Reusing parts of an old tree would be faster,
+lines, 28 ms for one of 11,000, and 16 ms for a file of `selfhost/`, a program of 14 files
+(Apple M4). It has to be the whole program: the methods of a type can be in other files than
+the type, so a file on its own would seem to call methods that do not exist. The server looks
+for the file that the program starts with ([`Workspace::findStarts`
+tools/lsp/workspace.cpp:68](../tools/lsp/workspace.cpp#L68)). Reusing parts of an old tree would be faster,
 and it is where such servers get their bugs. One detail matters more: editors count columns
 in UTF-16 units, and the compiler counts bytes ([`class Positions`
 tools/lsp/positions.h:13](../tools/lsp/positions.h#L13)).
@@ -707,13 +711,14 @@ A second search in the server would be a second set of rules for scopes, methods
 variants, and some day the two would disagree. Completion uses the same trick from the other
 side: it puts a name that does not exist at the cursor, and the names that the checker would
 suggest are the ones that can stand there ([`Json completions`
-tools/lsp/completion.cpp:125](../tools/lsp/completion.cpp#L125)).
+tools/lsp/completion.cpp:127](../tools/lsp/completion.cpp#L127)).
 
 **49. Can a rename break a program?**
 Two declarations can end up with the same name, and then the program may still compile and do
 something else. So the server tries the change first and compares what every name stands for
 before and after. If one of them moved to another declaration, it refuses
-([`problemWithRename` tools/lsp/rename.cpp:38](../tools/lsp/rename.cpp#L38)).
+([`Renaming::problemWith` tools/lsp/rename.cpp:64](../tools/lsp/rename.cpp#L64)). It does this
+for every program that has the file, such as a program and its tests.
 
 **50. How does the playground run without a server?**
 The compiler and the VM are compiled to WebAssembly and run in a worker, so an endless loop
