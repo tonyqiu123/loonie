@@ -2,6 +2,7 @@
 
 #include <array>
 #include <format>
+#include <iostream>
 #include <memory>
 
 #include "native/build.h"
@@ -134,11 +135,13 @@ void addNativeStages(Stage& ir, Stage& assembly, const Source& source) {
     ir.add(std::string(pass), std::string(passNote(pass)), "functions", std::move(now.functions),
            now.instructions);
   };
-  auto compiled = native::compileToIr(std::make_shared<const Source>(source), options);
+  Session session({}, std::cout);
+  const Source& program = session.add(source.name, source.text, source.directory);
+  std::unique_ptr<ir::Module> module = native::compileToIr(session, program, options);
   using native::Target;
-  addAssembly(assembly, "arm64", "For Linux on 64-bit ARM.", *compiled.module,
+  addAssembly(assembly, "arm64", "For Linux on 64-bit ARM.", *module,
               native::arm64(Target::System::Linux));
-  addAssembly(assembly, "x86-64", "For Linux on 64-bit Intel and AMD.", *compiled.module,
+  addAssembly(assembly, "x86-64", "For Linux on 64-bit Intel and AMD.", *module,
               native::x64(Target::System::Linux));
 }
 

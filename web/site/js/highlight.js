@@ -3,7 +3,7 @@
 // list with the one in src/syntax/lexer.h.
 
 export const keywords = new Set([
-  "let", "const", "fn", "extern", "struct", "if", "else", "while", "for", "in", "break", "continue", "return",
+  "import", "let", "const", "fn", "extern", "struct", "if", "else", "while", "for", "in", "break", "continue", "return",
   "true", "false", "nil", "enum", "match", "impl", "interface",
 ]);
 

@@ -72,8 +72,9 @@ Block Checker::statements(const syntax::Block& stmts) {
     if (std::holds_alternative<syntax::ImplStmt>(stmt->node)) continue;
     if (std::holds_alternative<syntax::InterfaceStmt>(stmt->node)) continue;
     if (std::holds_alternative<syntax::ConstStmt>(stmt->node)) continue;
+    if (std::holds_alternative<syntax::ImportStmt>(stmt->node)) continue;
     const auto* fn = std::get_if<syntax::FnStmt>(&stmt->node);
-    if (fn && (fn->function->isExtern || !fn->function->typeParams.empty())) continue;
+    if (fn && (fn->function->isExtern || declared_.contains(fn->function.get()))) continue;
     result.push_back(std::make_unique<Stmt>(Stmt{stmt->loc, stmt->range, std::move(node)}));
   }
   return result;
@@ -308,8 +309,8 @@ StmtNode Checker::check(const syntax::ContinueStmt&, const syntax::Stmt& s) {
 StmtNode Checker::check(const syntax::FnStmt& n, const syntax::Stmt&) {
   const syntax::Function& fn = *n.function;
   if (fn.isExtern) return BlockStmt{};
-  if (!fn.typeParams.empty()) {
-    checkBody(declarations_[declared_.at(&fn)]);
+  if (auto generic = declared_.find(&fn); generic != declared_.end()) {
+    checkBody(declarations_[generic->second]);
     return BlockStmt{};
   }
   // Top-level functions already have a symbol. A nested one is declared before
@@ -321,7 +322,8 @@ StmtNode Checker::check(const syntax::FnStmt& n, const syntax::Stmt&) {
   return FnStmt{function(fn, symbol->type->params, symbol->type->returnType), symbol};
 }
 
-// See declareTypes and declareInterfaces.
+// See declareImports, declareTypes and declareInterfaces.
+StmtNode Checker::check(const syntax::ImportStmt&, const syntax::Stmt&) { return BlockStmt{}; }
 StmtNode Checker::check(const syntax::StructStmt&, const syntax::Stmt&) { return BlockStmt{}; }
 StmtNode Checker::check(const syntax::EnumStmt&, const syntax::Stmt&) { return BlockStmt{}; }
 StmtNode Checker::check(const syntax::InterfaceStmt&, const syntax::Stmt&) { return BlockStmt{}; }

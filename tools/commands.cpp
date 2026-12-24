@@ -49,7 +49,10 @@ std::optional<Source> readSource(const std::string& path) {
     std::cerr << "cannot open " << path << "\n";
     return {};
   }
-  return Source{path.substr(path.find_last_of('/') + 1), {std::istreambuf_iterator<char>(file), {}}};
+  size_t name = path.find_last_of('/') + 1;
+  Source source{path.substr(name), {std::istreambuf_iterator<char>(file), {}}};
+  source.directory = path.substr(0, name);
+  return source;
 }
 
 }  // namespace loonie

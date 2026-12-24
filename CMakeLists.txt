@@ -27,10 +27,15 @@ if(LOONIE_SANITIZE)
   add_link_options(-fsanitize=address,undefined)
 endif()
 
-# The prelude is Loonie code that is part of the program.
-file(READ std/prelude.loonie LOONIE_PRELUDE)
-configure_file(src/prelude.cpp.in prelude.cpp @ONLY)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS std/prelude.loonie)
+# The standard library is Loonie code that is part of the program.
+file(GLOB standard_files CONFIGURE_DEPENDS std/*.loonie)
+foreach(file ${standard_files})
+  cmake_path(GET file STEM name)
+  file(READ ${file} text)
+  string(APPEND LOONIE_STANDARD_FILES "    {\"${name}\", R\"loonie(${text})loonie\"},\n")
+endforeach()
+configure_file(src/standard_library.cpp.in standard_library.cpp @ONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${standard_files})
 
 add_library(loonie_core STATIC
   src/source.cpp src/diagnostics.cpp src/operators.cpp src/runtime_error.cpp src/value.cpp
@@ -42,7 +47,7 @@ add_library(loonie_core STATIC
   src/check/types.cpp src/check/methods.cpp src/check/inference.cpp src/check/patterns.cpp src/check/match.cpp
   src/check/decision.cpp src/check/lower_match.cpp src/check/interfaces.cpp
   src/check/operators.cpp
-  ${CMAKE_CURRENT_BINARY_DIR}/prelude.cpp
+  src/check/imports.cpp src/modules.cpp ${CMAKE_CURRENT_BINARY_DIR}/standard_library.cpp
   src/types.cpp src/tree.cpp src/optimizer.cpp
   src/bytecode.cpp src/compile/functions.cpp src/compile/statements.cpp
   src/compile/expressions.cpp src/peephole.cpp

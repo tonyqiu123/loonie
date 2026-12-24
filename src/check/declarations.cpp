@@ -21,19 +21,22 @@ std::string_view kindOf(const syntax::EnumStmt* enumeration) {
 
 }  // namespace
 
-Block Checker::check(syntax::Block block, Diagnostics& diagnostics) {
+Block Checker::check(syntax::Block block, const std::vector<int>& imports,
+                     Diagnostics& diagnostics) {
   const syntax::Block& program = programs_.emplace_back(std::move(block));
   diagnostics_ = &diagnostics;
   functions_.clear();
   declared_.clear();
   newCopies_.clear();
   reachable_ = true;
+  declareImports(program, imports);
   declareInterfaces(program);
   declareTypes(program);
   declareInterfaceFunctions();
   declareFunctions(program);
   declareConstants(program);
   Block script = statements(program);
+  if (isModule_) return {};
   Block result = copies();
   types_.finish();
   std::ranges::move(script, std::back_inserter(result));
@@ -52,11 +55,19 @@ std::shared_ptr<const Checker::Names> Checker::namesSoFar() {
   return namesSoFar_;
 }
 
+void Checker::restore(Names names) {
+  names_ = std::move(names);
+  namesSoFar_.reset();
+}
+
 void Checker::addPrelude(syntax::Block program, Diagnostics& diagnostics) {
   preludeFile_ = program.front()->loc.file;
-  check(std::move(program), diagnostics);
+  isModule_ = isStandard_ = true;
+  check(std::move(program), {}, diagnostics);
+  isModule_ = isStandard_ = false;
   option_ = names_.types.at("Option");
   result_ = names_.types.at("Result");
+  prelude_ = names_;
 }
 
 // The names of structs and enums first and what is inside second, so that they can refer
@@ -74,7 +85,7 @@ void Checker::declareTypes(const syntax::Block& program) {
       continue;
     }
     const Declaration* other = typeNamed(name);
-    if (other && other->loc.file != preludeFile_ && !repl_) {
+    if (other && !canReplace(other->loc) && !repl_) {
       error({Code::AlreadyDeclared, loc,
              std::format("{} '{}' is already declared", structure ? "struct" : "enum", name), "",
              {{other->loc, "first declared here"}}});
@@ -147,7 +158,7 @@ void Checker::declareFunctions(const syntax::Block& program) {
       const syntax::Function& function = *fn->function;
       if (function.isExtern) {
         declareExtern(function);
-      } else if (function.typeParams.empty()) {
+      } else if (function.typeParams.empty() && !isModule_) {
         functions_[&function] = declare(function.name, signature(function), Symbol::Kind::Function);
       } else {
         declareGenericFunction(function);
@@ -160,7 +171,7 @@ void Checker::declareFunctions(const syntax::Block& program) {
 
 void Checker::declareExtern(const syntax::Function& fn) {
   int number = libraryNumber(fn.name.text);
-  if (fn.name.loc.file != preludeFile_ || number < 0) {
+  if (!isStandard_ || number < 0) {
     error({Code::NotExternal, fn.name.loc,
            "only the standard library can declare external functions",
            "the compiler has to know what is behind them"});
@@ -174,12 +185,16 @@ Symbol* Checker::declare(const syntax::Ident& name, const Type* type, Symbol::Ki
   Scope& scope = topLevel ? names_.variables : scopes_.back();
   if (topLevel) namesSoFar_.reset();
   const Declaration* other = typeNamed(name.text);
-  if (other && other->loc.file != preludeFile_) {
+  if (names_.imports.contains(name.text) && !repl_) {
+    error({Code::AlreadyDeclared, name.loc,
+           std::format("'{}' is already the name of an import", name.text),
+           std::format("give the import another name, as in import {} as other;", name.text)});
+  } else if (other && !canReplace(other->loc)) {
     error({Code::AlreadyDeclared, name.loc,
            std::format("'{}' is already the name of {}", name.text, kindOf(other->enumeration)), "",
            {{other->loc, "declared here"}}});
   } else if (auto found = scope.find(name.text); found != scope.end() && !(repl_ && topLevel) &&
-             !found->second->type->hasError && found->second->loc.file != preludeFile_) {
+             !found->second->type->hasError && !canReplace(found->second->loc)) {
     error({Code::AlreadyDeclared, name.loc,
            std::format("'{}' is already declared in this scope", name.text), "",
            {{found->second->loc, "first declared here"}}});
@@ -213,14 +228,26 @@ Symbol* Checker::lookup(const std::string& name) {
   return symbol;
 }
 
-ExprPtr Checker::undefined(const syntax::Expr& e, const std::string& name) {
-  if (const Declaration* decl = typeNamed(name)) {
+Symbol* Checker::lookup(const syntax::Name& name) {
+  if (name.module.empty()) return lookup(name.name);
+  const Scope& names = namesIn(name.module).variables;
+  auto found = names.find(name.name);
+  return found == names.end() ? nullptr : found->second;
+}
+
+ExprPtr Checker::undefined(const syntax::Expr& e, const syntax::Name& n) {
+  std::string name = n.module.empty() ? n.name : n.module + "." + n.name;
+  if (const Declaration* decl = typeNamed(n.name, n.module)) {
     std::string help = decl->structure
                            ? std::format("create one with {}(...)", name)
                            : std::format("name a variant, as in {}.{}", name,
                                          decl->enumeration->variants[0].name.text);
     return fail(e, {Code::NotAValue, e.loc,
                     std::format("'{}' is {}, not a value", name, kindOf(decl->enumeration)), help});
+  }
+  if (!n.module.empty()) {
+    unknownInModule(e.loc, n.module, n.name);
+    return makeExpr(e, types_.errorType, NilLit{});
   }
   if (builtinNamed(name)) {
     return fail(e, {Code::NotAValue, e.loc, std::format("builtin '{}' can only be called", name)});

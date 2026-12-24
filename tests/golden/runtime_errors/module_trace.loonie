@@ -1,0 +1,6 @@
+import lib.failing;
+
+fn sum(items: [int]) -> int { return items[0] + failing.third(items); }
+
+print(sum([1, 2, 3]));
+print(sum([1, 2]));

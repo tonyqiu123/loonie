@@ -1,6 +1,7 @@
 #include "library.h"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 
@@ -16,9 +17,32 @@ Value assertTrue(Library&, const Value* args) {
   return Value();
 }
 
+template <double (*function)(double)>
+Value math(Library&, const Value* args) {
+  return Value::ofFloat(function(args[0].asFloat()));
+}
+
+template <double (*function)(double, double)>
+Value math(Library&, const Value* args) {
+  return Value::ofFloat(function(args[0].asFloat(), args[1].asFloat()));
+}
+
 constexpr LibraryFunction kFunctions[] = {
+    // std/prelude.loonie
     {.name = "assert", .run = assertTrue},
     {.name = "panic", .run = panic, .neverReturns = true},
+    // std/math.loonie
+    {.name = "sin", .run = math<std::sin>},
+    {.name = "cos", .run = math<std::cos>},
+    {.name = "tan", .run = math<std::tan>},
+    {.name = "asin", .run = math<std::asin>},
+    {.name = "acos", .run = math<std::acos>},
+    {.name = "atan2", .run = math<std::atan2>},
+    {.name = "exp", .run = math<std::exp>},
+    {.name = "log", .run = math<std::log>},
+    {.name = "pow", .run = math<std::pow>},
+    {.name = "floor", .run = math<std::floor>},
+    {.name = "ceil", .run = math<std::ceil>},
 };
 
 }  // namespace

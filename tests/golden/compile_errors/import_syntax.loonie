@@ -1,0 +1,7 @@
+import "file";
+import a.;
+import std.math as;
+import std.math { };
+let x = 1;
+import std.math;
+fn f() { import std.math; }

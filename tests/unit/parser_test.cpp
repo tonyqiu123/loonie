@@ -148,7 +148,7 @@ TEST(parser_lets_the_repl_skip_the_last_semicolon) {
   Source source{"test", "a; b"};
   CHECK_EQ(errorOf("a; b"), "expected ';' after the expression, found end of file");
   Diagnostics diagnostics;
-  CHECK_EQ(parse(tokenize(source, diagnostics), diagnostics, true).size(), 2u);
+  CHECK_EQ(parseReplInput(tokenize(source, diagnostics), {}, diagnostics).size(), 2u);
   CHECK(diagnostics.empty());
 }
 

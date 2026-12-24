@@ -91,6 +91,17 @@ TEST(vm_keeps_methods_between_repl_entries) {
   CHECK_EQ(repl.enter("four(1)"), "error: int does not fit Twice, which 'four' needs");
 }
 
+TEST(vm_imports_at_any_time_in_the_repl) {
+  Repl repl;
+  CHECK_EQ(repl.enter("let x = 1;"), "");
+  CHECK_EQ(repl.enter("import std.math { gcd };"), "");
+  CHECK_EQ(repl.enter("math.gcd(12, 18)"), "6\n");
+  CHECK_EQ(repl.enter("gcd(4, y)"), "error: undefined name 'y'");
+  CHECK_EQ(repl.enter("gcd(4, x)"), "1\n");
+  CHECK_EQ(repl.enter("import std.moth;"), "error: the standard library has no 'std.moth'");
+  CHECK_EQ(repl.enter("print(math.floor(2.5))"), "2.0\n");
+}
+
 TEST(vm_reports_the_whole_call_chain) {
   std::ostringstream out;
   Session session({}, out);

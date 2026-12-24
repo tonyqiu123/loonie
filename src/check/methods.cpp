@@ -73,7 +73,7 @@ bool Checker::canDeclareMethod(const syntax::Function& fn, const Type* self) {
   for (int number : names_.methods[fn.name.text]) {
     const Declaration& other = declarations_[number];
     // A program can have its own version of what the prelude has, and a REPL a newer one.
-    if (repl_ || other.loc.file == preludeFile_ || !overlap(other.self, self)) continue;
+    if (repl_ || canReplace(other.loc) || !overlap(other.self, self)) continue;
     error({Code::AlreadyDeclared, fn.name.loc,
            std::format("{} already has a function '{}'", self->name, fn.name.text), "",
            {{other.loc, "first declared here"}}});
@@ -121,23 +121,22 @@ ExprPtr Checker::callMethod(int number, std::vector<ExprPtr> args, const syntax:
                   Call{Call::Target::TopLevelFunction, std::move(function), std::move(args)});
 }
 
-// `type` is how the program calls it now. In a REPL a newer type can have the same name.
-bool Checker::isOwner(const Declaration& method, const std::string& type) const {
-  int number = method.self->declaration;
-  if (number < 0) return method.self->name == type;
-  auto found = visible_->types.find(type);
-  return found != visible_->types.end() && found->second == number;
-}
-
 // The function in Stack.new(), if `type` is a type.
-std::optional<Checker::Callee> Checker::functionOf(const std::string& type,
+std::optional<Checker::Callee> Checker::functionOf(const syntax::Name& type,
                                                    const syntax::Ident& name) {
+  const Names& names = namesIn(type.module);
+  auto declared = names.types.find(type.name);
+  bool isDeclared = declared != names.types.end();
+  auto isOwner = [&](const Type* self) {
+    if (self->declaration >= 0) return isDeclared && self->declaration == declared->second;
+    return self->name == type.name && type.module.empty();
+  };
   std::set<std::string> known;
   bool isMethod = false;
   for (const auto& [other, numbers] : visible_->methods) {
     for (auto number = numbers.rbegin(); number != numbers.rend(); ++number) {
       const Declaration& decl = declarations_[*number];
-      if (!isOwner(decl, type)) continue;
+      if (!isOwner(decl.self)) continue;
       if (decl.function->hasSelf) {
         isMethod |= other == name.text;
         continue;
@@ -146,14 +145,14 @@ std::optional<Checker::Callee> Checker::functionOf(const std::string& type,
       known.insert(other);
     }
   }
-  if (!typeNamed(type)) return std::nullopt;
+  if (!isDeclared) return std::nullopt;
   if (isMethod) {
     error({Code::NotAValue, name.loc,
            std::format("'{}' is a method, so it needs an object", name.text),
            std::format("call it as value.{}(...)", name.text)});
   } else {
     error({Code::UnknownField, name.loc,
-           std::format("'{}' has no function '{}'", type, name.text), suggest(name.text, known)});
+           std::format("'{}' has no function '{}'", type.name, name.text), suggest(name.text, known)});
   }
   return Callee{-1};
 }

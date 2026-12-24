@@ -105,6 +105,7 @@ error[E301]: argument 1 of 'half' must be float, but this is int
 - Methods for every type, `impl<T> Stack<T> { fn push(self, item: T) { ... } }`, and interfaces
   that say what a type parameter must have, `fn largest<T: Ordered>(items: [T]) -> T?`. The
   comparison operators work on every type with the right methods.
+- Programs in several files with `import`, and a standard library written in Loonie.
 - Enums with values inside, `enum Shape { Circle(float), Rect(float, float) }`, and `match` with
   nested patterns. It has to cover every value. `if let`, `while let` and `let ... else` test
   one pattern.

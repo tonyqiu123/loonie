@@ -39,17 +39,27 @@ class Checker {
   Checker(TypeTable& types, bool repl) : types_(types), repl_(repl) {}
 
   // The result can be compiled only if nothing was reported. The checker keeps the
-  // program, because later ones can use its generic functions.
-  Block check(syntax::Block program, Diagnostics& diagnostics);
+  // program, because later ones can use its generic functions. `imports` has the numbers
+  // from addModule() for the imports of the program, in their order.
+  Block check(syntax::Block program, const std::vector<int>& imports, Diagnostics& diagnostics);
+
+  // Checks a file that others import, and returns its number. Only a file of the standard
+  // library can have external functions.
+  int addModule(syntax::Block program, const std::vector<int>& imports, bool isStandard,
+                Diagnostics& diagnostics);
+
+  // Checks declarations that every program can use, and that it can replace.
+  void addPrelude(syntax::Block program, Diagnostics& diagnostics);
 
   using Scope = std::unordered_map<std::string, Symbol*>;
   // What a call can name: a generic function, a struct, or a variant of an enum.
   struct Callee {
     int declaration;  // its number in declarations_
     int variant = 0;
+    bool operator==(const Callee&) const = default;
   };
 
-  // The names known at the top level. Saving and restoring them undoes a
+  // The names known at the top level of a file. Saving and restoring them undoes a
   // program that failed to compile.
   struct Names {
     Scope variables;  // and functions
@@ -58,12 +68,12 @@ class Checker {
     std::unordered_map<std::string, std::vector<Callee>> variants;
     std::unordered_map<std::string, std::vector<int>> methods;  // all functions in impls
     std::unordered_map<std::string, int> interfaces;
+    std::map<std::string, std::shared_ptr<const Names>> imports;
   };
   const Names& names() const { return names_; }
-  void restore(Names names) { names_ = std::move(names); }
-
-  // Checks declarations that every program can use, and that it can replace.
-  void addPrelude(syntax::Block program, Diagnostics& diagnostics);
+  void restore(Names names);
+  // What the imports so far are called.
+  std::set<std::string> imported() const;
 
  private:
   using Types = std::vector<const Type*>;
@@ -107,6 +117,17 @@ class Checker {
   // Reports the error and returns an expression with the error type.
   ExprPtr fail(const syntax::Expr& e, Diagnostic diagnostic);
 
+  // Imports (imports.cpp)
+  void declareImports(const syntax::Block& program, const std::vector<int>& numbers);
+  void useWithoutModule(const syntax::Ident& ident, const std::string& module);
+  void unknownInModule(Loc loc, const std::string& module, const std::string& name);
+  // What a file gives to those that import it.
+  Names exports(int file) const;
+  // The names of a module, or for "" the ones that are visible here.
+  const Names& namesIn(const std::string& module) const;
+  // Whether a program may declare this name although it stands for something already.
+  bool canReplace(Loc declared) const { return declared.file == preludeFile_; }
+
   // Declarations (declarations.cpp)
   void declareTypes(const syntax::Block& program);
   void declareConstants(const syntax::Block& program);
@@ -117,11 +138,12 @@ class Checker {
   // A variable that the program does not name.
   Symbol* newSymbol(std::string name, const Type* type, Symbol::Kind kind, Loc loc);
   Symbol* lookup(const std::string& name);
+  Symbol* lookup(const syntax::Name& name);
   std::shared_ptr<const Names> namesSoFar();
-  ExprPtr undefined(const syntax::Expr& e, const std::string& name);
+  ExprPtr undefined(const syntax::Expr& e, const syntax::Name& name);
 
   // Types (types.cpp)
-  const Declaration* typeNamed(const std::string& name) const;
+  const Declaration* typeNamed(const std::string& name, const std::string& module = "") const;
   void declareFields(const std::vector<syntax::Param>& fields, Type& type);
   void declareVariants(const std::vector<syntax::EnumStmt::Variant>& variants, Type& type);
   const Type* typeCopy(int number, const Types& args, Loc loc);
@@ -146,8 +168,7 @@ class Checker {
   int methodOf(const Type* self, const std::string& name);
   // A call that the program does not write out. The object is the first argument.
   ExprPtr callMethod(int number, std::vector<ExprPtr> args, const syntax::Expr& e);
-  std::optional<Callee> functionOf(const std::string& type, const syntax::Ident& name);
-  bool isOwner(const Declaration& method, const std::string& type) const;
+  std::optional<Callee> functionOf(const syntax::Name& type, const syntax::Ident& name);
   ExprPtr fieldOf(ExprPtr object, const syntax::Field& n, const syntax::Expr& e, bool isCall);
 
   // Interfaces (interfaces.cpp)
@@ -172,7 +193,7 @@ class Checker {
 
   // Calls of declarations, and which copy they need (inference.cpp)
   std::optional<Callee> calleeOf(const syntax::Expr& e, const Type* expected);
-  std::optional<Callee> variantNamed(const syntax::Expr& e, const std::string& name,
+  std::optional<Callee> variantNamed(const syntax::Expr& e, const syntax::Name& name,
                                      const Type* expected);
   std::optional<Callee> variantOf(int number, const syntax::Ident& name);
   const std::string& nameOf(Callee callee) const;
@@ -196,6 +217,7 @@ class Checker {
   Block block(const syntax::Block& stmts);
   // The body of a `for`, which may run zero times.
   Block loopBody(const syntax::Block& stmts);
+  StmtNode check(const syntax::ImportStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::LetStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::ConstStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::AssignStmt& n, const syntax::Stmt& s);
@@ -299,6 +321,11 @@ class Checker {
   std::unordered_map<const Type*, std::vector<int>> bounds_;  // interfaces of type parameters
   std::set<std::pair<const Type*, int>> asking_;              // what fitsInterface() is asking
   int preludeFile_ = -1;
+  Names prelude_;  // what every file starts with
+  std::vector<std::shared_ptr<const Names>> modules_;
+  // About the file being checked. In a module, functions get compiled only if somebody
+  // uses them.
+  bool isModule_ = false, isStandard_ = false;
   // Option and Result from the prelude, or -1.
   int option_ = -1, result_ = -1;
   TypeNames typeNames_;

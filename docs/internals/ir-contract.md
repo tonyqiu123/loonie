@@ -20,7 +20,10 @@ The `Block` that `Session::analyze` returns, after the checker and the tree opti
    `Call::callee` is null for a builtin, for a library function and for a new struct, whose
    type is `Expr::type`.
 4. Types are unique, so comparing pointers compares types.
-5. A `Loc` is enough to find the source line. `Loc::file` is a number in `Program::sources`.
+5. A `Loc` is enough to find the source line. `Loc::file` is a number in `Program::sources`. One
+   program has positions from several files: its own, the imported ones and the prelude. An
+   imported function arrives as a top-level `FnStmt` in front of the program's own statements,
+   and only if somebody uses it.
 6. `Symbol::global` and `Symbol::slot` belong to the bytecode compiler. The native back end
    keeps its own tables and never writes to the tree.
 

@@ -1,0 +1,20 @@
+// Made from the files in std/ by CMake.
+#include "standard_library.h"
+
+#include <algorithm>
+
+namespace loonie {
+namespace {
+
+constexpr StandardFile kFiles[] = {
+@LOONIE_STANDARD_FILES@};
+
+}  // namespace
+
+std::span<const StandardFile> standardFiles() { return kFiles; }
+
+std::string_view standardText(std::string_view name) {
+  return std::ranges::find(kFiles, name, &StandardFile::name)->text;
+}
+
+}  // namespace loonie

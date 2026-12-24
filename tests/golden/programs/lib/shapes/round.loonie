@@ -1,0 +1,20 @@
+// Imported by several_files.loonie, and imports a file from the folder above.
+import units { Length, meters };
+
+const PI = 3.0;
+
+enum Round { Circle(Length), Ball(Length) }
+
+impl Round {
+  fn area(self) -> float {
+    return match self {
+      Circle(r) => PI * _square(r),
+      Ball(r) => 4.0 * PI * _square(r),
+    };
+  }
+}
+
+fn unit() -> Round { return Circle(meters(1.0)); }
+
+// Only for this file.
+fn _square(x: Length) -> float { return x.value * x.value; }

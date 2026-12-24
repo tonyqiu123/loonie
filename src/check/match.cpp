@@ -35,7 +35,7 @@ ExprPtr Checker::infer(const syntax::Match& n, const syntax::Expr& e, const Type
 bool Checker::neverReturns(const syntax::Expr& e) {
   const auto* call = std::get_if<syntax::Call>(&e.node);
   const auto* name = call ? std::get_if<syntax::Name>(&call->callee->node) : nullptr;
-  const Symbol* symbol = name ? lookup(name->name) : nullptr;
+  const Symbol* symbol = name ? lookup(*name) : nullptr;
   return symbol && symbol->kind == Symbol::Kind::Library &&
          libraryFunctions()[symbol->library].neverReturns;
 }

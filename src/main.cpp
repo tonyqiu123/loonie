@@ -102,16 +102,16 @@ struct NativeJob {
   native::BuildOptions options;
 };
 
-int runNative(std::shared_ptr<const Source> source, NativeJob job, const Options& options) {
+int runNative(Session& session, const Source& source, NativeJob job, const Options& options) {
   if (job.dumpIr) {
     job.options.passes.observer = [](std::string_view pass, const ir::Module& module) {
       std::cout << "; after " << pass << "\n" << ir::dump(module) << "\n";
     };
-    native::compileToIr(std::move(source), job.options);
+    native::compileToIr(session, source, job.options);
     return kOk;
   }
   std::string assembly =
-      native::compileToAssembly(std::move(source), job.options, native::hostTarget()).text();
+      native::compileToAssembly(session, source, job.options, native::hostTarget()).text();
   if (job.dumpAssembly) {
     std::cout << assembly;
     return kOk;
@@ -200,13 +200,9 @@ int main(int argc, char** argv) {
   if (!file) return kNoInput;
 
   Session session(options, std::cout);
-  const Source& source = session.add(file->name, file->text);
+  const Source& source = session.add(file->name, file->text, file->directory);
   try {
-    if (useNative) {
-      job.options.foldConstants = options.foldConstants;
-      job.options.removeDeadCode = options.removeDeadCode;
-      return runNative(session.program().sources[source.file], job, options);
-    }
+    if (useNative) return runNative(session, source, job, options);
     if (showTree) {
       std::cout << dumpTree(session.analyze(source));
     } else if (showBytecode) {

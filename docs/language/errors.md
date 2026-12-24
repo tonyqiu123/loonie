@@ -375,6 +375,56 @@ error[E209]: only the standard library can declare external functions
   = help: the compiler has to know what is behind them
 ```
 
+## E210: a file that is not there
+
+```loonie
+import geometri;
+import std.maths;
+```
+
+```output
+error[E210]: there is no file 'geometri.loonie'
+ --> example.loonie:1:8
+  |
+1 | import geometri;
+  |        ^~~~~~~~
+  = help: it is looked for next to this file and in the folders above
+
+error[E210]: the standard library has no 'std.maths'
+ --> example.loonie:2:12
+  |
+2 | import std.maths;
+  |            ^~~~~
+  = help: did you mean 'std.math'?
+```
+
+## E211: files that import each other
+
+The names of a file are known before those of the files that import it, so there has to be an
+order. If `a.loonie` imports `b.loonie`, then `b.loonie` cannot import `a.loonie`:
+
+```
+error[E211]: 'a' imports itself, maybe through other files
+ --> b.loonie:1:8
+  |
+1 | import a;
+  |        ^
+  = help: move what both need into a file of its own
+```
+
+## E212: a statement in an imported file
+
+Only the file that is started runs. The others declare functions, types and constants:
+
+```
+error[E212]: an imported file can only declare things
+ --> settings.loonie:1:5
+  |
+1 | let verbose = false;
+  |     ^~~~~~~
+  = help: put this into a function, or into the file that you start
+```
+
 ## E301: the wrong type
 
 ```loonie

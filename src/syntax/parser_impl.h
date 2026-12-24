@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <format>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -13,10 +14,12 @@ namespace loonie::syntax {
 
 class Parser {
  public:
-  Parser(std::vector<Token> tokens, Diagnostics& diagnostics, bool lastSemicolonOptional)
+  Parser(std::vector<Token> tokens, std::set<std::string> imported, bool repl,
+         Diagnostics& diagnostics)
       : tokens_(std::move(tokens)),
-        diagnostics_(diagnostics),
-        lastSemicolonOptional_(lastSemicolonOptional) {}
+        repl_(repl),
+        imported_(std::move(imported)),
+        diagnostics_(diagnostics) {}
 
   Block program();
 
@@ -49,6 +52,8 @@ class Parser {
   bool accept(Tok kind);
   Token expect(Tok kind, std::string_view where);
   Ident identifier(std::string_view where);
+  // The name of a declaration that can be in an imported file.
+  Path path(std::string_view where);
   void semicolon(std::string_view after);
   std::string found() const;
 
@@ -68,6 +73,7 @@ class Parser {
   // Statements
   Block block();
   StmtPtr statement(bool topLevel);
+  StmtPtr importStatement();
   StmtPtr letStatement();
   StmtPtr letElseStatement();
   StmtPtr letElseRest(Position start, Loc loc, Pattern pattern, ExprPtr init);
@@ -117,8 +123,10 @@ class Parser {
   std::string unescape(const Token& token, size_t from, size_t to, bool hasHoles);
 
   std::vector<Token> tokens_;
+  bool repl_;
+  std::set<std::string> imported_;  // the names of the imports so far
+  bool canImport_ = true;           // only at the start of the file
   Diagnostics& diagnostics_;
-  bool lastSemicolonOptional_;
   size_t pos_ = 0;
   int nesting_ = 0;
   Position lastError_{0, 0};
