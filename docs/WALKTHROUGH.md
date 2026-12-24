@@ -701,11 +701,14 @@ rounding is so small that the result is right for every 64-bit number. Adding 1 
 numbers makes it round towards zero.
 
 **44. Why is native code slower than C in some benchmarks?**
-Mostly not because of the instructions in the loop, but because of what the language
-promises. A string never changes, so adding a character is a call that makes a new object,
-where C stores a byte. The [benchmark
-page](https://tonyqiu123.github.io/loonie/benchmarks.html) has the reasons one by one, and
-each was checked by changing the C program.
+Partly because of the instructions: clang computes two numbers of `nbody` with one vector
+instruction, and Loonie has none. Partly because of what the language promises: a string never
+changes, so adding a character makes a new object where C stores a byte. If a loop
+only appends to a string and reads its bytes or its length, and never uses an older version
+again, nobody can see the difference, and the compiler writes into one buffer
+([`canBeBuilt` src/opt/strings.cpp:64](../src/opt/strings.cpp#L64)). The
+[benchmark page](https://tonyqiu123.github.io/loonie/benchmarks.html) says which reasons were
+checked by changing the C program, and which gaps are not explained yet.
 
 ## Tools
 
