@@ -40,10 +40,12 @@ Run CellBlock::nextRun(char* from) {
 Run Space::nextRun() {
   while (current_ < blocks_.size()) {
     CellBlock* block = blocks_[current_];
-    Run run = block->nextRun(position_ ? position_ : block->begin());
-    if (run.next < run.end) {
-      position_ = run.end;
-      return run;
+    if (block->hasRoom()) {
+      Run run = block->nextRun(position_ ? position_ : block->begin());
+      if (run.next < run.end) {
+        position_ = run.end;
+        return run;
+      }
     }
     ++current_;
     position_ = nullptr;

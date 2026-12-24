@@ -294,6 +294,19 @@ TEST(heap_uses_freed_cells_again) {
   CHECK(f.heap.stats().peakBytes <= 2 << 20);
 }
 
+TEST(heap_collects_less_often_with_more_alive) {
+  auto collectionsWith = [](int alive) {
+    Fixture f;
+    for (int i = 0; i < alive; ++i) f.roots.push_back(f.heap.newCell(Value::ofInt(i), false));
+    f.heap.collect();
+    size_t before = f.heap.stats().collections;
+    for (int i = 0; i < 4000000; ++i) f.heap.newCell(Value::ofInt(i), false);  // 64 MB
+    return f.heap.stats().collections - before;
+  };
+  CHECK(collectionsWith(0) > 50);         // one for every MB
+  CHECK_EQ(collectionsWith(500000), 2u);  // 8 MB are alive, so one for every 24 MB
+}
+
 TEST(heap_gives_large_objects_memory_of_their_own) {
   Fixture f;
   ArrayObject* array = f.heap.newArray(ItemKind::Word);

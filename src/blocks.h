@@ -51,6 +51,9 @@ class CellBlock {
   }
   void clearMarks();
   size_t markedCells() const { return markedCells_; }
+  // Whether to look for free cells here. In a block that is mostly in use, they are few and
+  // far between, and finding them costs more than they are worth.
+  bool hasRoom() const { return markedCells_ * cellSize_ <= kBytes / 4 * 3; }
 
   // The first cells without a mark at or after `from`, or an empty run.
   Run nextRun(char* from);

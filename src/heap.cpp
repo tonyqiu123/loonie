@@ -226,9 +226,12 @@ void Heap::makeRoom(uint64_t bytes) {
 
 // How much may be in use before the next collection, if `live` is in use now.
 size_t Heap::limitFor(size_t live) const {
-  // Waiting until the heap has doubled keeps the total marking work in proportion to
-  // the amount allocated.
-  size_t limit = std::max(kFirstCollection, live * 2);
+  // A collection takes time for everything that is alive. So the more that is, the more
+  // new objects there should be between two of them: then the work for one new object stays
+  // the same, however large the heap is. Three times as much is three times cheaper than
+  // once, but only while the heap is small does nobody miss the memory.
+  size_t room = std::max({kLeastRoom, live, std::min(live * 3, kRoomForSmallHeaps)});
+  size_t limit = live + room;
   if (limit <= options_.maxBytes) return limit;
   // Go a little over the maximum rather than collect for every few bytes near it.
   return std::max(options_.maxBytes, live + options_.maxBytes / 32);

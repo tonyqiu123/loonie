@@ -207,7 +207,11 @@ class Heap {
   Object* allocate(size_t bytes, Object header);
 
  private:
-  static constexpr size_t kFirstCollection = 1 << 20;  // 1 MiB
+  // How much new objects may take between two collections, see limitFor(). The least is what
+  // fits into the caches of most processors: a program that keeps little is faster if it
+  // uses the same memory again and again than with fresh memory.
+  static constexpr size_t kLeastRoom = size_t{1} << 20;
+  static constexpr size_t kRoomForSmallHeaps = size_t{32} << 20;
   // Shorter results of newConcat and newSlice are copied and share nothing.
   static constexpr int64_t kSmallestBuffer = 64;
 
