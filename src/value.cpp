@@ -1,0 +1,14 @@
+#include "value.h"
+
+#include <format>
+
+namespace loonie {
+
+std::string floatToString(double value) {
+  std::string text = std::format("{}", value);  // the shortest text that reads back the same
+  // Keep a whole float recognizable: 2.0 and not 2.
+  if (text.find_first_not_of("-0123456789") == std::string::npos) text += ".0";
+  return text;
+}
+
+}  // namespace loonie

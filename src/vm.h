@@ -3,31 +3,13 @@
 
 #include <memory>
 #include <ostream>
-#include <stdexcept>
-#include <string>
 #include <vector>
 
 #include "bytecode.h"
 #include "heap.h"
+#include "runtime_error.h"
 
 namespace loonie {
-
-// A run-time error with the calls that led to it, innermost first.
-class RuntimeError : public std::runtime_error {
- public:
-  struct Entry {
-    std::string function;
-    std::shared_ptr<const Source> source;
-    Loc loc;
-  };
-
-  RuntimeError(const std::string& message, std::vector<Entry> trace)
-      : std::runtime_error(message), trace(std::move(trace)) {}
-
-  std::string format() const;
-
-  std::vector<Entry> trace;
-};
 
 class VM {
  public:

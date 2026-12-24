@@ -289,7 +289,7 @@ unknown parameter counts as wrong as a whole. The stages also run one after the 
 syntax has errors, the checker does not start.
 
 **11. Values carry no type at run time. How can that be safe?**
-A `Value` is 64 raw bits ([`class Value` src/value.h:13](../src/value.h#L13)). The checker has proved the
+A `Value` is 64 raw bits ([`class Value` src/value.h:14](../src/value.h#L14)). The checker has proved the
 type of every expression, so the compiler picks `ADD_I` or `ADD_F` and the VM never has
 to ask. The alternatives were a tag next to each value, which doubles its size, or NaN
 boxing, which leaves only about 50 bits for an int.
@@ -304,16 +304,16 @@ an int that happens to look like an address is never followed.
 **13. When does the collector run, and what are its roots?**
 Only right before memory is taken, when the heap would pass a threshold: twice what
 survived the last collection, but at least 1 MiB
-([`Heap::prepare` src/heap.cpp:138](../src/heap.cpp#L138)). The roots are the reference
+([`Heap::prepare` src/heap.cpp:131](../src/heap.cpp#L131)). The roots are the reference
 registers of all active calls, the closures they run, and the globals that hold
-references ([`VM::markRoots` src/vm.cpp:65](../src/vm.cpp#L65)).
+references ([`VM::markRoots` src/vm.cpp:45](../src/vm.cpp#L45)).
 
 **14. Why mark-sweep and not reference counting or a copying collector?**
 Reference counting makes every copy of a reference more expensive, and it needs extra
 work for cycles, such as a list whose tail points at its head. A copying collector makes
 allocation very cheap, but it moves objects, so every pointer in the C++ code would have
 to be updated. Mark-sweep handles cycles and never moves anything; the price is a pause
-that grows with the heap ([`Heap::collect` src/heap.cpp:297](../src/heap.cpp#L297)).
+that grows with the heap ([`Heap::collect` src/heap.cpp:290](../src/heap.cpp#L290)).
 
 **15. What stops the collector from freeing an object that is still being built?**
 The order of steps. A collection can only start before the new object exists, and every
@@ -339,13 +339,13 @@ time, while here the checker decides everything before the program starts.
 **18. How can a local function call itself, when the closure does not exist yet?**
 The function gets its register before its body is compiled, and `CLOSURE` stores the new
 closure in that register before it copies the captures
-([`OP(CLOSURE)` src/vm.cpp:306](../src/vm.cpp#L306)). So the closure finds itself in the register it
+([`OP(CLOSURE)` src/vm.cpp:277](../src/vm.cpp#L277)). So the closure finds itself in the register it
 captures from.
 
 **19. What happens in a call?**
 The new frame's registers start right after the caller's. The `ARGS` words name up to
 three argument registers each, and the VM copies those values to registers 0, 1, 2 and so
-on ([`enter : {` src/vm.cpp:276](../src/vm.cpp#L276)). It sets the other reference registers to nil, so the
+on ([`enter : {` src/vm.cpp:247](../src/vm.cpp#L247)). It sets the other reference registers to nil, so the
 collector never sees leftovers, and pushes a frame with the function, the return address
 and the register for the result. A call to a top-level function names it directly and
 creates no closure.
@@ -360,7 +360,7 @@ nothing at run time.
 
 **21. What does computed goto buy?**
 Every instruction ends with its own jump through a table of label addresses
-([`#define NEXT` src/vm.cpp:117](../src/vm.cpp#L117)), so the branch predictor can learn what
+([`#define NEXT` src/vm.cpp:95](../src/vm.cpp#L95)), so the branch predictor can learn what
 usually follows each opcode. With the `switch` build, clang produced one shared indirect
 jump with a range check; with computed goto it produced 29. Measured on an M4, the
 `switch` build took 21% longer on fib, 18% on spectral_norm, 15% on nbody, and 3% or less
@@ -390,7 +390,7 @@ interpreter, removing dispatches is what pays.
 **25. Why does the folder leave `1 / 0` alone?**
 The program must fail when that line runs, not when it is compiled, and it may never run.
 Folding also has to give exactly the VM's answer, so both use the same functions for
-integer arithmetic ([`wrapAdd` src/value.h:38](../src/value.h#L38)). They
+integer arithmetic ([`wrapAdd` src/value.h:42](../src/value.h#L42)). They
 wrap around on overflow through unsigned numbers, because signed overflow is undefined in
 C++.
 
@@ -400,7 +400,7 @@ quadratic: 30 times slower than CPython at building a string of 200,000 characte
 string is a pointer, a length and an owner, and the bytes can sit in a buffer with room at
 the end. If a string ends exactly where the used part of its buffer ends, the new bytes go
 right behind it, and the result is a new, longer view of the same buffer
-([`Heap::newConcat` src/heap.cpp:175](../src/heap.cpp#L175)). The old string still sees
+([`Heap::newConcat` src/heap.cpp:168](../src/heap.cpp#L168)). The old string still sees
 only its own part, so nobody can notice. If two strings grow from the same start, the
 second one no longer ends at the used part, and it is copied. The price is memory: a short
 string can keep a long buffer alive.
@@ -414,4 +414,4 @@ fuzzer writes random programs that must pass the checker, damages existing ones,
 compares four modes; more than 40,000 programs gave no failure. To test the tests, four bugs
 were put in on purpose: three were caught, and the fourth showed that one root of the
 collector is redundant today, which a comment at
-[`VM::markRoots` src/vm.cpp:65](../src/vm.cpp#L65) now says.
+[`VM::markRoots` src/vm.cpp:45](../src/vm.cpp#L45) now says.

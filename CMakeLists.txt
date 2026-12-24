@@ -22,7 +22,7 @@ if(LOONIE_SANITIZE)
 endif()
 
 add_library(loonie_core STATIC
-  src/source.cpp src/diagnostics.cpp src/operators.cpp
+  src/source.cpp src/diagnostics.cpp src/operators.cpp src/runtime_error.cpp src/value.cpp
   src/syntax/lexer.cpp src/syntax/parse_statements.cpp src/syntax/parse_expressions.cpp
   src/check/declarations.cpp src/check/statements.cpp src/check/expressions.cpp
   src/check/calls.cpp src/check/suggest.cpp

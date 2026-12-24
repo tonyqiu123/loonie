@@ -46,13 +46,6 @@ namespace {
 // Structs can contain themselves, so printing stops at this depth.
 constexpr int kMaxPrintDepth = 4;
 
-std::string floatToString(double value) {
-  std::string text = std::format("{}", value);  // the shortest text that reads back the same
-  // Keep a whole float recognizable: 2.0 and not 2.
-  if (text.find_first_not_of("-0123456789") == std::string::npos) text += ".0";
-  return text;
-}
-
 // With a quote, the text is shown the way a program would write it.
 void appendText(std::string& out, std::string_view text, char quote) {
   if (!quote) {
