@@ -163,6 +163,7 @@ struct Block {
   std::vector<Instr*> instrs;  // phis first, exactly one terminator last
   std::vector<Block*> preds;
   std::vector<Block*> succs;
+  bool isRare = false;  // runs so seldom that calls in it are not worth inlining
 
   Instr* terminator() const { return instrs.back(); }
 };

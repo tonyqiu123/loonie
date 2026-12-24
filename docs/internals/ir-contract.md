@@ -147,7 +147,9 @@ listed program that starts to work fails the test too, so the list can only shri
 | `simplify-cfg` | Removes blocks that nothing reaches, joins those that always follow each other, and skips empty ones. |
 | `gvn` | Simplifies, and computes everything only once. Also forwards what was just stored. |
 | `sccp` | Finds constants and branches that always go the same way, even through loops. |
+| `loop-recursion` | Turns a call of the function itself at its end into a jump, except for one round in a hundred, so that endless recursion still ends in a stack overflow. |
 | `inline` | Copies small functions into their callers, and a small recursive one once into itself. |
+| `loop-rotation` | Moves the test of a loop to its end, with a copy in front. |
 | `scalar-replacement` | Replaces an object by its fields if it never leaves the function. |
 | `jump-threading` | Skips a test for control that comes from where its outcome is known. |
 | `string-building` | Lets a loop that appends to a string write into one buffer, and makes the string at the end. |
