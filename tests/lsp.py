@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Talks to `loonie lsp` through its standard input and output, as an editor does.
+
+The answers themselves are tested in tests/unit/lsp_test.cpp. This is about the process:
+messages in pieces, more than one at a time, broken ones, and how it ends.
+
+  lsp.py LOONIE
+"""
+import json
+import subprocess
+import sys
+
+URI = "file:///test.loonie"
+
+
+def frame(message):
+    body = json.dumps(message, ensure_ascii=False).encode()
+    return b"Content-Length: %d\r\n\r\n" % len(body) + body
+
+
+def request(number, method, **params):
+    return frame({"jsonrpc": "2.0", "id": number, "method": method, "params": params})
+
+
+def notification(method, **params):
+    return frame({"jsonrpc": "2.0", "method": method, "params": params})
+
+
+def read(stream):
+    length = 0
+    while (line := stream.readline().strip()):
+        name, value = line.split(b":")
+        if name.lower() == b"content-length":
+            length = int(value)
+    return json.loads(stream.read(length)) if length else None
+
+
+class Server:
+    def __init__(self, command):
+        self.process = subprocess.Popen([command, "lsp"], stdin=subprocess.PIPE,
+                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+    def send(self, data):
+        self.process.stdin.write(data)
+        self.process.stdin.flush()
+
+    def receive(self):
+        return read(self.process.stdout)
+
+    def finish(self):
+        self.process.stdin.close()
+        return self.process.wait(timeout=10)
+
+
+def expect(condition, value):
+    if not condition:
+        sys.exit(f"unexpected answer: {value}")
+
+
+def main():
+    server = Server(sys.argv[1])
+    server.send(request(1, "initialize", capabilities={}))
+    answer = server.receive()
+    expect(answer["id"] == 1 and answer["result"]["capabilities"]["textDocumentSync"] == 1, answer)
+    server.send(notification("initialized"))
+
+    # In pieces, in the middle of the header, of the text, and of a character.
+    text = 'print("\u00e9\U0001f986" + 1);\n'
+    opened = notification("textDocument/didOpen", textDocument={"uri": URI, "text": text})
+    half = opened.index("\U0001f986".encode()) + 2
+    for piece in (opened[:9], opened[9:half], opened[half:]):
+        server.send(piece)
+    answer = server.receive()
+    [error] = answer["params"]["diagnostics"]
+    expect(error["code"] == "E302" and error["range"]["start"]["character"] == 12, answer)
+
+    # Two at once, the first of which nobody can read.
+    server.send(b"Content-Length: 3\r\n\r\n{x}" + request(2, "textDocument/formatting",
+                                                       textDocument={"uri": URI}))
+    answer = server.receive()
+    expect(answer["id"] == 2 and answer["result"] is None, answer)
+
+    server.send(request(3, "shutdown") + notification("exit"))
+    answer = server.receive()
+    expect(answer == {"jsonrpc": "2.0", "id": 3, "result": None}, answer)
+    expect(server.finish() == 0, "the exit code after a shutdown")
+
+    # An editor that crashed says nothing. The server must not stay.
+    expect(Server(sys.argv[1]).finish() == 1, "the exit code without a shutdown")
+    print("ok")
+
+
+if __name__ == "__main__":
+    main()

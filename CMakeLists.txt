@@ -69,7 +69,9 @@ endif()
 add_library(loonie_tools STATIC
   tools/commands.cpp tools/doc.cpp tools/explain.cpp tools/explain_native.cpp
   tools/fmt_command.cpp tools/format.cpp tools/json.cpp tools/register_use.cpp
-  tools/stage.cpp tools/test_command.cpp tools/walk.cpp)
+  tools/stage.cpp tools/test_command.cpp tools/walk.cpp
+  tools/lsp/connection.cpp tools/lsp/document.cpp tools/lsp/lsp_command.cpp
+  tools/lsp/positions.cpp tools/lsp/server.cpp)
 target_include_directories(loonie_tools PUBLIC tools)
 target_link_libraries(loonie_tools PUBLIC loonie_core)
 
@@ -111,10 +113,11 @@ add_executable(unit_tests
   tests/unit/checker_test.cpp tests/unit/optimizer_test.cpp tests/unit/compiler_test.cpp
   tests/unit/heap_test.cpp tests/unit/ir_test.cpp tests/unit/vm_test.cpp
   tests/unit/your_turn_test.cpp
-  tests/unit/json_test.cpp tests/unit/explain_test.cpp tests/unit/format_test.cpp)
+  tests/unit/json_test.cpp tests/unit/explain_test.cpp tests/unit/format_test.cpp
+  tests/unit/lsp_test.cpp)
 target_link_libraries(unit_tests PRIVATE loonie_tools)
 foreach(stage diagnostics lexer parser checker optimizer instr compiler peephole heap vm ir json
-        explain registers format)
+        explain registers format lsp)
   add_test(NAME unit.${stage} COMMAND unit_tests ${stage}_)
 endforeach()
 
@@ -124,6 +127,8 @@ add_test(NAME commands.fmt
   COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/tests/fmt.py $<TARGET_FILE:loonie> --seconds 2)
 add_test(NAME commands.test
   COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/tests/test_command.py $<TARGET_FILE:loonie>)
+add_test(NAME commands.lsp
+  COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/tests/lsp.py $<TARGET_FILE:loonie>)
 
 # The options of the compiler for a test mode such as "gc-stress" or "native-no-opt".
 function(mode_flags mode result)

@@ -1,5 +1,6 @@
 #include "explain_native.h"
 
+#include <algorithm>
 #include <array>
 #include <format>
 #include <memory>

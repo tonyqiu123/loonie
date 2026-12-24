@@ -9,6 +9,7 @@
 
 #include "explain.h"
 #include "fmt_command.h"
+#include "lsp/lsp_command.h"
 #include "test_command.h"
 
 namespace loonie {
@@ -28,6 +29,7 @@ int explainCommand(const std::vector<std::string>& args) {
 constexpr Command kCommands[] = {
     {"fmt", "[--check] PATH...", "rewrite programs in the standard style", fmtCommand},
     {"test", "PATH...", "run the test functions in _test.loonie files", testCommand},
+    {"lsp", "", "the language server for editors, over stdin and stdout", lspCommand},
     {"explain", "FILE", "print what every stage makes of a program, as JSON", explainCommand},
 };
 
