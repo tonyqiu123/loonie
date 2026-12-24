@@ -1,0 +1,271 @@
+// Reads and writes JSON. Numbers are floats, as in JavaScript, so an int above 2^53 is not
+// always exact.
+
+enum Json {
+  Null,
+  Bool(bool),
+  Number(float),
+  Text(string),
+  List([Json]),
+  Object(Map<string, Json>),
+}
+
+// --- Reading ---
+
+struct _Parser { text: string, place: int }
+
+// The error says where, as in "3:7: expected a value".
+fn parse(text: string) -> Result<Json, string> {
+  let parser = _Parser(text, 0);
+  let value = parser.value(0)?;
+  parser.skipSpace();
+  if parser.place < len(text) { return parser.fail("expected the end"); }
+  return Ok(value);
+}
+
+const _DEEPEST = 100;  // so that a hostile text cannot overflow the stack
+
+impl _Parser {
+  fn value(self, depth: int) -> Result<Json, string> {
+    if depth > _DEEPEST { return self.fail("this is nested too deeply"); }
+    self.skipSpace();
+    return match self.peek() {
+      Some('{') => self.object(depth),
+      Some('[') => self.list(depth),
+      Some('"') => Ok(Text(self.string()?)),
+      Some('t') => self.word("true", Bool(true)),
+      Some('f') => self.word("false", Bool(false)),
+      Some('n') => self.word("null", Null),
+      Some(c) if c == '-' || c.isDigit() => self.number(),
+      Some(_) => self.fail("expected a value"),
+      None => self.fail("expected a value"),
+    };
+  }
+
+  fn object(self, depth: int) -> Result<Json, string> {
+    let fields: Map<string, Json> = Map.new();
+    self.place += 1;
+    self.skipSpace();
+    if self.accept('}') { return Ok(Object(fields)); }
+    while true {
+      self.skipSpace();
+      if self.peek() != Some('"') { return self.fail("expected a name in quotes"); }
+      let name = self.string()?;
+      self.skipSpace();
+      if !self.accept(':') { return self.fail("expected ':'"); }
+      fields[name] = self.value(depth + 1)?;
+      self.skipSpace();
+      if self.accept('}') { return Ok(Object(fields)); }
+      if !self.accept(',') { return self.fail("expected ',' or '}'"); }
+    }
+  }
+
+  fn list(self, depth: int) -> Result<Json, string> {
+    let items: [Json] = [];
+    self.place += 1;
+    self.skipSpace();
+    if self.accept(']') { return Ok(List(items)); }
+    while true {
+      push(items, self.value(depth + 1)?);
+      self.skipSpace();
+      if self.accept(']') { return Ok(List(items)); }
+      if !self.accept(',') { return self.fail("expected ',' or ']'"); }
+    }
+  }
+
+  fn string(self) -> Result<string, string> {
+    self.place += 1;
+    let out = "";
+    let start = self.place;  // of the part that needs no change
+    while let Some(c) = self.peek() {
+      if c == '"' {
+        out += self.text[start..self.place];
+        self.place += 1;
+        return Ok(out);
+      }
+      if c < ' ' { return self.fail("a string cannot have a line break or a tab"); }
+      self.place += 1;
+      if c != '\\' { continue; }
+      out += self.text[start..self.place - 1];
+      out += self.escape()?;
+      start = self.place;
+    }
+    return self.fail("this string has no end");
+  }
+
+  // What comes after a backslash.
+  fn escape(self) -> Result<string, string> {
+    let Some(c) = self.peek() else { return self.fail("this string has no end"); };
+    self.place += 1;
+    return match c {
+      'n' => Ok("\n"),
+      't' => Ok("\t"),
+      'r' => Ok("\r"),
+      'b' => Ok(str(char(8))),
+      'f' => Ok(str(char(12))),
+      '"' | '\\' | '/' => Ok(str(c)),
+      'u' => {
+        let first = self.unit()?;
+        // Characters above 0xffff are written as two units.
+        if first >= 0xd800 && first < 0xdc00 && self.accept('\\') && self.accept('u') {
+          let second = self.unit()?;
+          return Ok(_utf8(0x10000 + ((first - 0xd800) << 10) + (second - 0xdc00)));
+        }
+        return Ok(_utf8(first));
+      }
+      _ => {
+        self.place -= 1;
+        return self.fail(f"there is no \\{c}");
+      }
+    };
+  }
+
+  // Four hexadecimal digits.
+  fn unit(self) -> Result<int, string> {
+    let value = 0;
+    for i in 0..4 {
+      let digit = match self.peek().map(fn(c) => c.lower()) {
+        Some(c) if c.isDigit() => int(c) - int('0'),
+        Some(c) if c >= 'a' && c <= 'f' => int(c) - int('a') + 10,
+        _ => { return self.fail("expected four hexadecimal digits"); }
+      };
+      value = value * 16 + digit;
+      self.place += 1;
+    }
+    return Ok(value);
+  }
+
+  fn number(self) -> Result<Json, string> {
+    let start = self.place;
+    self.accept('-');
+    if self.accept('0') {
+      if self.digits() > 0 { return self.fail("a number cannot start with 0"); }
+    } else if self.digits() == 0 {
+      return self.fail("expected a digit");
+    }
+    if self.accept('.') && self.digits() == 0 { return self.fail("expected a digit"); }
+    if self.accept('e') || self.accept('E') {
+      if !self.accept('-') { self.accept('+'); }
+      if self.digits() == 0 { return self.fail("expected a digit"); }
+    }
+    return Ok(Number(self.text[start..self.place].toFloat().unwrap()));
+  }
+
+  // Skips digits and says how many there were.
+  fn digits(self) -> int {
+    let start = self.place;
+    while self.peek().map(fn(c) => c.isDigit()).or(false) { self.place += 1; }
+    return self.place - start;
+  }
+
+  fn word(self, word: string, value: Json) -> Result<Json, string> {
+    if !self.text[self.place..].startsWith(word) { return self.fail("expected a value"); }
+    self.place += len(word);
+    return Ok(value);
+  }
+
+  fn peek(self) -> char? {
+    if self.place == len(self.text) { return None; }
+    return Some(self.text[self.place]);
+  }
+  fn accept(self, c: char) -> bool {
+    if self.peek() != Some(c) { return false; }
+    self.place += 1;
+    return true;
+  }
+  fn skipSpace(self) {
+    while self.peek().map(fn(c) => c.isSpace()).or(false) { self.place += 1; }
+  }
+
+  fn fail<T>(self, problem: string) -> Result<T, string> {
+    let before = self.text[..self.place].split("\n");
+    return Err(f"{len(before)}:{len(before.last().or("")) + 1}: {problem}");
+  }
+}
+
+// A character with this number as one to four bytes.
+fn _utf8(code: int) -> string {
+  if code < 0x80 { return str(char(code)); }
+  let rest = str(char(0x80 | code & 0x3f));
+  if code < 0x800 { return str(char(0xc0 | code >> 6)) + rest; }
+  rest = str(char(0x80 | code >> 6 & 0x3f)) + rest;
+  if code < 0x10000 { return str(char(0xe0 | code >> 12)) + rest; }
+  return str(char(0xf0 | code >> 18)) + str(char(0x80 | code >> 12 & 0x3f)) + rest;
+}
+
+// --- Asking ---
+
+impl Json {
+  // The value at a path such as "books.0.title".
+  fn get(self, path: string) -> Json? {
+    let here = self;
+    for step in path.split(".") {
+      here = match here {
+        Object(fields) => fields.get(step)?,
+        List(items) => items.get(step.toInt()?)?,
+        _ => { return None; }
+      };
+    }
+    return Some(here);
+  }
+  fn number(self) -> float? { return match self { Number(n) => Some(n), _ => None }; }
+  fn text(self) -> string? { return match self { Text(text) => Some(text), _ => None }; }
+  fn items(self) -> [Json] { return match self { List(items) => items, _ => [] }; }
+
+  // --- Writing ---
+
+  fn write(self) -> string {
+    return match self {
+      Null => "null",
+      Bool(value) => str(value),
+      Number(n) => _writeNumber(n),
+      Text(text) => _quoted(text),
+      List(items) => "[" + items.map(fn(item) => item.write()).join(",") + "]",
+      Object(fields) => {
+        let parts: [string] = [];
+        for (name, value) in fields { push(parts, _quoted(name) + ":" + value.write()); }
+        return "{" + parts.join(",") + "}";
+      }
+    };
+  }
+
+  // With a line for each item.
+  fn pretty(self) -> string { return self._pretty(""); }
+  fn _pretty(self, indent: string) -> string {
+    let inner = indent + "  ";
+    let lines = match self {
+      List(items) if len(items) > 0 => items.map(fn(item) => inner + item._pretty(inner)),
+      Object(fields) if len(fields) > 0 => {
+        let lines: [string] = [];
+        for (name, value) in fields {
+          push(lines, inner + _quoted(name) + ": " + value._pretty(inner));
+        }
+        lines
+      }
+      _ => { return self.write(); }
+    };
+    let (open, close) = if let List(_) = self { ("[", "]") } else { ("{", "}") };
+    return open + "\n" + lines.join(",\n") + "\n" + indent + close;
+  }
+}
+
+fn _writeNumber(n: float) -> string {
+  let isWhole = n.abs() < 1e15 && float(int(n)) == n;
+  if isWhole { return str(int(n)); }
+  return str(n);
+}
+
+fn _quoted(text: string) -> string {
+  let out = "\"";
+  for c in text {
+    out += match c {
+      '"' => "\\\"",
+      '\\' => "\\\\",
+      '\n' => "\\n",
+      '\t' => "\\t",
+      _ if c < ' ' => "\\u" + int(c).toBase(16).padLeft(4).replace(" ", "0"),
+      _ => str(c),
+    };
+  }
+  return out + "\"";
+}

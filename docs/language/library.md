@@ -170,6 +170,48 @@ Err("No such file or directory")
 | `arguments() -> [string]` | `loonie count.loonie a b` gives `["a", "b"]` |
 | `exit(code)` | ends the program at once |
 
+## std.json
+
+`parse` gives an enum that a program can take apart with `match`, and `get` follows a path of
+names and places.
+
+```loonie
+import std.json { Json, parse };
+
+let order = parse(`{ "id": 17, "items": [{ "name": "pen", "price": 1.5 }] }`).unwrap();
+print(order.get("items.0.price").andThen(fn(price) => price.number()), order.get("items.1"));
+print(match order.get("items") { Some(List(items)) => len(items), _ => 0 }, order.write());
+print(parse("[1, 2").err(), Json.List([Null, Number(2.0), Text("two")]).write());
+```
+
+```output
+Some(1.5) None
+1 {"id":17,"items":[{"name":"pen","price":1.5}]}
+Some("1:6: expected ',' or ']'") [null,2,"two"]
+```
+
+The other variants are `Bool` and `Object(Map<string, Json>)`. `pretty()` writes a line for each
+item. Numbers are floats, so an int above 2^53 is not always exact.
+
+## std.heap
+
+A queue that always gives the smallest item first. A tuple with the priority in front makes it a
+queue with priorities.
+
+```loonie
+import std.heap { Heap };
+
+let jobs = Heap.of([(3, "sweep"), (1, "bake")]);
+jobs.push((2, "open"));
+while let Some((_, job)) = jobs.pop() { print(job, jobs.peek()); }
+```
+
+```output
+bake Some((2, "open"))
+open Some((3, "sweep"))
+sweep None
+```
+
 ## std.math, std.random and std.time
 
 ```loonie

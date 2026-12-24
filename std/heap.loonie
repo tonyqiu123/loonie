@@ -1,0 +1,54 @@
+// A queue that always gives the smallest item first. A tuple such as (cost, place) sorts by
+// its first item, and that makes it a queue with priorities.
+
+// A tree in an array: the children of the item at i are at 2i + 1 and 2i + 2, and none of them
+// is smaller than it.
+struct Heap<T> { _items: [T] }
+
+impl<T: Ordered> Heap<T> {
+  fn new() -> Heap<T> { return Heap([]); }
+  fn of(items: [T]) -> Heap<T> {
+    let heap = Heap(items[..]);
+    for i in 0..len(items) / 2 { heap._down(len(items) / 2 - 1 - i); }
+    return heap;
+  }
+
+  fn size(self) -> int { return len(self._items); }
+  fn isEmpty(self) -> bool { return self._items.isEmpty(); }
+
+  fn push(self, item: T) {
+    push(self._items, item);
+    let place = len(self._items) - 1;
+    while place > 0 && self._items[place] < self._items[(place - 1) / 2] {
+      self._items.swap(place, (place - 1) / 2);
+      place = (place - 1) / 2;
+    }
+  }
+
+  // The smallest item, which stays.
+  fn peek(self) -> T? { return self._items.first(); }
+  // Takes the smallest item out.
+  fn pop(self) -> T? {
+    if self.isEmpty() { return None; }
+    let smallest = self._items[0];
+    let last = pop(self._items);
+    if !self.isEmpty() {
+      self._items[0] = last;
+      self._down(0);
+    }
+    return Some(smallest);
+  }
+
+  // Moves an item down until no child is smaller.
+  fn _down(self, place: int) {
+    while true {
+      let smallest = place;
+      for child in 2 * place + 1..min(2 * place + 3, len(self._items)) {
+        if self._items[child] < self._items[smallest] { smallest = child; }
+      }
+      if smallest == place { return; }
+      self._items.swap(place, smallest);
+      place = smallest;
+    }
+  }
+}

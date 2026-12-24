@@ -14,6 +14,7 @@ missing_key
 modules
 panic
 raw_strings
+std_heap
 std_io
 std_maps
 std_math

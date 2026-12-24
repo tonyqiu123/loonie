@@ -1,0 +1,41 @@
+import std.heap { Heap };
+import std.random { Random };
+
+let numbers: Heap<int> = Heap.new();
+print(numbers.isEmpty(), numbers.pop(), numbers.peek());
+for n in [5, 3, 8, 3, -1] { numbers.push(n); }
+print(numbers.size(), numbers.peek());
+while let Some(n) = numbers.pop() { print(n); }
+
+// The same as sorting, for many random arrays.
+let random = Random.new(3);
+let isRight = true;
+for round in 0..40 {
+  let items: [int] = [];
+  for i in 0..round { push(items, random.below(20)); }
+  let heap = if round % 2 == 0 { Heap.of(items) } else { Heap.new() };
+  if round % 2 == 1 {
+    for item in items { heap.push(item); }
+  }
+  let out: [int] = [];
+  while let Some(item) = heap.pop() { push(out, item); }
+  isRight = isRight && out == items.sorted();
+}
+print(isRight);
+
+// The shortest way through a graph, by Dijkstra.
+let roads = Map.of([
+  ("a", [("b", 7), ("c", 9), ("f", 14)]),
+  ("b", [("c", 10), ("d", 15)]),
+  ("c", [("d", 11), ("f", 2)]),
+  ("d", [("e", 6)]),
+  ("f", [("e", 9)]),
+]);
+let known: Map<string, int> = Map.new();
+let open = Heap.of([(0, "a")]);
+while let Some((distance, town)) = open.pop() {
+  if known.has(town) { continue; }
+  known[town] = distance;
+  for (next, length) in roads.get(town).or([]) { open.push((distance + length, next)); }
+}
+print(known);
