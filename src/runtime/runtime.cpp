@@ -46,8 +46,6 @@ void loonie_fail_string_index(int64_t index, int64_t length) {
   LOONIE_FAIL(message::badIndex(index, length, "a string"));
 }
 void loonie_fail_empty() { LOONIE_FAIL(message::kPopFromEmpty); }
-void loonie_fail_read_nil() { LOONIE_FAIL(message::kReadNil); }
-void loonie_fail_write_nil() { LOONIE_FAIL(message::kWriteNil); }
 void loonie_fail_global(int64_t index) {
   LOONIE_FAIL(message::usedTooEarly(loonie_global_records[index].name));
 }

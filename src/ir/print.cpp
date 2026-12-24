@@ -12,7 +12,7 @@ std::string constant(const Instr& instr) {
   switch (instr.ty) {
     case Ty::F64: return std::format("{}", std::bit_cast<double>(instr.imm));
     case Ty::Bool: return instr.imm ? "true" : "false";
-    case Ty::Ref: return "nil";
+    case Ty::Ref: return "null";
     default: return std::to_string(instr.imm);
   }
 }

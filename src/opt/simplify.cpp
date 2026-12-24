@@ -85,7 +85,7 @@ Instr* simplifyBinary(Instr& instr, const MakeConst& makeConst) {
     case Op::Eq:
       if (a == b) return makeConst(Ty::Bool, 1);
       if (a->isConst()) std::swap(a, b);
-      if (a->ty == Ty::Ref && isInt(b, 0) && isNeverNil(a)) return makeConst(Ty::Bool, 0);
+      if (a->ty == Ty::Ref && isInt(b, 0) && isNeverNull(a)) return makeConst(Ty::Bool, 0);
       if (a->ty == Ty::Bool && isInt(b, 1)) return a;
       if (a->ty == Ty::Bool && isInt(b, 0)) {
         instr.op = Op::Not;
@@ -110,7 +110,7 @@ Instr* simplifyBinary(Instr& instr, const MakeConst& makeConst) {
 
 }  // namespace
 
-bool isNeverNil(const Instr* instr) {
+bool isNeverNull(const Instr* instr) {
   switch (instr->op) {
     case Op::NewStruct:
     case Op::NewArray:
@@ -120,8 +120,7 @@ bool isNeverNil(const Instr* instr) {
     case Op::StaticClosure:
     case Op::EmptyVariant:
     case Op::Closure:
-    case Op::Payload:
-    case Op::CheckNotNil: return true;
+    case Op::Payload: return true;
     default: return false;
   }
 }
@@ -149,7 +148,6 @@ Instr* simplify(Instr& instr, const MakeConst& makeConst) {
     case Op::Neg:
     case Op::FNeg: return instr.args[0]->op == instr.op ? instr.args[0]->args[0] : nullptr;
     case Op::Payload:
-    case Op::CheckNotNil: return isNeverNil(instr.args[0]) ? instr.args[0] : nullptr;
     case Op::CheckNonZero:
       return instr.args[0]->isConst() && instr.args[0]->imm != 0 ? instr.args[0] : nullptr;
     case Op::EnumNumber: {

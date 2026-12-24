@@ -40,8 +40,6 @@ namespace message {
 inline constexpr const char* kStackOverflow = "stack overflow";
 inline constexpr const char* kDivisionByZero = "division by zero";
 inline constexpr const char* kPopFromEmpty = "pop from an empty array";
-inline constexpr const char* kReadNil = "cannot read a field of nil";
-inline constexpr const char* kWriteNil = "cannot set a field of nil";
 std::string floatTooBig(double value);
 std::string usedTooEarly(std::string_view variable);
 std::string assignedTooEarly(std::string_view variable);

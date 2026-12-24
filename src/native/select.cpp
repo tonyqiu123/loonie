@@ -509,8 +509,6 @@ class Selector {
       case Op::CheckChar:
         return guard(instr, reg(instr.args[0]), Cond::Below, kNoReg, 256, Fn::FailChar);
       case Op::CheckNotEmpty: return guardZero(instr, Cond::NotEqual, Fn::FailEmpty);
-      case Op::CheckNotNil:
-        return guardZero(instr, Cond::NotEqual, instr.imm ? Fn::FailWriteNil : Fn::FailReadNil);
       case Op::CheckIndex: {
         // Compared without a sign, a negative index is a huge one.
         Reg index = reg(instr.args[0]);

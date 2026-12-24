@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <compare>
-#include <iterator>
 #include <map>
 #include <unordered_map>
 
@@ -90,8 +89,7 @@ bool isNull(const Instr* instr) { return instr->isConst() && instr->ty == Ty::Re
 
 // Where an object only passes through.
 bool isPassage(const Instr* instr) {
-  return (instr->op == Op::Phi && instr->ty == Ty::Ref) || instr->op == Op::Payload ||
-         instr->op == Op::CheckNotNil;
+  return (instr->op == Op::Phi && instr->ty == Ty::Ref) || instr->op == Op::Payload;
 }
 
 // Everything is known about these, and they cost nothing, so other users do not matter.
@@ -138,9 +136,6 @@ class Merged {
     findObjects();
     for (const auto& block : function_.blocks) {
       for (Instr* instr : block->instrs) {
-        if (instr->op == Op::CheckNotNil && isObject_[instr->id]) {
-          replacements_.replace(instr, instr->args[0]);  // or it would keep the object alive
-        }
         Read read = readOf(*instr);
         if (!read.object || !isObject_[read.object->id]) continue;
         replacements_.replace(instr, valueOf(read.object, read.part));
@@ -170,10 +165,8 @@ class Merged {
         objects.push_back(instr);
       }
     }
-    findNulls();
     auto isKept = [&](const Instr* object) {
       if (isConstant(object)) return true;
-      if (object->op == Op::CheckNotNil && canBeNull_[object->args[0]->id]) return false;
       if (isPassage(object) && !std::ranges::all_of(object->args, [&](const Instr* arg) {
             return isObject_[arg->id];
           })) {
@@ -198,24 +191,8 @@ class Merged {
     }
   }
 
-  void findNulls() {
-    canBeNull_.resize(function_.instrCount());
-    std::vector<const Instr*> work;
-    for (const auto& block : function_.blocks) {
-      std::ranges::copy_if(block->instrs, std::back_inserter(work), isNull);
-    }
-    while (!work.empty()) {
-      const Instr* instr = work.back();
-      work.pop_back();
-      if (canBeNull_[instr->id]) continue;
-      canBeNull_[instr->id] = true;
-      std::ranges::copy_if(users_[instr->id], std::back_inserter(work),
-                           [](const Instr* user) { return user->op == Op::Phi; });
-    }
-  }
-
   Instr* valueOf(const Instr* object, const Part& part) {
-    while (object->op == Op::Payload || object->op == Op::CheckNotNil) object = object->args[0];
+    while (object->op == Op::Payload) object = object->args[0];
     if (object->op == Op::Phi) return phiFor(object, part);
     if (part.index == Part::kIsNull) return constant(Ty::Bool, isNull(object));
     bool hasPart = part.type ? object->type == part.type : !isNull(object);
@@ -265,7 +242,6 @@ class Merged {
   Users users_;
   Replacements replacements_;
   std::vector<bool> isObject_;  // by Instr::id
-  std::vector<bool> canBeNull_;  // the same, for constants and what they merge into
   std::map<std::pair<int, Part>, Instr*> phis_;  // by the id of the phi of the objects
   std::map<std::pair<Ty, int64_t>, Instr*> constants_;
   std::unordered_map<Block*, std::vector<Instr*>> newPhis_;

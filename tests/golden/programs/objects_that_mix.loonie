@@ -49,3 +49,16 @@ fn pushed(points: [Point], n: int) -> int {
 }
 for n in 4..8 { print(pushed(points, n)); }
 print(points);
+
+// A part of an object that may be missing. It must not be read in front of the loop, because
+// only the test inside of the loop tells whether it is there.
+fn missing(points: [Point], n: int) -> int {
+  let found: Segment? = None;
+  if n > 2 { found = Some(Segment(points[0], points[1])); }
+  let total = 0;
+  for i in 0..n {
+    if let Some(s) = found { total += s.from.x * i + s.to.y; }
+  }
+  return total;
+}
+for n in 0..5 { print(missing(points, n)); }

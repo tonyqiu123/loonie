@@ -105,7 +105,7 @@ class Numbering {
     size_t args = instr.args.size();
     Op op = instr.op;
     // The message of a failing check does not matter if it cannot fail the second time.
-    if (op == Op::CheckNotNil || op == Op::CheckIndex) imm = 0;
+    if (op == Op::CheckIndex) imm = 0;
     if (op == Op::CheckGlobalSet) op = Op::CheckGlobal;
     Key key{{static_cast<int64_t>(op), static_cast<int64_t>(instr.ty), imm,
              reinterpret_cast<intptr_t>(instr.type)}};
@@ -272,14 +272,11 @@ class Numbering {
       outcome = !outcome;
     }
     if (condition->op != Op::Eq || outcome) return;
-    // x != nil or x != 0
     for (int side : {0, 1}) {
       Instr* value = condition->args[side];
       const Instr* other = condition->args[1 - side];
-      if (!other->isConst() || other->imm != 0) continue;
-      Op check = value->ty == Ty::Ref ? Op::CheckNotNil : Op::CheckNonZero;
-      if (value->ty != Ty::Ref && value->ty != Ty::I64) continue;
-      remember({.op = check, .ty = value->ty, .args = {value}}, value, block, versions);
+      if (value->ty != Ty::I64 || !other->isConst() || other->imm != 0) continue;
+      remember({.op = Op::CheckNonZero, .ty = Ty::I64, .args = {value}}, value, block, versions);
     }
   }
 

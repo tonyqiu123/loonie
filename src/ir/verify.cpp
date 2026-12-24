@@ -59,7 +59,6 @@ Signature signature(Op op) {
     case Op::ByteString: return {"i", 'r'};
     case Op::NewCell: return {"?", 'r'};
     case Op::Payload:
-    case Op::CheckNotNil: return {"r", 'r'};
     case Op::FieldGet:
     case Op::EnumGet:
     case Op::Capture:

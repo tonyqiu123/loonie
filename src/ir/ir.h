@@ -88,7 +88,6 @@ enum Trait : unsigned {
   X(NewArray, "new.array", kAlloc) /* type; operands: the items */              \
   X(NewClosure, "new.closure", kAlloc) /* imm: function; operands: captures */  \
   X(NewCell, "new.cell", kAlloc) /* operand: the first value */                 \
-  X(CheckNotNil, "check.not_nil", kGuard) /* imm: 1 if it is for a write */     \
   X(FieldGet, "field.get", kRead) /* type: the struct; imm: which field */      \
   X(FieldSet, "field.set", kWrite) /* struct, value */                          \
   /* An enum never changes, so nothing here counts as a read of memory. The last */ \

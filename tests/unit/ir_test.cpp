@@ -177,6 +177,21 @@ TEST(scalars_object_that_escapes) {
                   " let c = choose(n > 2, a, b); c.x = 9; return a.x; }"));
 }
 
+// A struct is always there, so its field can be read in front of the loop, even if only some
+// rounds need it. Not if the loop changes the field.
+TEST(licm_field_that_some_rounds_read) {
+  auto isReadFirst = [](const std::string& otherwise) {
+    std::string dump = dumpOf(
+        kPoints + ("fn f(p: Point, n: int) -> int { let sum = 0; for i in 0..n {"
+                   " if i % 3 == 0 { sum += p.x; } else { " + otherwise + " } } return sum; }"),
+        "f");
+    return dump.find("field.get") < dump.find("= phi ");
+  };
+  CHECK(isReadFirst("sum += 1;"));
+  CHECK(isReadFirst("p.y = i;"));
+  CHECK(!isReadFirst("p.x = i;"));
+}
+
 namespace {
 bool makesStrings(const std::string& text) {
   std::string dump = dumpOf(text, "f");

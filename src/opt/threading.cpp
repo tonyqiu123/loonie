@@ -82,7 +82,7 @@ class Threader {
           // An object is not null, whichever one it is.
           for (const Instr* arg : instr->args) {
             if (merged.contains(arg)) arg = merged[arg];
-            if (arg->ty == Ty::Ref && isNeverNil(arg)) result = 0;
+            if (arg->ty == Ty::Ref && isNeverNull(arg)) result = 0;
           }
         }
         if (result) known[instr] = *result;

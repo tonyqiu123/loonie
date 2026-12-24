@@ -51,8 +51,6 @@ enum Property : unsigned {
   X(FailIndex, "fail_index", "", "ii", kEffect) /* index, length */                         \
   X(FailStringIndex, "fail_string_index", "", "ii", kEffect)                                \
   X(FailEmpty, "fail_empty", "", "", kEffect)                                               \
-  X(FailReadNil, "fail_read_nil", "", "", kEffect)                                          \
-  X(FailWriteNil, "fail_write_nil", "", "", kEffect)                                        \
   X(FailGlobal, "fail_global", "", "c", kEffect) /* which one */                            \
   X(FailGlobalSet, "fail_global_set", "", "c", kEffect)
 

@@ -15,7 +15,7 @@ using MakeConst = std::function<ir::Instr*(ir::Ty, int64_t)>;
 // one bit of the result.
 ir::Instr* simplify(ir::Instr& instr, const MakeConst& makeConst);
 
-// Whether this reference can never be nil.
-bool isNeverNil(const ir::Instr* instr);
+// Whether this reference can never be null.
+bool isNeverNull(const ir::Instr* instr);
 
 }  // namespace loonie::opt

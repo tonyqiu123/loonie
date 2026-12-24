@@ -664,7 +664,7 @@ If its operands do not change in the loop and nothing in the loop writes the kin
 it reads. A `[int]` and a `[float]` can never be the same array, so the type often settles
 that. Code that can fail may only leave if every round starts with it, because otherwise a
 loop that never gets there would now stop with an error ([`bool canRunEarly`
-src/opt/licm.cpp:53](../src/opt/licm.cpp#L53)).
+src/opt/licm.cpp:52](../src/opt/licm.cpp#L52)).
 
 **39. How does register allocation work?**
 Every value has a lifetime, from its definition to its last use. The allocator goes through
@@ -690,7 +690,7 @@ opened, and the error waits until compiled code goes on.
 
 **42. How can a stack trace name a function that was inlined?**
 Every instruction remembers the call that it was copied in for, and calls inside of calls
-form a chain ([`struct InlineSite` src/ir/ir.h:177](../src/ir/ir.h#L177)). The table in the
+form a chain ([`struct InlineSite` src/ir/ir.h:176](../src/ir/ir.h#L176)). The table in the
 program has these chains, and the trace prints one line for each link. So the trace is the
 same with and without optimizations, and the tests compare that.
 

@@ -275,7 +275,6 @@ class Lowering {
       Instr* result = assignedValue(n, [&] {
         return fieldOf(object, field, n.target->type, n.target->loc);
       });
-      object = emit(Op::CheckNotNil, Ty::Ref, {object}, 1, n.target->loc);
       Instr* set = emit(Op::FieldSet, Ty::Void, {object, result}, field.slot, n.target->loc);
       set->type = field.object->type;
     }
@@ -400,8 +399,8 @@ class Lowering {
 
     if (type.form == EnumForm::Nullable) {
       int empty = type.variants[0].payload.empty() ? 0 : 1;
-      Instr* nil = emit(Op::Const, Ty::Ref, {}, 0, loc);
-      Instr* isEmpty = emit(Op::Eq, Ty::Bool, {subject, nil}, 0, loc);
+      Instr* null = emit(Op::Const, Ty::Ref, {}, 0, loc);
+      Instr* isEmpty = emit(Op::Eq, Ty::Bool, {subject, null}, 0, loc);
       branch(isEmpty, targets[empty], targets[1 - empty], loc);
     } else {
       bool isObject = type.form == EnumForm::Object;
@@ -728,7 +727,6 @@ class Lowering {
   }
 
   Instr* fieldOf(Instr* object, const Field& n, const Type* type, Loc loc) {
-    object = emit(Op::CheckNotNil, Ty::Ref, {object}, 0, loc);
     Instr* field = emit(Op::FieldGet, lowered(type), {object}, n.slot, loc);
     field->type = n.object->type;
     return field;
