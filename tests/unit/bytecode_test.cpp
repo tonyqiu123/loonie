@@ -76,6 +76,7 @@ TEST(bytecode_refuses_numbers_that_refer_to_nothing) {
   CHECK(isRefused(change("LOAD_INT 1 1 0", "LOAD_INT 1 1 1")));
   CHECK(isRefused(change("PRINT 1 0", "PRINT 1 7")));       // a type
   CHECK(isRefused(change("LOAD_INT", "LOAD")));
+  CHECK(isRefused(change("types 1", "types 2000000000")));
   CHECK(isRefused(change("RETURN_VOID 0", "JUMP 1")));
   CHECK(isRefused(change("RETURN_VOID", "PUSH")));          // runs past the end
 }

@@ -255,10 +255,11 @@ class Reader {
   void expect(std::string_view wanted) {
     if (word() != wanted) fail();
   }
-  // "types 5" starts a list of 5 types.
+  // "types 5" starts a list of 5 types. Each of them takes some of the text that is left, so
+  // a damaged number cannot ask for more memory than that.
   int sectionOf(std::string_view name) {
     expect(name);
-    return count();
+    return below(std::min<size_t>(rest_.size(), std::numeric_limits<int>::max()));
   }
 
   // The place of the next word in a list of words.
@@ -316,16 +317,17 @@ class Reader {
     proto.name = text();
     proto.paramCount = below(256);
     proto.registerCount = below(256);
-    for (int left = sectionOf("captures"); left > 0; --left) {
+    int captures = sectionOf("captures");
+    proto.captures.resize(captures);
+    proto.captureIsRef.resize(captures);
+    for (int i = 0; i < captures; ++i) {
       constexpr std::string_view places[] = {"capture", "register"};
-      bool fromRegister = oneOf(places) == 1;
-      proto.captures.push_back({fromRegister, static_cast<uint8_t>(below(256))});
-      proto.captureIsRef.push_back(static_cast<uint8_t>(number(0, 1)));
+      proto.captures[i].fromRegister = oneOf(places) == 1;
+      proto.captures[i].index = static_cast<uint8_t>(below(256));
+      proto.captureIsRef[i] = static_cast<uint8_t>(number(0, 1));
     }
-    std::vector<Reg> references;
-    for (int left = sectionOf("references"); left > 0; --left) {
-      references.push_back(static_cast<Reg>(below(proto.registerCount)));
-    }
+    std::vector<Reg> references(sectionOf("references"));
+    for (Reg& reg : references) reg = static_cast<Reg>(below(proto.registerCount));
     proto.setReferences(std::move(references));
     for (int left = sectionOf("constants"); left > 0; --left) {
       proto.constants.push_back(constant());
