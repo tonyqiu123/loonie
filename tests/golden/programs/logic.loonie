@@ -1,0 +1,13 @@
+// && and || stop at the first side that settles the answer.
+fn yes(name: string) -> bool { print("yes", name); return true; }
+fn no(name: string) -> bool { print("no", name); return false; }
+print(no("a") && yes("b"));
+print(yes("c") || no("d"));
+print(yes("e") && no("f") || yes("g"));
+print(!(no("h") || no("i")) && !no("j"));
+if no("k") || yes("l") && !no("m") { print("taken"); } else { print("skipped"); }
+let n = 0;
+while !(n >= 3 || n == 5) { n = n + 1; }
+print(n);
+let both = n == 3 && n != 4;
+print(both, both == true, both != false);

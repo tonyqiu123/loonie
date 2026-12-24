@@ -1,0 +1,7 @@
+error: struct 'User' has no field 'nam'
+ --> suggest_field.loonie:2:17
+  |
+2 | print(User("a").nam);
+  |                 ^~~
+  = help: did you mean 'name'?
+exit code 65

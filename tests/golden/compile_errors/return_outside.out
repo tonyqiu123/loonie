@@ -1,0 +1,6 @@
+error: return outside of a function
+ --> return_outside.loonie:1:1
+  |
+1 | return 1;
+  | ^~~~~~
+exit code 65

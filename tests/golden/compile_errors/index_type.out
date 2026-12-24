@@ -1,0 +1,7 @@
+error: the index must be int, but this is float
+ --> index_type.loonie:2:10
+  |
+2 | print(xs[0.0]);
+  |          ^~~
+  = help: use int(...) to convert a float, which drops the fraction
+exit code 65

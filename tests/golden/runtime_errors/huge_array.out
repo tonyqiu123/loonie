@@ -1,0 +1,8 @@
+runtime error: out of memory (the limit is 1024 MB)
+ --> huge_array.loonie:1:34
+  |
+1 | let n = 1000000000000; print(len([0; n]));
+  |                                  ^
+stack trace, most recent call first:
+  at script (huge_array.loonie:1:34)
+exit code 70

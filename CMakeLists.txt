@@ -28,3 +28,42 @@ endif()
 
 add_executable(loonie src/main.cpp)
 target_link_libraries(loonie PRIVATE loonie_core)
+
+# --- Tests ---
+
+enable_testing()
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+add_executable(unit_tests
+  tests/unit/main.cpp tests/unit/lexer_test.cpp tests/unit/parser_test.cpp
+  tests/unit/checker_test.cpp tests/unit/optimizer_test.cpp tests/unit/compiler_test.cpp
+  tests/unit/heap_test.cpp tests/unit/vm_test.cpp)
+target_link_libraries(unit_tests PRIVATE loonie_core)
+foreach(stage lexer parser checker optimizer instr compiler peephole heap vm)
+  add_test(NAME unit.${stage} COMMAND unit_tests ${stage}_)
+endforeach()
+
+# Runs one golden program in each of the given modes. It must print the same
+# thing in all of them.
+function(add_golden_test program)
+  cmake_path(GET program STEM name)
+  foreach(mode ${ARGN})
+    set(flags)
+    if(NOT mode STREQUAL "default")
+      set(flags --${mode})
+    endif()
+    add_test(NAME golden.${name}.${mode}
+      COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/tests/golden.py
+        $<TARGET_FILE:loonie> ${program} ${flags})
+  endforeach()
+endfunction()
+
+file(GLOB running CONFIGURE_DEPENDS
+  tests/golden/programs/*.loonie tests/golden/runtime_errors/*.loonie)
+foreach(program ${running})
+  add_golden_test(${program} default no-opt gc-stress)
+endforeach()
+file(GLOB rejected CONFIGURE_DEPENDS tests/golden/compile_errors/*.loonie)
+foreach(program ${rejected})
+  add_golden_test(${program} default)
+endforeach()

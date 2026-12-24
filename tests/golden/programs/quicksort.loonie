@@ -1,0 +1,21 @@
+fn swap(xs: [int], i: int, j: int) { let t = xs[i]; xs[i] = xs[j]; xs[j] = t; }
+fn sort(xs: [int], low: int, high: int) {
+  if low >= high { return; }
+  let pivot = xs[(low + high) / 2];
+  let i = low;
+  let j = high;
+  while i <= j {
+    while xs[i] < pivot { i = i + 1; }
+    while xs[j] > pivot { j = j - 1; }
+    if i <= j { swap(xs, i, j); i = i + 1; j = j - 1; }
+  }
+  sort(xs, low, j);
+  sort(xs, i, high);
+}
+let xs: [int] = [];
+let seed = 42;
+for i in 0..500 { seed = (seed * 1103515245 + 12345) % 2147483648; push(xs, seed % 1000); }
+sort(xs, 0, len(xs) - 1);
+let sorted = true;
+for i in 1..len(xs) { if xs[i - 1] > xs[i] { sorted = false; } }
+print(sorted, len(xs), xs[0], xs[250], xs[499]);

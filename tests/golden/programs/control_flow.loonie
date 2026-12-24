@@ -1,0 +1,23 @@
+fn grade(score: int) -> string {
+  if score >= 90 { return "A"; }
+  else if score >= 80 { return "B"; }
+  else if score >= 70 { return "C"; }
+  return "F";
+}
+print(grade(95), grade(85), grade(75), grade(10));
+
+for i in 0..3 { print("up", i); }
+for i in 3..0 { print("never", i); }
+for i in 9223372036854775805..9223372036854775807 { print("near the largest int", i); }
+
+let steps = 0;
+let n = 27;
+while n != 1 {
+  if n % 2 == 0 { n = n / 2; } else { n = 3 * n + 1; }
+  steps = steps + 1;
+}
+print("collatz", steps);
+
+let total = 0;
+for i in 0..10 { for j in i..10 { if (i + j) % 3 == 0 { total = total + i * j; } } }
+print(total);

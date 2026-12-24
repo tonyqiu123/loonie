@@ -1,0 +1,6 @@
+error: expected '}' to close the block, found end of file
+ --> missing_brace.loonie:3:1
+  |
+3 | 
+  | ^
+exit code 65

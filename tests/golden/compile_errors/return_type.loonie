@@ -1,0 +1,3 @@
+fn half(x: int) -> float {
+	return x / 2;
+}

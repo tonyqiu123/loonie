@@ -1,5 +1,5 @@
 // Command line entry point: run a file, dump a stage, or start the REPL.
-#include <cstdio>
+#include <cstdlib>
 #include <format>
 #include <fstream>
 #include <iostream>
@@ -26,6 +26,7 @@ Without a file, starts a REPL.
   --no-dce          turn off dead code removal
   --no-peephole     turn off the peephole pass
   --gc-stress       collect garbage before every allocation
+  --max-heap MB     stop with an error above this heap size (default 1024)
   --gc-stats        print garbage collector totals to stderr at the end
   --help            show this text
 )";
@@ -45,7 +46,8 @@ void report(const RuntimeError& error) {
 bool isIncomplete(const std::string& text) {
   int open = 0;
   try {
-    for (const Token& token : tokenize({"", text})) {
+    Source source{"repl", text};
+    for (const Token& token : tokenize(source)) {
       if (token.kind == Tok::LeftBrace || token.kind == Tok::LeftParen ||
           token.kind == Tok::LeftBracket) {
         ++open;
@@ -102,8 +104,9 @@ int main(int argc, char** argv) {
     else if (arg == "--no-fold") options.foldConstants = false;
     else if (arg == "--no-dce") options.removeDeadCode = false;
     else if (arg == "--no-peephole") options.peephole = false;
-    else if (arg == "--gc-stress") options.gcStress = true;
+    else if (arg == "--gc-stress") options.heap.stress = true;
     else if (arg == "--gc-stats") gcStats = true;
+    else if (arg == "--max-heap" && i + 1 < argc) options.heap.maxBytes = std::strtoull(argv[++i], nullptr, 10) << 20;
     else if (arg == "--help") { std::cout << kUsage; return kOk; }
     else if (!arg.starts_with("-") && path.empty()) path = arg;
     else {

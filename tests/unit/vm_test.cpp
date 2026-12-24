@@ -1,0 +1,89 @@
+#include "vm.h"
+
+#include <sstream>
+
+#include "session.h"
+#include "test.h"
+
+using namespace loonie;
+
+namespace {
+
+struct Repl {
+  // Runs one entry and returns what it printed, or the error message.
+  std::string enter(const std::string& code) {
+    out.str("");
+    try {
+      session.run(std::make_shared<const Source>(Source{"repl", code}));
+    } catch (const std::runtime_error& error) {
+      return out.str() + "error: " + error.what();
+    }
+    return out.str();
+  }
+
+  std::ostringstream out;
+  Session session{{.repl = true}, out};
+};
+
+}  // namespace
+
+TEST(vm_keeps_state_between_repl_entries) {
+  Repl repl;
+  CHECK_EQ(repl.enter("let x = 2"), "");
+  CHECK_EQ(repl.enter("fn double() -> int { return x * 2; }"), "");
+  CHECK_EQ(repl.enter("x = 21;"), "");
+  CHECK_EQ(repl.enter("double()"), "42\n");
+  CHECK_EQ(repl.enter("let x = \"new\""), "");
+  CHECK_EQ(repl.enter("x"), "new\n");
+  CHECK_EQ(repl.enter("double()"), "42\n");  // still uses the old x
+}
+
+TEST(vm_recovers_from_errors_in_the_repl) {
+  Repl repl;
+  CHECK_EQ(repl.enter("let a = 1; let b = c;"), "error: undefined name 'c'");
+  CHECK_EQ(repl.enter("a"), "error: undefined name 'a'");  // the whole entry was dropped
+  CHECK_EQ(repl.enter("let d = [1][5];"), "error: index 5 is out of range for an array of length 1");
+  CHECK_EQ(repl.enter("d"), "error: 'd' is used before its let statement has run");
+  CHECK_EQ(repl.enter("let d = 3; d"), "3\n");
+}
+
+TEST(vm_reports_the_whole_call_chain) {
+  std::ostringstream out;
+  Session session({}, out);
+  try {
+    session.run(std::make_shared<const Source>(
+        Source{"test", "fn a() { b(1); }\nfn b(x: int) { print(x / 0); }\na();"}));
+    CHECK(false);
+  } catch (const RuntimeError& error) {
+    CHECK_EQ(error.trace.size(), 3u);
+    CHECK_EQ(error.trace[0].function, "b");
+    CHECK_EQ(error.trace[1].function, "a");
+    CHECK_EQ(error.trace[2].function, "script");
+    CHECK_EQ(error.trace[0].loc.line, 2);
+    CHECK_EQ(error.trace[2].loc.line, 3);
+  }
+}
+
+TEST(vm_stops_at_the_heap_limit) {
+  std::ostringstream out;
+  Session session({.heap = {.maxBytes = 1 << 20}}, out);
+  std::string message;
+  try {
+    session.run(std::make_shared<const Source>(
+        Source{"test", "let s = \"ab\"; while true { s = s + s; print(len(s)); }"}));
+  } catch (const RuntimeError& error) {
+    message = error.what();
+  }
+  CHECK_EQ(message, "out of memory (the limit is 1 MB)");
+  CHECK(out.str().ends_with("\n524288\n"));
+}
+
+TEST(vm_collects_while_running) {
+  std::ostringstream out;
+  Session session({}, out);
+  session.run(std::make_shared<const Source>(Source{
+      "test", "let s = \"\"; for i in 0..100000 { s = str(i); } print(s);"}));
+  CHECK_EQ(out.str(), "99999\n");
+  CHECK(session.heapStats().collections > 0);
+  CHECK(session.heapStats().peakBytes < 4 << 20);
+}

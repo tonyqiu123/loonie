@@ -1,0 +1,6 @@
+error: operator '-' does not work on string
+ --> negate_string.loonie:1:7
+  |
+1 | print(-"a");
+  |       ^
+exit code 65

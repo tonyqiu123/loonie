@@ -1,0 +1,7 @@
+error: cannot assign to loop variable 'i'
+ --> assign_loop_variable.loonie:1:17
+  |
+1 | for i in 0..3 { i = i + 1; }
+  |                 ^
+  = help: copy it into a new variable, or use a while loop
+exit code 65

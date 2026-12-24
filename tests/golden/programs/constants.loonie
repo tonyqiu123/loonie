@@ -1,0 +1,13 @@
+// Exercises constant folding and dead code removal.
+let width = 4;
+let area = width * width + 2;
+let name = "loo" + "nie";
+let debug = false;
+fn check() -> string {
+  if debug { return "debug " + name; }
+  while debug { print("never"); }
+  if !debug && area == 18 { return name + str(area * 2); } else { return "wrong"; }
+  print("after return");
+}
+print(check(), 2.0 * 3.5 - 1.0, -(-5), !true, true && 1 < 2, false || 2 < 1);
+if 1 > 2 { print("a"); } else if 3 > 2 { let y = 5; print("b", y); }

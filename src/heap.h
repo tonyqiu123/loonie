@@ -78,10 +78,14 @@ class Heap {
     size_t peakBytes = 0;
   };
 
-  // `markRoots` must call mark() on every root. With `stress` the collector
-  // runs before every allocation, which exposes any missing root quickly.
-  Heap(std::function<void()> markRoots, bool stress)
-      : markRoots_(std::move(markRoots)), stress_(stress) {}
+  struct Options {
+    bool stress = false;  // collect before every allocation, to expose missing roots
+    size_t maxBytes = size_t{1} << 30;
+  };
+
+  // `markRoots` must call mark() on every root.
+  Heap(std::function<void()> markRoots, Options options)
+      : markRoots_(std::move(markRoots)), options_(options) {}
   ~Heap();
   Heap(const Heap&) = delete;
   Heap& operator=(const Heap&) = delete;
@@ -102,7 +106,6 @@ class Heap {
 
  private:
   static constexpr size_t kFirstCollection = 1 << 20;  // 1 MiB
-  static constexpr size_t kMaxBytes = size_t{1} << 30;  // 1 GiB
 
   template <typename T, typename... Args>
   T* create(size_t extraBytes, Args&&... args);
@@ -114,7 +117,7 @@ class Heap {
   static void destroy(Object* object);
 
   std::function<void()> markRoots_;
-  bool stress_;
+  Options options_;
   Object* objects_ = nullptr;
   std::vector<Object*> pending_;  // marked, but children not visited yet
   size_t nextCollection_ = kFirstCollection;

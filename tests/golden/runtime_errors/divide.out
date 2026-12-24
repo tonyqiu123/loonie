@@ -1,0 +1,11 @@
+2
+runtime error: division by zero
+ --> divide.loonie:1:44
+  |
+1 | fn ratio(a: int, b: int) -> int { return a / b; }
+  |                                            ^
+stack trace, most recent call first:
+  at ratio (divide.loonie:1:44)
+  at <lambda> (divide.loonie:2:36)
+  at script (divide.loonie:4:7)
+exit code 70

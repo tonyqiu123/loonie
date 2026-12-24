@@ -1,0 +1,6 @@
+error: operator '-' does not work on string
+ --> operator_type.loonie:1:11
+  |
+1 | print("a" - "b");
+  |           ^
+exit code 65

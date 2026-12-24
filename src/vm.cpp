@@ -23,12 +23,12 @@ std::string RuntimeError::format() const {
   return out;
 }
 
-VM::VM(const Program& program, std::ostream& out, bool gcStress)
+VM::VM(const Program& program, std::ostream& out, Heap::Options heapOptions)
     : program_(program),
       out_(out),
       stack_(std::make_unique<Value[]>(kStackSize)),
       frames_(kMaxFrames),
-      heap_([this] { markRoots(); }, gcStress) {}
+      heap_([this] { markRoots(); }, heapOptions) {}
 
 void VM::run(const Proto& script) {
   globals_.resize(program_.globals.size());

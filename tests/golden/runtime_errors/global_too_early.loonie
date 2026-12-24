@@ -1,0 +1,6 @@
+print(size());
+let limit = 5;
+fn size() -> int { return 1; }
+print(early());
+let later = 6;
+fn early() -> int { return later; }

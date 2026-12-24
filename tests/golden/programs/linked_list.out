@@ -1,0 +1,3 @@
+Node(value: 0, next: Node(value: 1, next: Node(value: 4, next: nil)))
+Node(value: 4, next: Node(value: 1, next: Node(value: 0, next: nil))) false true
+Node(value: 4, next: Node(value: 1, next: Node(value: 0, next: Node(value: 4, next: Node(...)))))

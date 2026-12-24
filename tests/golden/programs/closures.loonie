@@ -1,0 +1,42 @@
+struct Counter { next: fn() -> int, reset: fn() }
+fn newCounter() -> Counter {
+  let count = 0;
+  return Counter(fn() -> int { count = count + 1; return count; }, fn() { count = 0; });
+}
+let a = newCounter();
+let b = newCounter();
+a.next();
+a.next();
+print(a.next(), b.next(), "each counter has its own variable");
+a.reset();
+print(a.next(), "both closures share one variable");
+
+// Every round of a loop has its own variables.
+let printers: [fn() -> int] = [];
+for i in 0..3 {
+  let doubled = i * 2;
+  push(printers, fn() -> int { doubled = doubled + 1; return i * 100 + doubled; });
+}
+print(printers[0](), printers[1](), printers[2](), printers[2]());
+
+// Captures pass through functions in between.
+fn outer(x: int) -> fn(int) -> fn(int) -> int {
+  return fn(y: int) -> fn(int) -> int { return fn(z: int) -> int { x = x + 1; return x + y * z; }; };
+}
+let middle = outer(1);
+print(middle(10)(2), middle(10)(3));
+
+// A parameter that a closure changes, and a local function that calls itself.
+fn sumTo(n: int) -> int {
+  let total = 0;
+  fn go(k: int) { if k > 0 { total = total + k; go(k - 1); } }
+  go(n);
+  return total;
+}
+print(sumTo(10));
+fn setLater(text: string) -> string {
+  let set = fn(value: string) { text = value; };
+  set(text + "!");
+  return text;
+}
+print(setLater("changed"));

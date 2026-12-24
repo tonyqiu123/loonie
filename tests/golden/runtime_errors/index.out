@@ -1,0 +1,11 @@
+4
+runtime error: index 2 is out of range for an array of length 2
+ --> index.loonie:2:12
+  |
+2 |   return xs[2];
+  |            ^
+stack trace, most recent call first:
+  at third (index.loonie:2:12)
+  at sum (index.loonie:5:18)
+  at script (index.loonie:8:7)
+exit code 70

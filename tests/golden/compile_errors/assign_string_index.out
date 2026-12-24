@@ -1,0 +1,6 @@
+error: strings cannot be changed in place
+ --> assign_string_index.loonie:2:2
+  |
+2 | s[0] = "x";
+  |  ^
+exit code 65

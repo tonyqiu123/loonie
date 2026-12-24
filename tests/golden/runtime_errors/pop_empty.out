@@ -1,0 +1,9 @@
+1
+runtime error: pop from an empty array
+ --> pop_empty.loonie:3:7
+  |
+3 | print(pop(xs));
+  |       ^~~
+stack trace, most recent call first:
+  at script (pop_empty.loonie:3:7)
+exit code 70

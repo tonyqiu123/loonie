@@ -1,0 +1,3 @@
+struct Node { value: int, next: Node }
+fn set(node: Node) { node.value = 1; }
+set(nil);

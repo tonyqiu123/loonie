@@ -1,0 +1,6 @@
+error: 'add' takes 2 arguments, but got 1
+ --> argument_count.loonie:2:1
+  |
+2 | add(1);
+  | ^~~
+exit code 65

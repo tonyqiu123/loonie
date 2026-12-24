@@ -1,0 +1,5 @@
+// Values that do not fit in an instruction come from the constant table.
+print(32767, 32768, -32768, -32769, 100000, 9223372036854775807);
+let x = 5;
+print(x + 127, x + 128, x - 128, x - 129, x + 40000);
+for i in 32766..32769 { print(i, i * 100000); }

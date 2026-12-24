@@ -1,0 +1,7 @@
+error: undefined name 'lenght'
+ --> undefined_name.loonie:2:7
+  |
+2 | print(lenght);
+  |       ^~~~~~
+  = help: did you mean 'length'?
+exit code 65

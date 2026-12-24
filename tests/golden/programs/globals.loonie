@@ -1,0 +1,7 @@
+let limit = 10;       // never assigned, so it is folded into the function
+let calls = 0;        // shared with a function, so it is a global
+let names = ["a"];
+fn count() -> int { calls = calls + 1; push(names, str(calls)); return calls * limit; }
+print(count(), count(), calls, names);
+calls = 40;
+print(count(), calls);

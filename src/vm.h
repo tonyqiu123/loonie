@@ -31,7 +31,7 @@ class RuntimeError : public std::runtime_error {
 
 class VM {
  public:
-  VM(const Program& program, std::ostream& out, bool gcStress);
+  VM(const Program& program, std::ostream& out, Heap::Options heapOptions);
 
   // Runs a compiled script. Globals survive, so a REPL can call this again.
   void run(const Proto& script);

@@ -1,0 +1,24 @@
+runtime error: stack overflow
+ --> stack_overflow.loonie:2:10
+  |
+2 |   return down(n + 1) + 1;
+  |          ^~~~
+stack trace, most recent call first:
+  at down (stack_overflow.loonie:2:10)
+  at down (stack_overflow.loonie:2:10)
+  at down (stack_overflow.loonie:2:10)
+  at down (stack_overflow.loonie:2:10)
+  at down (stack_overflow.loonie:2:10)
+  at down (stack_overflow.loonie:2:10)
+  at down (stack_overflow.loonie:2:10)
+  at down (stack_overflow.loonie:2:10)
+  ... 9984 more calls ...
+  at down (stack_overflow.loonie:2:10)
+  at down (stack_overflow.loonie:2:10)
+  at down (stack_overflow.loonie:2:10)
+  at down (stack_overflow.loonie:2:10)
+  at down (stack_overflow.loonie:2:10)
+  at down (stack_overflow.loonie:2:10)
+  at down (stack_overflow.loonie:2:10)
+  at script (stack_overflow.loonie:4:7)
+exit code 70

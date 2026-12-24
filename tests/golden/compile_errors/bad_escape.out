@@ -1,0 +1,7 @@
+error: unknown escape
+ --> bad_escape.loonie:1:9
+  |
+1 | print("a\qb");
+  |         ^~
+  = help: the escapes are \n, \t, \" and \\
+exit code 65

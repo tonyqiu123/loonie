@@ -1,0 +1,6 @@
+error: unexpected character '#'
+ --> bad_character.loonie:1:11
+  |
+1 | let a = 1 # 2;
+  |           ^
+exit code 65

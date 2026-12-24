@@ -1,0 +1,10 @@
+1
+runtime error: 'later' is used before its let statement has run
+ --> global_too_early.loonie:6:28
+  |
+6 | fn early() -> int { return later; }
+  |                            ^~~~~
+stack trace, most recent call first:
+  at early (global_too_early.loonie:6:28)
+  at script (global_too_early.loonie:4:7)
+exit code 70

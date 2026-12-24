@@ -1,0 +1,6 @@
+error: builtin 'len' can only be called
+ --> builtin_as_value.loonie:1:9
+  |
+1 | let f = len;
+  |         ^~~
+exit code 65

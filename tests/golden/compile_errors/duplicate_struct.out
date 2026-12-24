@@ -1,0 +1,6 @@
+error: struct 'P' is already declared
+ --> duplicate_struct.loonie:2:8
+  |
+2 | struct P { y: int }
+  |        ^
+exit code 65

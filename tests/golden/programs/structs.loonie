@@ -1,0 +1,16 @@
+struct Point { x: float, y: float }
+struct Line { from: Point, to: Point, label: string }
+struct Empty { }
+fn length(line: Line) -> float {
+  let dx = line.to.x - line.from.x;
+  let dy = line.to.y - line.from.y;
+  return sqrt(dx * dx + dy * dy);
+}
+let line = Line(Point(0.0, 0.0), Point(3.0, 4.0), "diagonal");
+print(line, length(line));
+line.to.x = 0.0;
+line.label = line.label + "?";
+print(line, length(line));
+let p = line.from;
+p.y = 9.0;
+print(line.from.y, p == line.from, p == Point(0.0, 9.0), Empty());

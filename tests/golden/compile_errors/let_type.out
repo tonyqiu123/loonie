@@ -1,0 +1,7 @@
+error: the value of 'name' must be string, but this is int
+ --> let_type.loonie:1:20
+  |
+1 | let name: string = 5;
+  |                    ^
+  = help: use str(...) to turn a value into a string
+exit code 65

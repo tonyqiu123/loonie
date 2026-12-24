@@ -1,0 +1,6 @@
+error: expected an expression, found ';'
+ --> missing_expression.loonie:1:9
+  |
+1 | let a = ;
+  |         ^
+exit code 65

@@ -1,0 +1,7 @@
+error: the pushed value must be int, but this is float
+ --> push_type.loonie:2:10
+  |
+2 | push(xs, 2.0);
+  |          ^~~
+  = help: use int(...) to convert a float, which drops the fraction
+exit code 65

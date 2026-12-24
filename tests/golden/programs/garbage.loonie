@@ -1,0 +1,21 @@
+// Makes far more garbage than it keeps, in every kind of object.
+struct Tree { left: Tree, right: Tree, name: string }
+fn build(depth: int) -> Tree {
+  if depth == 0 { return nil; }
+  return Tree(build(depth - 1), build(depth - 1), "d" + str(depth));
+}
+fn size(tree: Tree) -> int {
+  if tree == nil { return 0; }
+  return 1 + size(tree.left) + size(tree.right);
+}
+let kept = build(6);
+let makers: [fn() -> string] = [];
+for i in 0..40 {
+  let text = str(i);
+  let maker = fn() -> string { text = text + "."; return text; };
+  maker();
+  if i % 10 == 0 { push(makers, maker); }
+  if size(build(4)) != 15 { print("lost a tree"); }
+}
+for i in 0..len(makers) { print(makers[i]()); }
+print(size(kept), kept.left.right.name);

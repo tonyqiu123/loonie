@@ -1,0 +1,6 @@
+error: expected ';' after the let statement, found 'let'
+ --> missing_semicolon.loonie:1:10
+  |
+1 | let a = 1
+  |          ^
+exit code 65

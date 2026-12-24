@@ -12,8 +12,6 @@ namespace loonie {
 static_assert(sizeof(StructObject) % alignof(Value) == 0);
 static_assert(sizeof(ClosureObject) % alignof(Value) == 0);
 
-constexpr const char* kLimitMessage = "out of memory (the limit is 1 GiB)";
-
 Heap::~Heap() {
   while (objects_) {
     Object* next = objects_->next;
@@ -95,8 +93,10 @@ std::string toString(Value value, const Type* type, bool quoted) {
 
 // Called before memory is taken: the only place where a collection starts.
 void Heap::prepare(size_t bytes) {
-  if (stress_ || stats_.bytes + bytes > nextCollection_) collect();
-  if (stats_.bytes + bytes > kMaxBytes) throw OutOfMemory(kLimitMessage);
+  if (options_.stress || stats_.bytes + bytes > nextCollection_) collect();
+  if (stats_.bytes + bytes > options_.maxBytes) {
+    throw OutOfMemory(std::format("out of memory (the limit is {} MB)", options_.maxBytes >> 20));
+  }
 }
 
 void Heap::add(size_t bytes) {
@@ -154,9 +154,8 @@ void Heap::push(ArrayObject* array, Value value) {
 }
 
 void Heap::fill(ArrayObject* array, Value value, size_t count) {
-  // Checked first, because count * 8 could overflow.
-  if (count > kMaxBytes / sizeof(Value)) throw OutOfMemory(kLimitMessage);
-  prepare(count * sizeof(Value));
+  // The cap keeps the multiplication from overflowing. It is over any limit.
+  prepare(std::min(count, size_t{1} << 48) * sizeof(Value));
   size_t before = sizeOf(array);
   array->items.assign(count, value);
   add(sizeOf(array) - before);

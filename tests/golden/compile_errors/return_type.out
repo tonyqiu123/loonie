@@ -1,0 +1,7 @@
+error: the return value must be float, but this is int
+ --> return_type.loonie:2:11
+  |
+2 | 	return x / 2;
+  | 	         ^
+  = help: use float(...) to convert an int
+exit code 65

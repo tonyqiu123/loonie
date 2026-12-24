@@ -10,7 +10,7 @@ Session::Session(Options options, std::ostream& out)
     : options_(options),
       checker_(types_, options.repl),
       compiler_(program_, types_, {.peephole = options.peephole, .repl = options.repl}),
-      vm_(program_, out, options.gcStress) {}
+      vm_(program_, out, options.heap) {}
 
 Block Session::analyze(const Source& source) {
   Block ast = parse(tokenize(source), options_.repl);

@@ -71,7 +71,9 @@ struct Token {
 // The name of a token kind for error messages, such as "';'" or "a number".
 std::string describe(Tok kind);
 
-// Always ends with a Tok::End token. Throws CompileError on bad input.
+// Always ends with a Tok::End token. Throws CompileError on bad input. The
+// tokens point into the source, so passing a temporary one is not allowed.
 std::vector<Token> tokenize(const Source& source);
+std::vector<Token> tokenize(Source&&) = delete;
 
 }  // namespace loonie

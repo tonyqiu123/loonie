@@ -1,0 +1,8 @@
+runtime error: index -1 is out of range for an array of length 2
+ --> index_negative.loonie:3:3
+  |
+3 | xs[i] = 5;
+  |   ^
+stack trace, most recent call first:
+  at script (index_negative.loonie:3:3)
+exit code 70

@@ -1,0 +1,6 @@
+error: this string has no closing '"'
+ --> unclosed_string.loonie:1:7
+  |
+1 | print("abc);
+  |       ^~~~~~
+exit code 65

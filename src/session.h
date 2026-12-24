@@ -15,8 +15,8 @@ struct Options {
   bool foldConstants = true;
   bool removeDeadCode = true;
   bool peephole = true;
-  bool gcStress = false;
   bool repl = false;
+  Heap::Options heap;
 };
 
 // One program, or one whole REPL conversation. Names, functions and globals

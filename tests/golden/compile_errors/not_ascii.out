@@ -1,0 +1,6 @@
+error: unexpected byte 0xc3
+ --> not_ascii.loonie:1:8
+  |
+1 | let café = 1;
+  |        ^
+exit code 65

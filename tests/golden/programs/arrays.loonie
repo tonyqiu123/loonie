@@ -1,0 +1,18 @@
+let xs = [3, 1, 2];
+xs[0] = xs[1] + xs[2];
+push(xs, 10);
+print(xs, len(xs), pop(xs), len(xs), xs);
+let grid = [[0, 0], [0, 0]];
+grid[1][0] = 5;
+grid[0] = [7, 8, 9];
+print(grid);
+let same = xs;
+push(same, 99);
+print(xs, "arrays are shared, not copied");
+print([true; 3], [1.5; 2], ["x"; 0], [[1]; 2]);
+let empty: [string] = [];
+print(empty, len(empty));
+xs = [len(xs), xs[0], xs[1]];
+print(xs);
+let nested: [[int]] = [[], [1], []];
+print(nested);

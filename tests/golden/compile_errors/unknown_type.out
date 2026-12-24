@@ -1,0 +1,7 @@
+error: unknown type 'flaot'
+ --> unknown_type.loonie:1:9
+  |
+1 | fn f(x: flaot) {}
+  |         ^~~~~
+  = help: did you mean 'float'?
+exit code 65

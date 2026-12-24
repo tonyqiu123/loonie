@@ -1,0 +1,8 @@
+fn third(xs: [int]) -> int {
+  return xs[2];
+}
+fn sum(xs: [int]) -> int {
+  return xs[0] + third(xs);
+}
+print(sum([1, 2, 3]));
+print(sum([1, 2]));

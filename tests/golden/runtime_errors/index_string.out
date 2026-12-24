@@ -1,0 +1,9 @@
+before
+runtime error: index 3 is out of range for a string of length 3
+ --> index_string.loonie:1:29
+  |
+1 | print("before"); print("abc"[3]);
+  |                             ^
+stack trace, most recent call first:
+  at script (index_string.loonie:1:29)
+exit code 70

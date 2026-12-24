@@ -1,0 +1,4 @@
+Pair(left: [1], right: Pair(left: [2], right: nil))
+Pair(left: [1], right: Pair(left: [2], right: Pair(left: [3], right: Pair(left: [...], right: Pair(...)))))
+[[[[[...]]]]]
+[1.0, 2.5] [true, false] [<fn()>] 1

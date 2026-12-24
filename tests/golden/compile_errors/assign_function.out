@@ -1,0 +1,6 @@
+error: cannot assign to function 'f'
+ --> assign_function.loonie:2:1
+  |
+2 | f = f;
+  | ^
+exit code 65

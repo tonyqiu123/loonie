@@ -1,0 +1,6 @@
+error: this call does not return a value
+ --> void_value.loonie:2:9
+  |
+2 | let x = f();
+  |         ^
+exit code 65

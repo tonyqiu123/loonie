@@ -1,0 +1,6 @@
+error: the left side of '=' cannot be assigned to
+ --> assign_expression.loonie:2:7
+  |
+2 | a + 1 = 2;
+  |       ^
+exit code 65

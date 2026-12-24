@@ -1,0 +1,9 @@
+runtime error: 'total' is assigned before its let statement has run
+ --> global_set_too_early.loonie:3:15
+  |
+3 | fn change() { total = 1; }
+  |               ^~~~~
+stack trace, most recent call first:
+  at change (global_set_too_early.loonie:3:15)
+  at script (global_set_too_early.loonie:1:1)
+exit code 70

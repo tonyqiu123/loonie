@@ -1,0 +1,6 @@
+error: this number does not fit in a 64-bit int
+ --> number_too_big.loonie:1:7
+  |
+1 | print(9223372036854775808);
+  |       ^~~~~~~~~~~~~~~~~~~
+exit code 65

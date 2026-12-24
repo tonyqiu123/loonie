@@ -1,0 +1,7 @@
+error: the argument of 'sqrt' must be float, but this is int
+ --> sqrt_int.loonie:1:12
+  |
+1 | print(sqrt(16));
+  |            ^~
+  = help: use float(...) to convert an int
+exit code 65

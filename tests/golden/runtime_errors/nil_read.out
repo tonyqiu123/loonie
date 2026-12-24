@@ -1,0 +1,8 @@
+runtime error: cannot read a field of nil
+ --> nil_read.loonie:3:17
+  |
+3 | print(list.next.value);
+  |                 ^~~~~
+stack trace, most recent call first:
+  at script (nil_read.loonie:3:17)
+exit code 70

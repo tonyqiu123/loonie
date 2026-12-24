@@ -1,0 +1,6 @@
+error: cannot index into int
+ --> index_int.loonie:2:7
+  |
+2 | print(x[0]);
+  |       ^
+exit code 65

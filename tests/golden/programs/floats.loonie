@@ -1,0 +1,8 @@
+print(1.0, 0.5, 1e3, 1.5e-7, 2.0 * 0.1, 1e300 * 1e10);
+print(7.0 / 2.0, -1.0 / 0.0, sqrt(2.0), -0.0);
+let nan = 0.0 / 0.0;
+print(nan == nan, nan != nan, nan < 1.0, nan >= 1.0, !(nan < 1.0));
+if nan < 1.0 { print("less"); } else { print("not less"); }
+if !(nan >= 1.0) { print("not at least"); }
+print(float(3) / 2.0, int(2.9), int(-2.9), int(float(7)));
+print(0.1 + 0.2, 100000000000000000000.0, 1e21, 123456.789);

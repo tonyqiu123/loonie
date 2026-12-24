@@ -1,0 +1,7 @@
+error: cannot tell the element type of this empty array
+ --> empty_array.loonie:1:10
+  |
+1 | let xs = [];
+  |          ^
+  = help: write the type, as in let items: [int] = [];
+exit code 65

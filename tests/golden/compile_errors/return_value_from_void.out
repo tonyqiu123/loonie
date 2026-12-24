@@ -1,0 +1,7 @@
+error: this function does not return a value
+ --> return_value_from_void.loonie:1:17
+  |
+1 | fn f() { return 1; }
+  |                 ^
+  = help: add a return type, as in fn name() -> int
+exit code 65

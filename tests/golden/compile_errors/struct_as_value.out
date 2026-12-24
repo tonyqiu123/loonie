@@ -1,0 +1,7 @@
+error: 'P' is a struct, not a value
+ --> struct_as_value.loonie:2:9
+  |
+2 | let p = P;
+  |         ^
+  = help: create one with P(...)
+exit code 65

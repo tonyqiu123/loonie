@@ -1,0 +1,24 @@
+// Structs may refer to themselves and may be nil.
+struct Node { value: int, next: Node }
+fn append(list: Node, value: int) -> Node {
+  if list == nil { return Node(value, nil); }
+  list.next = append(list.next, value);
+  return list;
+}
+fn reverse(list: Node) -> Node {
+  let result: Node = nil;
+  while list != nil {
+    let next = list.next;
+    list.next = result;
+    result = list;
+    list = next;
+  }
+  return result;
+}
+let list: Node = nil;
+for i in 0..3 { list = append(list, i * i); }
+print(list);
+list = reverse(list);
+print(list, nil == list, nil != list.next);
+list.next.next.next = list;
+print(list);

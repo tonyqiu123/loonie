@@ -1,0 +1,2 @@
+struct User { name: string }
+print(User("a").nam);

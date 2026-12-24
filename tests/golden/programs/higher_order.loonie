@@ -1,0 +1,21 @@
+fn map(xs: [int], f: fn(int) -> int) -> [int] {
+  let out: [int] = [];
+  for i in 0..len(xs) { push(out, f(xs[i])); }
+  return out;
+}
+fn fold(xs: [int], start: int, f: fn(int, int) -> int) -> int {
+  let result = start;
+  for i in 0..len(xs) { result = f(result, xs[i]); }
+  return result;
+}
+fn compose(f: fn(int) -> int, g: fn(int) -> int) -> fn(int) -> int {
+  return fn(x: int) -> int { return f(g(x)); };
+}
+fn square(x: int) -> int { return x * x; }
+let offset = 100;
+let shifted = compose(fn(x: int) -> int { return x + offset; }, square);
+print(map([1, 2, 3], shifted));
+print(fold([1, 2, 3, 4], 0, fn(a: int, b: int) -> int { return a + b; }));
+print(fn(x: int) -> int { return x * 2; }(21));
+let table = [square, shifted];
+print(table[0](5), table[1](5));

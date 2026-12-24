@@ -1,0 +1,3 @@
+change();
+let total = 0;
+fn change() { total = 1; }
