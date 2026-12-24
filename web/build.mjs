@@ -10,6 +10,7 @@
 // --snapshot also writes snapshot.html: the same page in one file without scripts,
 // for tools that turn HTML into a picture. --page picks another page, such as
 // benchmarks.html; --example, --stage, --version and --point pick what the playground shows.
+// preview.html is the picture for links to the site, see its template.
 
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -155,8 +156,9 @@ async function main() {
     writeFileSync(join(out, path), html);
   }
   if (options.snapshot) {
-    const shown = pages.find(({ path }) => path === (options.page ?? "index.html"));
-    writeFileSync(join(out, "snapshot.html"), snapshot(shown.html, options.snapshot));
+    const { html } = options.page === "preview.html" ? { html: template("preview") }
+      : pages.find(({ path }) => path === (options.page ?? "index.html"));
+    writeFileSync(join(out, "snapshot.html"), snapshot(html, options.snapshot));
   }
   if (options.wasm) {
     mkdirSync(join(out, "wasm"), { recursive: true });

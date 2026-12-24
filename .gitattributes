@@ -1,0 +1,3 @@
+# GitHub does not know Loonie. The colors of Rust fit it, but it is not Rust, so it does not
+# count as such in the bar of languages.
+*.loonie linguist-language=Rust linguist-detectable=false

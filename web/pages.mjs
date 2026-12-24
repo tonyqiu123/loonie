@@ -43,6 +43,7 @@ export function renderLayout({ path, title, description, main, scripts = "" }) {
     title: escapeHtml(title),
     description: escapeHtml(description),
     root: path.includes("/") ? "../" : "",
+    address: address("index.html", path).replace("./", ""),
     home: address(path, "index.html"),
     navigation: navigation.join(""),
     main,

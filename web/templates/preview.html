@@ -1,0 +1,42 @@
+<!doctype html>
+<!-- The picture that a link to the site shows, web/site/preview.png. To draw it on a Mac:
+  node web/build.mjs --native build/loonie --out /tmp/page --snapshot dark --page preview.html
+  qlmanage -t -s 1200 -o /tmp/page /tmp/page/snapshot.html
+  magick /tmp/page/snapshot.html.png -crop 1200x630+0+0 +repage web/site/preview.png
+The code is what the compiler makes of the first loop in docs/ARCHITECTURE.md. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="style.css">
+<style>
+html { zoom: calc(1024 / 1200); }
+body { position: relative; width: 1200px; height: 630px; padding: 58px 64px; }
+.logo { display: flex; align-items: center; gap: 24px; font-size: 76px; font-weight: 800; line-height: 1; }
+.logo span { padding-top: 12px; }
+h1 { max-width: none; margin-top: 28px; font-size: 44px; line-height: 1.2; }
+ol { position: absolute; inset: auto 64px 58px; display: grid; grid-template-columns: repeat(3, 334px); justify-content: space-between; padding: 0; list-style: none; }
+li { --line: var(--slate); position: relative; padding-top: 36px; }
+li:last-child { --line: var(--brass); }
+li::before { content: ""; position: absolute; top: 0; left: 0; width: 371px; height: 5px; background: var(--line); }
+li:last-child::before { width: 100%; }
+li::after { content: ""; position: absolute; top: -13px; left: 0; box-sizing: border-box; width: 31px; height: 31px; border: 5px solid var(--line); border-radius: 50%; background: var(--water); }
+h2 { margin-bottom: 12px; font-size: 23px; }
+pre { font: 400 21px/1.62 var(--mono); }
+i { color: var(--brass); font-style: normal; }
+em { color: var(--slate); font-style: normal; }
+</style>
+</head>
+<body>
+<div class="logo"><img src="coin.svg" alt="" width="88" height="88"><span>Loonie</span></div>
+<h1>A programming language you can look inside.<br>Type a program and see what every stage makes of it.</h1>
+<ol>
+<li><h2>Source</h2><pre>sum += prices[i] * <i>100</i>;</pre></li>
+<li><h2>SSA form</h2><pre><em>%21 =</em> item.get %3, %20, %18
+<em>%23 =</em> mul %21, <i>%22</i>
+<em>%24 =</em> add %17, %23</pre></li>
+<li><h2>arm64</h2><pre>ldr  x4, [x1, x3, lsl #3]
+movz x5, <i>#100</i>, lsl #0
+madd x2, x4, x5, x2</pre></li>
+</ol>
+</body>
+</html>
