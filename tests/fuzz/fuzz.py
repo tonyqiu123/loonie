@@ -595,6 +595,48 @@ class Generator:
         return (f"{{ let {xs} = {items}[..{r.choice([0, 1, 2, 5, 9])}]; let {total} = 0; "
                 f"{loop} print({total}); }}")
 
+    def recursion(self):
+        """A function that calls itself, behind tests that often end it at once. Compiled code runs
+        those before it makes a stack frame, with the values that the rest needs as well."""
+        r = self.rng
+        name, n = self.fresh("f"), self.fresh("n")
+        result = r.choice(self.TYPES)
+        params = [(self.fresh("a"), r.choice(["int", "int", "float", *self.TYPES]))
+                  for _ in range(r.choice([0, 1, 2, 3, 9]))]
+        self.scopes.append([(n, "int", False)] + [(a, t, True) for a, t in params])
+        self.loops += 1
+
+        def tests(least):
+            out = []
+            for _ in range(r.randint(least, 2)):
+                if r.random() < 0.5:
+                    shared, type_ = self.fresh("v"), r.choice(["int", "float"])
+                    out.append(f"let {shared} = {self.expr(type_, 1)};")
+                    self.declare(shared, type_)
+                test = r.choice([f"{n} == {r.randint(0, 4)}", f"{n} % 3 == 1", self.expr("bool", 1)])
+                out.append(f"if {test} {{ return {self.expr(result, r.randint(0, 1))}; }}")
+            return out
+
+        def call():
+            arguments = [f"{n} - {r.randint(1, 2)}", *(self.expr(t, 1) for _, t in params)]
+            return f"{name}({', '.join(arguments)})"
+
+        lines = tests(0)
+        lines.append(f"if {n} <= 0 {{ return {self.expr(result, 0)}; }}")
+        lines += tests(0)
+        for _ in range(r.randint(1, 2)):
+            value = self.fresh("v")
+            lines.append(f"let {value} = {call()};")
+            self.declare(value, result)
+            lines += tests(0)
+        lines.append(f"return {r.choice([call(), self.expr(result, 2)])};")
+        self.loops -= 1
+        self.scopes.pop()
+        signature = ", ".join([f"{n}: int", *(f"{a}: {t}" for a, t in params)])
+        arguments = ", ".join([str(r.randint(0, 7)), *(self.literal(t) for _, t in params)])
+        return (f"fn {name}({signature}) -> {result} {{ {' '.join(lines)} }}\n"
+                f"print({name}({arguments}));")
+
     def statement(self):
         r = self.rng
         kind = r.choice(["let", "let", "assign", "assign", "compound", "if", "for", "while", "each", "print",
@@ -806,6 +848,8 @@ class Generator:
             arguments = ", ".join(self.expr("int" if t == "T" else t, 1) for t in params)
             self.scopes, self.functions = scopes, functions
             parts.insert(2, f"print({name}({arguments}));")  # after the imports
+        if self.rng.random() < 0.5:
+            parts.append(self.recursion())
         parts += [self.statement() for _ in range(self.rng.randint(3, 12))]
         return "\n".join(parts) + "\n"
 
