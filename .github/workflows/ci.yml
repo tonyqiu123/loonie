@@ -13,9 +13,34 @@ concurrency:
   group: ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
+  # Usually main moves to a commit that is green on a branch already. That result is next to
+  # the commit, and to run everything again would only keep others waiting.
+  look:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    name: Look for an earlier run
+    runs-on: ubuntu-24.04
+    outputs:
+      green: ${{ steps.runs.outputs.green }}
+    steps:
+      - id: runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNS: repos/${{ github.repository }}/actions/workflows/ci.yml/runs
+        run: |
+          green=$(gh api "$RUNS?head_sha=$GITHUB_SHA&status=success" --jq .total_count)
+          echo "$green green runs of $GITHUB_SHA"
+          echo "green=$green" >> "$GITHUB_OUTPUT"
+
   test:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
+    needs: look
+    if: >
+      !cancelled() && (needs.look.outputs.green || '0') == '0' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork)
     name: Linux ${{ matrix.name }}${{ matrix.sanitize && ', sanitizers' || '' }}
     runs-on: ${{ matrix.name == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 20
