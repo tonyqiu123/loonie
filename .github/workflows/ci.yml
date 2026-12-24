@@ -3,6 +3,7 @@ name: CI
 # A pull request from this repository has been tested by the push to its branch.
 on:
   push:
+    branches: ["**"]  # not for tags, whose commits have been tested
   pull_request:
   workflow_dispatch:
 

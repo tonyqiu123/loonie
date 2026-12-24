@@ -4,7 +4,8 @@ name: Site
 # together. A push to main also publishes it on GitHub Pages.
 on:
   push:
-    paths-ignore: ["bench/**", "editors/**"]
+    branches: ["**"]
+    paths: ["**", "!editors/**", "!bench/**", "bench/results/**"]
   workflow_dispatch:
 
 concurrency:

@@ -3,6 +3,7 @@ name: Editors
 # Uses the language server the way people do: from a real VS Code.
 on:
   push:
+    branches: ["**"]
     paths: [editors/**, src/**, std/**, tools/**, .github/workflows/editors.yml]
   workflow_dispatch:
 

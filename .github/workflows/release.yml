@@ -50,9 +50,20 @@ jobs:
       - uses: actions/upload-artifact@v5
         with: { name: "loonie-${{ matrix.name }}", path: "loonie-${{ matrix.name }}.tar.gz" }
 
+  extension:
+    name: VS Code extension
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Pack
+        working-directory: editors/vscode
+        run: npm ci && npm run package && mv loonie.vsix loonie-vscode.vsix
+      - uses: actions/upload-artifact@v5
+        with: { name: loonie-vscode, path: editors/vscode/loonie-vscode.vsix }
+
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, extension]
     runs-on: ubuntu-24.04
     permissions: { contents: write }
     steps:
