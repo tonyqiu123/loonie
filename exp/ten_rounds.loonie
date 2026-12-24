@@ -1,0 +1,8 @@
+// Loops of ten rounds: four at once, and then up to six one by one.
+fn add(total: [float], values: [float], weight: float) {
+  for i in 0..len(total) { total[i] = total[i] + weight * values[i]; }
+}
+let total = [0.0; 10];
+let values = [1.5; 10];
+for round in 0..3000000 { add(total, values, 0.5); }
+print(total);
