@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(loonie CXX)
+project(loonie VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,6 +9,9 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 option(LOONIE_SANITIZE "Build with AddressSanitizer and UBSan" OFF)
+option(LOONIE_COVERAGE "Count which lines run (needs Clang)" OFF)
+set(LOONIE_LINKER "${CMAKE_CXX_COMPILER}" CACHE STRING
+  "The compiler that `loonie build` calls to link. Releases use c++, whatever that is there")
 option(LOONIE_INCLUSIVE_RANGE "Run the tests for a..=b (docs/YOUR_TURN.md)" OFF)
 option(LOONIE_COMPARE_CONSTANT "Run the tests for JUMP_LT_INT (docs/YOUR_TURN.md)" OFF)
 option(LOONIE_SWITCH_DISPATCH "Use a switch in the VM instead of computed goto" OFF)
@@ -25,6 +28,10 @@ add_compile_options(-Wall -Wextra -Wpedantic -Werror -Wno-missing-field-initiali
 if(LOONIE_SANITIZE)
   add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
   add_link_options(-fsanitize=address,undefined)
+endif()
+if(LOONIE_COVERAGE)
+  add_compile_options(-fprofile-instr-generate -fcoverage-mapping)
+  add_link_options(-fprofile-instr-generate)
 endif()
 
 # The prelude is Loonie code that is part of the program.
@@ -73,6 +80,7 @@ add_library(loonie_tools STATIC
   tools/lsp/connection.cpp tools/lsp/document.cpp tools/lsp/lsp_command.cpp
   tools/lsp/positions.cpp tools/lsp/server.cpp)
 target_include_directories(loonie_tools PUBLIC tools)
+target_compile_definitions(loonie_tools PRIVATE LOONIE_VERSION="${PROJECT_VERSION}")
 target_link_libraries(loonie_tools PUBLIC loonie_core)
 
 if(EMSCRIPTEN)
@@ -97,10 +105,12 @@ target_include_directories(loonie_runtime PUBLIC src)
 target_compile_options(loonie_runtime PRIVATE -fno-omit-frame-pointer)
 
 add_executable(loonie src/main.cpp src/native/toolchain.cpp)
-target_compile_definitions(loonie PRIVATE LOONIE_CXX="${CMAKE_CXX_COMPILER}"
-  $<$<BOOL:${LOONIE_SANITIZE}>:LOONIE_SANITIZED>)
+target_compile_definitions(loonie PRIVATE LOONIE_CXX="${LOONIE_LINKER}"
+  $<$<BOOL:${LOONIE_SANITIZE}>:LOONIE_SANITIZED> $<$<BOOL:${LOONIE_COVERAGE}>:LOONIE_COVERAGE>)
 add_dependencies(loonie loonie_runtime)
 target_link_libraries(loonie PRIVATE loonie_tools)
+# The compiler looks for its library in ../lib.
+install(TARGETS loonie loonie_runtime)
 
 # --- Tests ---
 

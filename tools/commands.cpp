@@ -26,11 +26,17 @@ int explainCommand(const std::vector<std::string>& args) {
   return 0;
 }
 
+int versionCommand(const std::vector<std::string>&) {
+  std::cout << "loonie " LOONIE_VERSION "\n";
+  return 0;
+}
+
 constexpr Command kCommands[] = {
     {"fmt", "[--check] PATH...", "rewrite programs in the standard style", fmtCommand},
     {"test", "PATH...", "run the test functions in _test.loonie files", testCommand},
     {"lsp", "", "the language server for editors, over stdin and stdout", lspCommand},
     {"explain", "FILE", "print what every stage makes of a program, as JSON", explainCommand},
+    {"--version", "", "print the version", versionCommand},
 };
 
 }  // namespace

@@ -57,6 +57,9 @@ void assembleAndLink(const std::string& assembly, const fs::path& output) {
 #ifdef LOONIE_SANITIZED
   command.push_back("-fsanitize=address,undefined");
 #endif
+#ifdef LOONIE_COVERAGE
+  command.push_back("-fprofile-instr-generate");
+#endif
   if (int code = runProgram(command); code != 0) {
     throw std::runtime_error("the assembler or linker failed");
   }
