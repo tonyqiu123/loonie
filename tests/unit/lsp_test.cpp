@@ -1,5 +1,7 @@
 #include <sstream>
 
+#include "check/builtins.h"
+#include "lsp/builtin_help.h"
 #include "lsp/connection.h"
 #include "lsp/positions.h"
 #include "lsp/server.h"
@@ -190,6 +192,15 @@ TEST(lsp_definition) {
   CHECK_EQ(answer["result"]["uri"].asString(), Editor::kUri);
   // The library is part of the compiler, and no file that an editor could open.
   CHECK(AtCursor("import std.math;\nprint(math.|gcd(1, 2));").ask("definition")["result"].isNull());
+}
+
+TEST(lsp_hover_on_builtins) {
+  CHECK_EQ(hoverAt("print(s|qrt(2.0));"), "fn sqrt(x: float) -> float\nThe square root.");
+  CHECK_EQ(hoverAt("struct P { x: int }\nimpl P { fn len(self) -> int { return 1; } }\n"
+                   "print(P(1).l|en());"),
+           "fn len(self) -> int");
+  // Every one has its help.
+  for (const BuiltinInfo& builtin : kBuiltins) CHECK(lsp::helpFor(spelling(builtin.id)));
 }
 
 TEST(lsp_references) {

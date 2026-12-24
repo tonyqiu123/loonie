@@ -5,6 +5,7 @@
 #include <format>
 
 #include "format.h"
+#include "lsp/builtin_help.h"
 #include "lsp/completion.h"
 #include "lsp/outline.h"
 #include "lsp/rename.h"
@@ -172,26 +173,48 @@ std::string Document::commentOn(const Declared& declared) const {
   }
 }
 
+const BuiltinHelp* Document::builtinAt(const Word& word) const {
+  const std::string& text = source_.text;
+  bool isMember = word.begin > 0 && text[word.begin - 1] == '.';
+  bool isCall = word.end < text.size() && text[word.end] == '(';
+  if (isMember || !isCall) return nullptr;
+  return helpFor(std::string_view(text).substr(word.begin, word.end - word.begin));
+}
+
 Json Document::hover(const Json& position) const {
   Word word = wordAt(position);
-  const Declared* declared = analysis_.declarationOf(word.loc);
-  if (!declared) return {};
-  std::string text = "```loonie\n" + declared->text + "\n```";
-  if (std::string comment = commentOn(*declared); !comment.empty()) text += "\n" + comment;
+  std::string text;
+  std::string comment;
+  if (const Declared* declared = analysis_.declarationOf(word.loc)) {
+    text = declared->text;
+    comment = commentOn(*declared);
+  } else if (auto file = analysis_.modules.find(word.loc); file != analysis_.modules.end()) {
+    const Source& source = *analysis_.sources[file->second];
+    text = "// " + source.name;
+    comment = commentAtTop(source);
+  } else if (const BuiltinHelp* help = builtinAt(word)) {
+    text = help->signature;
+    comment = help->comment;
+  } else {
+    return {};
+  }
+  text = "```loonie\n" + text + "\n```";
+  if (!comment.empty()) text += "\n" + comment;
   return Json::Object{
       {"contents", Json::Object{{"kind", "markdown"}, {"value", std::move(text)}}},
       {"range", positions_.range(word.loc)}};
 }
 
 Json Document::definition(const Json& position) const {
-  const Declared* declared = analysis_.declarationOf(wordAt(position).loc);
-  if (!declared) return {};
+  Loc loc = wordAt(position).loc;
+  const Declared* declared = analysis_.declarationOf(loc);
+  if (declared) loc = declared->loc;
   // A module leads to its file, or to the import if the file is not on disk.
-  if (auto file = analysis_.modules.find(declared->loc); file != analysis_.modules.end()) {
+  if (auto file = analysis_.modules.find(loc); file != analysis_.modules.end()) {
     Json start = location({1, 1, 0, file->second});
     if (!start.isNull()) return start;
   }
-  return location(declared->loc);
+  return declared ? location(loc) : Json();
 }
 
 Json Document::references(const Json& position, bool withDeclaration) const {

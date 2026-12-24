@@ -35,7 +35,7 @@ void addModules(Analysis& analysis, const syntax::Block& program, const std::vec
   std::map<std::string_view, Loc> modules;
   for (const syntax::StmtPtr& stmt : program) {
     const auto* import = std::get_if<syntax::ImportStmt>(&stmt->node);
-    if (!import || !import->bringsModule()) continue;
+    if (!import) continue;
     std::string text = "import ";
     std::string path;
     for (const std::string& part : import->path) {
@@ -45,10 +45,11 @@ void addModules(Analysis& analysis, const syntax::Block& program, const std::vec
     const std::string& name = import->name.text;
     if (import->hasAlias) text += " as " + name;
     Loc loc = import->name.loc;
+    if (int file = fileOf(path, source, analysis.sources); file >= 0) analysis.modules[loc] = file;
+    if (!import->bringsModule()) continue;
     modules[name] = loc;
     Declared declared{Declared::Kind::Module, name, text, loc};
     analysis.uses.declarations.insert_or_assign(loc, std::move(declared));
-    if (int file = fileOf(path, source, analysis.sources); file >= 0) analysis.modules[loc] = file;
   }
   bool isImport = false;
   for (size_t i = 0; i + 1 < tokens.size(); ++i) {

@@ -20,6 +20,8 @@ class Refusal : public std::runtime_error {
   using std::runtime_error::runtime_error;
 };
 
+struct BuiltinHelp;
+
 class Document {
  public:
   // The text is the one in the workspace.
@@ -51,6 +53,8 @@ class Document {
   std::string uriFor(const std::string& path) const;
   // Null for the files of the standard library, which are not on disk.
   Json location(Loc loc) const;
+  // If it is a call of a builtin function that the program has not declared itself.
+  const BuiltinHelp* builtinAt(const Word& word) const;
   // For names of this length, in the words of the protocol.
   std::map<std::string, std::vector<Json>> rangesOf(const Places& places, size_t length) const;
   // What the program says about it in a comment, or "".

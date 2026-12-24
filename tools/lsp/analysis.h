@@ -21,7 +21,7 @@ struct Analysis {
   Sources sources;  // this file, others of the program, and the library
   int file = 0;     // the number of this one, or kNoFile
   bool isStart = true;  // whether the program starts with this file
-  // From the name of a module, where it is imported, to the number of its file.
+  // From the name of a file, where it is imported, to its number.
   std::map<Place, int> modules;
 
   // Where the name at this place is declared, which can be the place itself. Null if

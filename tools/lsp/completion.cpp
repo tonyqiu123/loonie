@@ -7,8 +7,8 @@
 #include <string>
 #include <vector>
 
-#include "check/builtins.h"
 #include "lsp/analysis.h"
+#include "lsp/builtin_help.h"
 #include "lsp/positions.h"
 #include "standard_library.h"
 #include "syntax/lexer.h"
@@ -97,8 +97,9 @@ Items suggestions(const std::string& path, const Workspace& workspace, size_t be
   for (const auto& [name, declaration] : missing->second) {
     auto declared = analysis.uses.declarations.find(declaration);
     if (declared == analysis.uses.declarations.end()) {
-      ItemKind kind = builtinNamed(name) ? ItemKind::Function : ItemKind::Keyword;
-      items[name] = item(name, kind, "", '1');
+      const BuiltinHelp* help = helpFor(name);
+      items[name] = help ? item(name, ItemKind::Function, std::string(help->signature), '1')
+                         : item(name, ItemKind::Keyword, "", '1');
     } else {
       items[name] = item(name, itemKind(declared->second.kind), declared->second.text,
                          declaration.file == analysis.file ? '0' : '1');

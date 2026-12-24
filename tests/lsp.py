@@ -85,6 +85,15 @@ def imports(server):
         expect(error["range"]["start"] == {"line": 0, "character": 11}, answer)
         expect(error["message"].startswith("lib/units.loonie:2: "), answer)
 
+        # It is the import of that file, however it is written.
+        (folder / "lib/fine.loonie").write_text("fn f() {}\n")
+        text = "import lib.fine;\nimport lib.units { half };\nhalf(4);\n"
+        server.send(notification("textDocument/didChange", textDocument=document,
+                                 contentChanges=[{"text": text}]))
+        answer = server.receive()
+        [error] = answer["params"]["diagnostics"]
+        expect(error["range"]["start"] == {"line": 1, "character": 11}, answer)
+
 
 def imports_from_a_subfolder(command):
     """An open file is not always the main one. Imports are found up to the open folder."""
@@ -173,6 +182,12 @@ def a_program_of_several_files(command):
         expect(sorted(map(len, changes.values())) == [1, 1, 2, 2, 2], answer)
         server.send(request(6, "textDocument/rename", **on_struct, newName="len"))
         expect("error" in server.receive(), "a function has this name")
+
+        # An import with braces leads to its file, too.
+        server.send(request(7, "textDocument/definition", textDocument=document("lib/twice.loonie"),
+                            position={"line": 0, "character": 13}))
+        answer = server.receive()
+        expect(answer["result"]["uri"] == document("lib/stack.loonie")["uri"], answer)
 
         # The method gets another name, and nothing is saved.
         answer = change("lib/more.loonie", files["lib/more.loonie"].replace("size", "count"))
