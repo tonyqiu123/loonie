@@ -1,0 +1,20 @@
+// The usual case: most comparisons fail, and the length says so.
+fn kind(word: string) -> int {
+  return match word {
+    "if" => 1,
+    "else" => 2,
+    "while" => 3,
+    "return" => 4,
+    "let" => 5,
+    "fn" => 6,
+    "match" => 7,
+    "struct" => 8,
+    _ => 0,
+  };
+}
+let words = ["let", "total", "if", "x", "return", "total", "while", "counter", "fn", "name", "y", "struct"];
+let sum = 0;
+for round in 0..400000 {
+  for word in words { sum += kind(word) + round % 2; }
+}
+print(sum);

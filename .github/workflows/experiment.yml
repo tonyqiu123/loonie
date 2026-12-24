@@ -10,9 +10,8 @@ jobs:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          git worktree add -q base edefac6f68742b4b7d22f4fa3ffff28af63efdb4
-          git worktree add -q constants f9a3a2b497b23487c83d9cf91f22f7e1047685bf
-          git worktree add -q late d3983137a6a774b864bff851f4ca577431523ea4
-          for v in base constants late; do cmake -S $v -B $v/build > /dev/null; cmake --build $v/build -j4 --target loonie loonie_runtime | tail -1; done
+          git worktree add -q constants b1bf3a856d3f7c9f849759a36fc576c12b41022a
+          git worktree add -q equality 5a6bb90d569c4622485cdd33fa41bb881fbf2865
+          for v in constants equality; do cmake -S $v -B $v/build > /dev/null; cmake --build $v/build -j4 --target loonie loonie_runtime | tail -1; done
       - run: sudo apt-get update -q; sudo apt-get install -qy linux-tools-common linux-tools-$(uname -r) || sudo apt-get install -qy linux-tools-azure; sudo sysctl -w kernel.perf_event_paranoid=-1
-      - run: python3 exp/compare.py base constants late 2>&1 | sed 's/^/RESULT /'
+      - run: python3 exp/compare.py constants equality 2>&1 | sed 's/^/RESULT /'

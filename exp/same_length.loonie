@@ -1,0 +1,20 @@
+// The worst case: the length never settles it.
+fn kind(word: string) -> int {
+  if word == "alpha" { return 1; }
+  if word == "gamma" { return 2; }
+  if word == "delta" { return 3; }
+  return 0;
+}
+fn short(word: string) -> int {
+  if word == "abcx" { return 1; }
+  if word == "abcy" { return 2; }
+  return 0;
+}
+let words = ["alpha", "gamma", "delta", "omega"];
+let shorts = ["abcx", "abcy", "abcz", "abcx"];
+let sum = 0;
+for round in 0..1000000 {
+  let i = round % 4;
+  sum += kind(words[i]) + short(shorts[i]);
+}
+print(sum);

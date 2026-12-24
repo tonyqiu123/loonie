@@ -17,8 +17,8 @@ def instructions(command):
                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     numbers = [line.split(",")[0] for line in result.stderr.splitlines() if ":u" in line]
     return [int(n) if n.isdigit() else 0 for n in numbers] or [0, 0]
-examples = pathlib.Path("base/examples")
-main = pathlib.Path("base/selfhost/main.loonie")
+examples = pathlib.Path(versions[0] + "/examples")
+main = pathlib.Path(versions[0] + "/selfhost/main.loonie")
 programs = {p.stem: (p, []) for p in sorted(pathlib.Path("exp").glob("*.loonie"))}
 programs |= {n: (examples / f"{n}.loonie", []) for n in ("chess", "json", "lisp", "raytracer")}
 programs["compiler"] = main, ["save-bytecode", str(main)]
