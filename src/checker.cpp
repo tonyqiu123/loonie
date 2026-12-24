@@ -410,8 +410,8 @@ const Type* Checker::infer(Binary& n, Loc loc, const Type*) {
         mixed ? "there are no implicit conversions: use float(...) or int(...)" : "");
   }
   if (!supports(n.op, type)) {
-    throw CompileError(loc,
-                       std::format("operator '{}' does not work on {}", spelling(n.op), type->name));
+    throw CompileError(loc, std::format("operator '{}' does not work on {}", spelling(n.op),
+                                        type->name));
   }
   return isComparison(n.op) ? types_.boolType : type;
 }

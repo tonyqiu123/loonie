@@ -1,0 +1,31 @@
+struct Order { id: int, price: float, next: Order }
+
+// Functions are values, and closures keep the variables they use.
+fn vwap() -> fn(float, int) -> float {
+  let value = 0.0;
+  let volume = 0;
+  return fn(price: float, size: int) -> float {
+    value = value + price * float(size);
+    volume = volume + size;
+    return value / float(volume);
+  };
+}
+
+fn countAbove(book: Order, price: float) -> int {
+  let count = 0;
+  while book != nil {
+    if book.price > price { count = count + 1; }
+    book = book.next;
+  }
+  return count;
+}
+
+let prices = [101.5, 99.0, 100.25];  // the type is inferred: [float]
+let trade = vwap();
+let book: Order = nil;
+for i in 0..len(prices) {
+  book = Order(i, prices[i], book);
+  print("trade", i, "vwap", trade(prices[i], 10 * (i + 1)));
+}
+print("above 100:", countAbove(book, 100.0));
+print(book);

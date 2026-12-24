@@ -23,8 +23,16 @@ std::string_view opOperands(Op op) {
 }
 
 std::string disassemble(const Proto& proto, const Program& program) {
-  std::string out = std::format("fn {}: {} parameters, {} registers, {} captures\n", proto.name,
-                                proto.paramCount, proto.registerCount, proto.captures.size());
+  std::string out = std::format("fn {}: {} parameters, {} registers", proto.name, proto.paramCount,
+                                proto.registerCount);
+  // Where each captured value comes from: a register (r) or a capture (c) of the
+  // enclosing function.
+  for (size_t i = 0; i < proto.captures.size(); ++i) {
+    const Capture& capture = proto.captures[i];
+    out += std::format("{}{}{}", i ? ", " : ", captures ", capture.fromRegister ? "r" : "c",
+                       capture.index);
+  }
+  out += "\n";
   int line = 0;
   for (size_t i = 0; i < proto.code.size(); ++i) {
     Instr in = proto.code[i];

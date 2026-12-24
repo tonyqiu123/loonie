@@ -215,13 +215,26 @@ class Generator:
         return "\n".join(parts) + "\n"
 
 
+def token_class(token):
+    if token[0].isdigit():
+        return "number"
+    if token[0].isalpha() or token[0] == "_":
+        return "word"
+    return "space" if token.isspace() else "symbol"
+
+
 def mutate(rng, text, others):
-    """Damages a program a little: swaps, drops, repeats or replaces tokens."""
-    tokens = re.findall(r'"[^"\n]*"|\w+|\s+|[^\w\s]+', text)
-    for _ in range(rng.randint(1, 4)):
+    """Damages a program. Half of the time gently, by replacing a token with
+    another of the same class, so that a good share still compiles."""
+    tokens = re.findall(r'"[^"\n]*"|\w+|\s+|&&|\|\||[<>=!]=|->|\.\.|[^\w\s]', text)
+    gentle = rng.random() < 0.5
+    for _ in range(rng.randint(1, 2 if gentle else 4)):
         i, j = rng.randrange(len(tokens)), rng.randrange(len(tokens))
         action = rng.randrange(6)
-        if action == 0:
+        if gentle:
+            same = [t for t in tokens if token_class(t) == token_class(tokens[i])]
+            tokens[i] = rng.choice(same)
+        elif action == 0:
             tokens[i], tokens[j] = tokens[j], tokens[i]
         elif action == 1:
             del tokens[i]
@@ -245,7 +258,9 @@ def main():
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args()
     root = pathlib.Path(__file__).parent.parent
-    corpus = [p.read_text() for p in sorted(root.glob("golden/*/*.loonie")) if p.stat().st_size < 5000]
+    # The golden programs that compile.
+    corpus = [p.read_text() for folder in ("programs", "runtime_errors")
+              for p in sorted(root.glob(f"golden/{folder}/*.loonie"))]
     path = pathlib.Path(f"fuzz-{args.seed}.loonie")
 
     def run(flags):
@@ -256,7 +271,7 @@ def main():
             return None
         return result.returncode, result.stdout, result.stderr
 
-    counts = {"generated": 0, "mutated": 0, "ran": 0, "timeout": 0}
+    counts = {"generated": 0, "mutated": 0, "mutants that compile": 0, "timeout": 0}
     deadline = time.monotonic() + args.seconds
     case = 0
     while time.monotonic() < deadline:
@@ -279,15 +294,16 @@ def main():
         if not problem and not any(b"out of memory" in r[2] for r in results):
             if any(r != results[0] for r in results):
                 problem = "the modes print different things"
-        counts["ran"] += bool(results) and results[0][0] != 65
+        counts["mutants that compile"] += not generated and bool(results) and results[0][0] != 65
         if problem:
             saved = pathlib.Path(f"fuzz-failure-{args.seed}-{case}.loonie")
             path.rename(saved)
             print(f"{saved}: {problem}")
             return 1
     path.unlink(missing_ok=True)
-    print(f"seed {args.seed}: {counts['generated']} generated and {counts['mutated']} mutated programs, "
-          f"{counts['ran']} got past the compiler, {counts['timeout']} timed out, no failures")
+    print(f"seed {args.seed}: {counts['generated']} generated and {counts['mutated']} mutated programs "
+          f"({counts['mutants that compile']} of those still compiled), {counts['timeout']} timed out, "
+          "no failures")
     return 0
 
 

@@ -24,7 +24,8 @@ def run(loonie, program, flags):
 def main():
     loonie, target, *flags = sys.argv[1:]
     if target == "--update":
-        for program in sorted(pathlib.Path(__file__).parent.glob("golden/*/*.loonie")):
+        root = pathlib.Path(__file__).parent.parent
+        for program in [*root.glob("tests/golden/*/*.loonie"), *root.glob("examples/*.loonie")]:
             program.with_suffix(".out").write_text(run(loonie, program, []))
         return 0
     program = pathlib.Path(target)

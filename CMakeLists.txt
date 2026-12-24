@@ -63,7 +63,7 @@ function(add_golden_test program)
 endfunction()
 
 file(GLOB running CONFIGURE_DEPENDS
-  tests/golden/programs/*.loonie tests/golden/runtime_errors/*.loonie)
+  tests/golden/programs/*.loonie tests/golden/runtime_errors/*.loonie examples/*.loonie)
 foreach(program ${running})
   add_golden_test(${program} default no-opt gc-stress)
 endforeach()

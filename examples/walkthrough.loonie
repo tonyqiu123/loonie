@@ -1,0 +1,15 @@
+fn makeCounter(step: int) -> fn() -> int {
+  let count = 0;
+  return fn() -> int {
+    count = count + step;
+    return count;
+  };
+}
+
+let limit = 2 + 1;
+let next = makeCounter(5);
+let i = 0;
+while i < limit {
+  print(next());
+  i = i + 1;
+}
