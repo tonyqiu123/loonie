@@ -66,4 +66,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd files && sha256sum * > sha256sums.txt && cd ..
-          gh release create "$GITHUB_REF_NAME" files/* --title "Loonie ${GITHUB_REF_NAME#v}" --generate-notes
+          # The checkout has the commit but not the tag, whose message has the notes.
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          gh release create "$GITHUB_REF_NAME" files/* --title "Loonie ${GITHUB_REF_NAME#v}" --notes-from-tag
