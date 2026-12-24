@@ -384,7 +384,7 @@ them left associative.
 **7. How does type inference work, and where does it stop?**
 Types flow up: a literal has a type, an operator computes its type from its operands, and
 a `let` takes the type of its initializer
-([`Checker::check(const syntax::LetStmt` src/check/statements.cpp:90](../src/check/statements.cpp#L90)). It stops at
+([`Checker::check(const syntax::LetStmt` src/check/statements.cpp:100](../src/check/statements.cpp#L100)). It stops at
 functions, because parameters and return types must be written out. That keeps errors
 close to their cause and lets each body be checked alone, with no unification as in
 Hindley-Milner.
@@ -437,8 +437,8 @@ that are still possible in each case. On the way to an arm, no enum is looked at
 however many arms there are. The same tree answers the two questions of the checker: a case
 without rows is a value that no arm covers, and a row that is never chosen can never run. The
 price is that a tree can choose one arm in several places. Its body is not copied there,
-because that would make programs grow quickly: the tree only notes down the number of the
-arm, and the body runs behind it.
+because that would make programs grow quickly: it stands behind the tree, and those places
+jump to it ([`MatchLowering::run` src/check/lower_match.cpp:22](../src/check/lower_match.cpp#L22)).
 
 **14. How do you know that the tree is right?**
 `tests/match_oracle.py` makes random matches over small types, tries every value against every
@@ -560,7 +560,7 @@ drops code that nothing can reach.
 
 **29. How can it delete instructions without breaking the jumps?**
 Jumps store distances, so deleting anything between a jump and its target would break it.
-[`compact` src/peephole.cpp:94](../src/peephole.cpp#L94) first
+[`compact` src/peephole.cpp:97](../src/peephole.cpp#L97) first
 computes the new index of every instruction, then copies the kept ones and recomputes each
 distance. It copies the source positions in the same step, so errors still point at the
 right line.

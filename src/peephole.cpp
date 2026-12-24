@@ -70,9 +70,9 @@ bool controlsNextJump(Op op) {
   }
 }
 
-// Marks code after a return or an unconditional jump, up to the next place
-// that some jump leads to.
-void dropUnreachable(const std::vector<Instr>& code, const std::vector<bool>& isTarget,
+// Marks jumps to the next instruction, and code after a return or an unconditional jump, up
+// to the next place that some jump leads to.
+void dropUseless(const std::vector<Instr>& code, const std::vector<bool>& isTarget,
                      std::vector<bool>& drop) {
   bool reachable = true;
   for (size_t i = 0; i < code.size(); ++i) {
@@ -84,9 +84,12 @@ void dropUnreachable(const std::vector<Instr>& code, const std::vector<bool>& is
       reachable = false;
       continue;
     }
-    bool leaves = op == Op::RETURN || op == Op::RETURN_VOID ||
-                  (op == Op::JUMP && !(i > 0 && controlsNextJump(code[i - 1].op())));
-    if (leaves) reachable = false;
+    if (i > 0 && controlsNextJump(code[i - 1].op())) continue;
+    if (code[i].isJump() && code[i].distance() == 0) {
+      drop[i] = true;
+    } else if (op == Op::RETURN || op == Op::RETURN_VOID || op == Op::JUMP) {
+      reachable = false;
+    }
   }
 }
 
@@ -132,7 +135,7 @@ bool runOnce(Proto& proto) {
       break;
     }
   }
-  dropUnreachable(code, isTarget, drop);
+  dropUseless(code, isTarget, drop);
   for (bool dropped : drop) changed |= dropped;
   if (changed) compact(proto, drop);
   return changed;

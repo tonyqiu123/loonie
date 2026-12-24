@@ -100,10 +100,13 @@ value (or null if nobody uses it), and a body. An arm for several variants has n
 covered, so if every variant has an arm, `otherwise` is empty and nothing can reach it.
 
 The checker turns nested patterns, literals, guards and structs into `MatchStmt`, `IfStmt` and
-variables (`src/check/lower_match.cpp`). Three consequences:
+variables (`src/check/lower_match.cpp`). Four consequences:
 
 - A `LetStmt` can have no `init`. The variable gets its value from assignments, and always has
   one before it is read. A reference starts as null, for the collector.
+- An arm that several places of the match lead to stands behind the tests. Those places reach it
+  with a `LeaveStmt`, which jumps behind a `BlockStmt` that has an exit. `levels` counts only
+  blocks with an exit, and never crosses a function.
 - `return`, `break` and `continue` can stand inside a `BlockExpr`, in the middle of an
   expression. The rest of that expression is then never evaluated.
 - Control never reaches the end of a function that returns a value, but the statements alone

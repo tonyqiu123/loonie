@@ -24,6 +24,10 @@ void Compiler::compile(const LetStmt& n, Loc loc) {
     emit(Instr::abx(Op::INIT_GLOBAL, initial, symbol.slot), loc);
     return;
   }
+  if (n.init && canShareRegister(symbol, *n.init)) {
+    symbol.slot = std::get<Name>(n.init->node).symbol->slot;
+    return;
+  }
   newVariable(symbol, loc, [&](Reg dst) {
     if (n.init) {
       valueInto(*n.init, dst);
@@ -31,6 +35,13 @@ void Compiler::compile(const LetStmt& n, Loc loc) {
       emit(Instr::abx(Op::LOAD_INT, dst, 0), loc);
     }
   });
+}
+
+// Whether `symbol` can live in the register of the variable that it gets its value from,
+// because neither of them changes any more.
+bool Compiler::canShareRegister(const Symbol& symbol, const Expr& value) const {
+  const auto* name = std::get_if<Name>(&value.node);
+  return name && !symbol.assigned && !name->symbol->assigned && livesInRegister(*name->symbol);
 }
 
 // Finds a place for a local variable. `load` writes the first value into a register.
@@ -103,16 +114,24 @@ void Compiler::compile(const IfStmt& n, Loc loc) {
 
 void Compiler::compile(const MatchStmt& n, Loc loc) {
   RegisterScope variables(*fn_, fn_->variables);
-  // Never a temporary, because each payload value is read from it.
-  Reg subject = value(*n.subject);
-  if (fn_->proto->isTemporary[subject]) {
-    Reg variable = takeVariable(n.subject->type);
-    emit(Instr::abc(Op::MOVE, variable, subject), loc);
-    subject = variable;
+  const auto* name = std::get_if<Name>(&n.subject->node);
+  bool isFixed = !name || !name->symbol->assigned;  // while the match runs
+  std::vector<Label> labels(n.arms.size() + 1);     // the last one is for `otherwise`
+  Reg subject;
+  {
+    // An arm can be the whole rest of a function, so these go back before it starts.
+    RegisterScope temporaries(*fn_, fn_->temporaries);
+    subject = value(*n.subject);
+    // Never a temporary, because each payload value is read from it.
+    if (fn_->proto->isTemporary[subject]) {
+      Reg variable = takeVariable(n.subject->type);
+      emit(Instr::abc(Op::MOVE, variable, subject), loc);
+      subject = variable;
+    }
+    jumpToArm(n, subject, labels, loc);
   }
-  std::vector<Label> labels(n.arms.size() + 1);  // the last one is for `otherwise`
-  jumpToArm(n, subject, labels, loc);
 
+  bool isUnboxed = n.subject->type->form == EnumForm::Nullable;
   Label end;
   for (size_t i = 0; i < n.arms.size(); ++i) {
     const MatchStmt::Arm& arm = n.arms[i];
@@ -121,8 +140,12 @@ void Compiler::compile(const MatchStmt& n, Loc loc) {
     bind(labels[i]);
     for (size_t field = 0; field < arm.payload.size(); ++field) {
       if (!arm.payload[field]) continue;
-      newVariable(*arm.payload[field], loc, [&](Reg dst) {
-        bool isUnboxed = n.subject->type->form == EnumForm::Nullable;
+      Symbol& symbol = *arm.payload[field];
+      if (isUnboxed && isFixed && !symbol.assigned) {
+        symbol.slot = subject;
+        continue;
+      }
+      newVariable(symbol, loc, [&](Reg dst) {
         emit(isUnboxed ? Instr::abc(Op::MOVE, dst, subject)
                        : Instr::abc(Op::GET_FIELD, dst, subject, static_cast<int>(field) + 1),
              loc);
@@ -142,10 +165,18 @@ void Compiler::jumpToArm(const MatchStmt& n, Reg subject, std::vector<Label>& la
   for (size_t i = 0; i < n.arms.size(); ++i) {
     for (int variant : n.arms[i].variants) armOf[variant] = i;
   }
+  // The first arm comes right behind this, so only the other variant has to jump.
+  auto chooseBetween = [&](Reg isSecond, size_t first, size_t second) {
+    if (first == second) return;
+    if (first == 0) {
+      emitJump(Op::JUMP_IF_TRUE, isSecond, labels[second], loc);
+    } else {
+      emitJump(Op::JUMP_IF_FALSE, isSecond, labels[first], loc);
+    }
+  };
   if (type.form == EnumForm::Nullable) {
-    bool emptyIsFirst = type.variants[0].payload.empty();
-    emitJump(Op::JUMP_IF_TRUE, subject, labels[armOf[emptyIsFirst]], loc);
-    emitJump(Op::JUMP, 0, labels[armOf[!emptyIsFirst]], loc);
+    size_t empty = type.variants[0].payload.empty() ? 0 : 1;
+    chooseBetween(subject, armOf[empty], armOf[1 - empty]);
     return;
   }
   Reg number = subject;
@@ -154,8 +185,7 @@ void Compiler::jumpToArm(const MatchStmt& n, Reg subject, std::vector<Label>& la
     emit(Instr::abc(Op::GET_FIELD, number, subject, 0), loc);
   }
   if (type.variants.size() == 2) {
-    emitJump(Op::JUMP_IF_TRUE, number, labels[armOf[1]], loc);
-    emitJump(Op::JUMP, 0, labels[armOf[0]], loc);
+    chooseBetween(number, armOf[0], armOf[1]);
   } else if (n.arms.size() == 1 && n.arms[0].variants.size() == 1) {
     Reg wanted = takeTemporary(types_.intType);
     Reg isEqual = takeTemporary(types_.boolType);
@@ -217,7 +247,18 @@ void Compiler::compile(const ReturnStmt& n, Loc loc) {
   emit(n.value ? Instr::abc(Op::RETURN, value(*n.value)) : Instr::abc(Op::RETURN_VOID), loc);
 }
 
-void Compiler::compile(const BlockStmt& n, Loc) { block(n.body); }
+void Compiler::compile(const BlockStmt& n, Loc) {
+  if (!n.hasExit) return block(n.body);
+  Label end;
+  fn_->exits.push_back(&end);
+  block(n.body);
+  fn_->exits.pop_back();
+  bind(end);
+}
+
+void Compiler::compile(const LeaveStmt& n, Loc loc) {
+  emitJump(Op::JUMP, 0, *fn_->exits[fn_->exits.size() - 1 - n.levels], loc);
+}
 
 void Compiler::compile(const FnStmt& n, Loc loc) {
   if (n.symbol->isTopLevelFunction()) {

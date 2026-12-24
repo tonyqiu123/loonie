@@ -103,7 +103,7 @@ TEST(checker_lowers_match) {
   // An arm that two places of the tree lead to is there once, behind the tree.
   std::string shared = tree("let e = C; match e { A(1) => {}, B(1) => {}, _ => print(7) }");
   CHECK_EQ(shared.find("Int 7"), shared.rfind("Int 7"));
-  CHECK(shared.find("chosen") != std::string::npos);
+  CHECK(shared.find("Leave 0") != std::string::npos);
 }
 
 TEST(checker_looks_at_each_value_once) {

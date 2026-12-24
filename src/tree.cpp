@@ -175,8 +175,9 @@ class Dumper {
     });
   }
   void dump(const BlockStmt& n) {
-    nest("Block", [&] { block(n.body); });
+    nest(n.hasExit ? "Block with exit" : "Block", [&] { block(n.body); });
   }
+  void dump(const LeaveStmt& n) { line("Leave " + std::to_string(n.levels)); }
   void dump(const BreakStmt&) { line("Break"); }
   void dump(const ContinueStmt&) { line("Continue"); }
   void dump(const FnStmt& n) { function("Fn", *n.function); }

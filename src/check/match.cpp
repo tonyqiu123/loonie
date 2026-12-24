@@ -111,7 +111,6 @@ ExprPtr Checker::matchValue(const syntax::Match& n, const syntax::Expr& e, const
   Symbol* value = nullptr;
   if (!result->is(Kind::Void)) {
     value = newSymbol("value", result, Symbol::Kind::Variable, e.loc);
-    value->assigned = true;
     whole.value = makeExpr(e, result, Name{value});
     whole.stmts.push_back(statement(e.loc, e.range, LetStmt{nullptr, value}));
   }
@@ -163,7 +162,7 @@ Block Checker::lower(ExprPtr subject, std::vector<Arm> arms, Loc loc, MatchForm 
     scopes_.pop_back();
     return guard;
   };
-  MatchLowering lowering(types_, builder, newValue, copyGuard, std::move(parts));
+  MatchLowering lowering(types_, builder, copyGuard, std::move(parts));
   return lowering.run(*decision, std::move(subject), whole);
 }
 
@@ -227,53 +226,60 @@ StmtNode Checker::check(const syntax::WhileLetStmt& n, const syntax::Stmt& s) {
                    lower(std::move(value), std::move(arms), n.pattern.loc, MatchForm::Condition)};
 }
 
-// The variables belong to the scope around the statement, so statements() puts what
-// this returns there without a block.
-StmtNode Checker::check(const syntax::LetPatternStmt& n, const syntax::Stmt& s) {
+Block Checker::check(const syntax::LetPatternStmt& n, Loc loc, const Rest& rest) {
   ExprPtr value = n.type ? expect(*n.init, resolve(*n.type), "the value") : infer(*n.init);
   std::optional<Block> otherwise;
   if (n.elseBlock) {
     bool before = reachable_;
     otherwise = block(*n.elseBlock);
     if (reachable_ && before) {
-      error({Code::ArmWithoutValue, s.loc, "the block after else has to leave",
+      error({Code::ArmWithoutValue, loc, "the block after else has to leave",
              "end it with return, break or continue"});
     }
     reachable_ = before;
   }
-  return BlockStmt{
-      takeApart(n.pattern, std::move(value), std::move(otherwise), Symbol::Kind::Variable)};
+  return takeApart(n.pattern, std::move(value), std::move(otherwise), Symbol::Kind::Variable,
+                   rest);
 }
 
-// The match works on variables of its own, because a global counts as set from its `let`
-// on, and the block after else can still use functions that read it.
+// match value { pattern => { rest }, _ => { otherwise } }
 Block Checker::takeApart(const syntax::Pattern& pattern, ExprPtr value,
-                         std::optional<Block> otherwise, Symbol::Kind kind) {
-  Range range = value->range;
+                         std::optional<Block> otherwise, Symbol::Kind kind, const Rest& rest) {
+  MatchForm form = otherwise ? MatchForm::Condition : MatchForm::Let;
   std::vector<Arm> arms(otherwise ? 2 : 1);
   arms[0].pattern = check(pattern, value->type);
-  arms[0].isDeclared = true;
+  for (Symbol** variable : variablesOf(arms[0].pattern)) (*variable)->kind = kind;
   if (otherwise) arms[1].body = std::move(*otherwise);
 
-  std::vector<std::pair<Symbol*, Symbol*>> variables;  // the hidden one first
+  if (!scopes_.empty()) {
+    arms[0].body = rest();
+    return lower(std::move(value), std::move(arms), pattern.loc, form);
+  }
+  Block result = takeApartGlobals(std::move(arms), std::move(value), pattern.loc, form);
+  std::ranges::move(rest(), std::back_inserter(result));
+  return result;
+}
+
+// The rest of the program cannot go into the match, because check() sorts the top level by
+// place. A global also counts as set from its `let` on, and the block after else can still
+// use functions that read it. So the match fills variables of its own first.
+Block Checker::takeApartGlobals(std::vector<Arm> arms, ExprPtr value, Loc loc, MatchForm form) {
+  Range range = value->range;
+  Block result, globals;
+  // All of them get the same place, so that they stay together.
+  auto add = [&](Block& to, StmtNode node) {
+    to.push_back(std::make_unique<Stmt>(Stmt{loc, range, std::move(node)}));
+  };
+  arms[0].isDeclared = true;
   for (Symbol** place : variablesOf(arms[0].pattern)) {
     Symbol* symbol = *place;
-    symbol->kind = kind;
     *place = newSymbol(symbol->name, symbol->type, Symbol::Kind::Variable, symbol->loc);
-    variables.push_back({*place, symbol});
+    add(result, LetStmt{nullptr, *place});
+    auto read = std::make_unique<Expr>(Expr{symbol->loc, range, symbol->type, Name{*place}});
+    add(globals, LetStmt{std::move(read), symbol});
   }
-  // All of them get the same place, because check() sorts the top level by that.
-  Block result;
-  auto add = [&](StmtNode node) {
-    result.push_back(std::make_unique<Stmt>(Stmt{pattern.loc, range, std::move(node)}));
-  };
-  for (auto [hidden, variable] : variables) add(LetStmt{nullptr, hidden});
-  MatchForm form = arms.size() == 1 ? MatchForm::Let : MatchForm::Condition;
-  add(BlockStmt{lower(std::move(value), std::move(arms), pattern.loc, form)});
-  for (auto [hidden, variable] : variables) {
-    ExprPtr read = std::make_unique<Expr>(Expr{hidden->loc, range, hidden->type, Name{hidden}});
-    add(LetStmt{std::move(read), variable});
-  }
+  add(result, BlockStmt{lower(std::move(value), std::move(arms), loc, form)});
+  std::ranges::move(globals, std::back_inserter(result));
   return result;
 }
 
@@ -310,7 +316,6 @@ ExprPtr Checker::infer(const syntax::Try& n, const syntax::Expr& e, const Type*)
     return std::make_unique<Stmt>(Stmt{e.loc, e.range, std::move(node)});
   };
   Symbol* value = newVariable("value", inside);
-  value->assigned = true;
   Symbol* good = newVariable("good", inside);
   MatchStmt::Arm succeeds{{0}, {good}, {}};
   succeeds.body.push_back(statement(AssignStmt{makeExpr(e, inside, Name{value}),

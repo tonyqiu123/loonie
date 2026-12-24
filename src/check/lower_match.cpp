@@ -8,13 +8,26 @@ namespace loonie {
 
 // Most arms are reached in one way, and then their body stands right there. The tree can
 // also choose an arm in several places. Copies of the body would make the program grow
-// quickly, so such an arm is only noted down as `chosen`, and it runs behind the tree.
+// quickly, so it stands behind the tree, and those places jump to it. With two such arms:
+//
+//   block with exit {        // leaving this one ends the match
+//     block with exit {      // leaving this one runs the second shared arm
+//       block with exit {    // leaving this one runs the first
+//         the tree
+//       }
+//       body of the first shared arm, leave
+//     }
+//     body of the second
+//   }
 Block MatchLowering::run(Decision& decision, ExprPtr subject, Symbol* whole) {
   loc_ = subject->loc;
   range_ = subject->range;
   whole_ = whole;
   subject_ = std::move(subject);
   findAliases(decision);
+  for (size_t i = 0; i < arms_.size(); ++i) {
+    if (isShared(i)) sharedArms_.push_back(i);
+  }
 
   Block tree;
   // A switch or a comparison reads the subject right away and once. Everything else needs
@@ -29,20 +42,18 @@ Block MatchLowering::run(Decision& decision, ExprPtr subject, Symbol* whole) {
     add(tree, LetStmt{std::move(value), placeOf(whole)});
   }
   lower(tree, decision);
+  if (sharedArms_.empty()) return tree;
 
-  Block result = std::move(shared_);
-  if (chosen_) {
-    Block first;
-    add(first, LetStmt{expr(types_.intType, IntLit{-1}), chosen_});
-    result.insert(result.begin(), std::move(first[0]));
+  int count = static_cast<int>(sharedArms_.size());
+  for (int i = 0; i < count; ++i) {
+    Block outer;
+    add(outer, BlockStmt{std::move(tree), true});
+    std::ranges::move(arms_[sharedArms_[i]].body, std::back_inserter(outer));
+    if (i + 1 < count) add(outer, LeaveStmt{count - 1 - i});
+    tree = std::move(outer);
   }
-  std::ranges::move(tree, std::back_inserter(result));
-  for (size_t i = 0; i < arms_.size(); ++i) {
-    if (!isShared(i)) continue;
-    Binary isChosen{BinaryOp::Eq, read(chosen_),
-                    expr(types_.intType, IntLit{static_cast<int64_t>(i)})};
-    add(result, IfStmt{expr(types_.boolType, std::move(isChosen)), std::move(arms_[i].body), {}});
-  }
+  Block result = std::move(declarations_);
+  add(result, BlockStmt{std::move(tree), true});
   return result;
 }
 
@@ -92,9 +103,10 @@ void MatchLowering::lower(Block& out, ChooseArm& choice) {
   bool shared = isShared(choice.arm);
   for (const auto& [variable, value] : choice.bindings) {
     if (placeOf(value) == variable) continue;
-    if (shared && !arm.isDeclared) add(shared_, LetStmt{nullptr, variable});
+    if (shared && !arm.isDeclared) add(declarations_, LetStmt{nullptr, variable});
     if (shared || arm.isDeclared) {
-      assign(out, variable, read(value));
+      ExprPtr target = expr(variable->type, Name{variable});
+      add(out, AssignStmt{std::move(target), read(value), {}});
     } else {
       add(out, LetStmt{read(value), variable});
     }
@@ -103,10 +115,11 @@ void MatchLowering::lower(Block& out, ChooseArm& choice) {
 
   Block body;
   if (shared) {
-    if (!chosen_) chosen_ = newSymbol_("chosen", types_.intType);
-    assign(body, chosen_, expr(types_.intType, IntLit{static_cast<int64_t>(choice.arm)}));
+    auto place = std::ranges::find(sharedArms_, choice.arm);
+    add(body, LeaveStmt{static_cast<int>(place - sharedArms_.begin())});
   } else {
     body = std::move(arm.body);
+    if (!sharedArms_.empty()) add(body, LeaveStmt{static_cast<int>(sharedArms_.size())});
   }
   if (!choice.next) {
     std::ranges::move(body, std::back_inserter(out));
@@ -172,11 +185,6 @@ ExprPtr MatchLowering::expr(const Type* type, ExprNode node) const {
 
 void MatchLowering::add(Block& out, StmtNode node) const {
   out.push_back(std::make_unique<Stmt>(Stmt{loc_, range_, std::move(node)}));
-}
-
-void MatchLowering::assign(Block& out, Symbol* symbol, ExprPtr value) const {
-  symbol->assigned = true;
-  add(out, AssignStmt{expr(symbol->type, Name{symbol}), std::move(value), {}});
 }
 
 }  // namespace loonie

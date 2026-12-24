@@ -69,7 +69,7 @@ struct Symbol {
   int depth = 0;           // functions around the declaration; 0 is the script itself
   bool topLevel = false;   // declared in the outermost scope of the script
   bool captured = false;   // used by a function nested inside the declaring one
-  bool assigned = false;   // assigned again after its declaration
+  bool assigned = false;   // assigned again after it got its first value
 
   // The value of a `const`, set by the checker, which also puts it in place of every
   // use. The optimizer sets it for a variable that always holds this literal.
@@ -156,13 +156,16 @@ struct MatchStmt {
 struct WhileStmt { ExprPtr condition; Block body; };
 struct ForStmt { ExprPtr from, to; Block body; Symbol* symbol; };
 struct ReturnStmt { ExprPtr value; };  // value may be null
-struct BlockStmt { Block body; };
+// A LeaveStmt can only jump behind a block with an exit. `levels` says how many of those to
+// pass on the way out: 0 is the nearest one around it.
+struct BlockStmt { Block body; bool hasExit = false; };
+struct LeaveStmt { int levels; };
 struct BreakStmt {};
 struct ContinueStmt {};
 struct FnStmt { std::unique_ptr<Function> function; Symbol* symbol; };
 
 using StmtNode = std::variant<LetStmt, AssignStmt, ExprStmt, IfStmt, MatchStmt, WhileStmt, ForStmt,
-                              ReturnStmt, BlockStmt, BreakStmt, ContinueStmt, FnStmt>;
+                              ReturnStmt, BlockStmt, LeaveStmt, BreakStmt, ContinueStmt, FnStmt>;
 
 struct Stmt {
   Loc loc;  // the declared name if there is one, or else the first token

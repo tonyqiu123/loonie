@@ -1,0 +1,21 @@
+Circle(1) and round 4
+round and square
+Circle(1) and Rect(3, 4)
+only one
+square and round
+Square(2) and Square(2)
+Square(2) and Rect(3, 4)
+only one
+Rect(3, 4) and round 4
+Rect(3, 4) and Square(2)
+Rect(3, 4) and Rect(3, 4)
+Rect(3, 4) and Empty
+Empty and round 4
+only one
+Empty and Rect(3, 4)
+Empty and Empty
+25
+7
+211
+433
+word None

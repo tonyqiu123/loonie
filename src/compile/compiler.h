@@ -46,7 +46,8 @@ class Compiler {
     std::vector<Reg> temporaries;
     std::vector<bool> isRef;
     std::unordered_map<const Symbol*, Reg> captureIndex;
-    std::vector<Loop> loops;  // innermost last
+    std::vector<Loop> loops;     // innermost last
+    std::vector<Label*> exits;  // of the blocks that have one, innermost last
   };
 
   // Gives back the registers taken since its creation when it leaves scope.
@@ -82,6 +83,7 @@ class Compiler {
   void loadConstant(Reg dst, Value value, const Type* type, Loc loc);
   int typeIndex(const Type* type, int limit, Loc loc);
   bool livesInRegister(const Symbol& symbol) const;
+  bool canShareRegister(const Symbol& symbol, const Expr& value) const;
   Reg captureIndex(FunctionState& fn, const Symbol& symbol);
   Reg cellOf(const Symbol& symbol, Loc loc);
 
@@ -101,6 +103,7 @@ class Compiler {
   void compile(const ForStmt& n, Loc loc);
   void compile(const ReturnStmt& n, Loc loc);
   void compile(const BlockStmt& n, Loc loc);
+  void compile(const LeaveStmt& n, Loc loc);
   void compile(const FnStmt& n, Loc loc);
   void compile(const BreakStmt& n, Loc loc);
   void compile(const ContinueStmt& n, Loc loc);

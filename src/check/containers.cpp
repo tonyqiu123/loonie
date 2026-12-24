@@ -109,10 +109,11 @@ StmtNode Checker::check(const syntax::ForEachStmt& n, const syntax::Stmt&) {
   if (n.item.kind == syntax::Pattern::Kind::Variable) {
     Symbol* item = declare({n.item.loc, n.item.name}, element, Symbol::Kind::LoopVariable);
     loop.body.push_back(statement(n.item.loc, LetStmt{std::move(current), item}));
+    loop.body.push_back(statement(n.item.loc, BlockStmt{loopBody(n.body)}));
   } else {
-    loop.body = takeApart(n.item, std::move(current), std::nullopt, Symbol::Kind::LoopVariable);
+    loop.body = takeApart(n.item, std::move(current), std::nullopt, Symbol::Kind::LoopVariable,
+                          [&] { return loopBody(n.body); });
   }
-  loop.body.push_back(statement(n.item.loc, BlockStmt{loopBody(n.body)}));
   scopes_.pop_back();
 
   BlockStmt result;
