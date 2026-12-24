@@ -383,7 +383,7 @@ ropes would fix it.
 Every golden program runs three ways (default, `--no-opt`, `--gc-stress`) and must print
 the same text. All tests also run under AddressSanitizer and UBSan on Linux and macOS. A
 fuzzer writes random programs that must pass the checker, damages existing ones, and
-compares four modes; about 37,000 programs gave no failure. To test the tests, four bugs
+compares four modes; more than 40,000 programs gave no failure. To test the tests, four bugs
 were put in on purpose: three were caught, and the fourth showed that one root of the
 collector is redundant today, which a comment at
 [`VM::markRoots` src/vm.cpp:62](../src/vm.cpp#L62) now says.

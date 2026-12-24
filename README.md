@@ -174,7 +174,7 @@ Clang on macOS, each time also under AddressSanitizer and UBSan, and once more w
 `switch` build.
 
 `tests/fuzz/fuzz.py` writes random programs that must pass the checker and damages existing
-ones. Every program runs in four modes, which must agree. About 37,000 programs so far gave
+ones. Every program runs in four modes, which must agree. More than 40,000 programs so far gave
 no failure.
 
 ## Known limits
