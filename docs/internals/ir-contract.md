@@ -1,0 +1,68 @@
+# The contract between the front end and the back ends
+
+Two back ends read the checked syntax tree: the bytecode compiler (`src/compiler.cpp`)
+and the native back end (`src/ir/lower.cpp`). This file says what they may rely on. Whoever
+changes the tree changes this file in the same commit.
+
+## What a back end receives
+
+The `Block` that `Session::analyze` returns, after the checker and the tree optimizer:
+
+1. Every `Expr::type` is set and concrete. No type parameters are left: a generic function
+   or struct arrives as one separate copy per set of type arguments, each with its own
+   `Function`, `Symbol`s and `Type`s, as top-level statements.
+2. Every `Name::symbol` is set. `Symbol::captured`, `Symbol::assigned`, `Symbol::depth` and
+   `Symbol::topLevel` are final. Two different variables never share a `Symbol`.
+3. `Call::target` says what is called, and `Field::slot` is the index of the field.
+4. Types are unique, so comparing pointers compares types.
+5. A `Loc` is enough to find the source line. Once there are modules, it also says which file.
+6. `Symbol::global` and `Symbol::slot` belong to the bytecode compiler. The native back end
+   keeps its own tables and never writes to the tree.
+
+Behaviour that both must share, bit for bit: the order of evaluation is left to right, ints
+wrap around, float operations are never fused or reordered, and a run-time error has the
+same text, position and stack trace. One difference is allowed: how deep recursion can go
+before "stack overflow".
+
+## Prefer rewriting to new nodes
+
+A feature that can be written with existing nodes should be turned into them by the checker
+or by a pass right after it. Then both back ends support it at once.
+
+| Feature | Suggested form |
+|---|---|
+| `x += e` on a variable | `AssignStmt` with a `Binary` |
+| `a[i] += e`, `p.x += e` | `AssignStmt` with a new optional `op`, since `a`, `i` and `p` may be evaluated only once |
+| Method call `a.f(b)` | `Call` of a top-level function with `a` as the first argument |
+| `for x in items` | `ForStmt` over a hidden index, and a `LetStmt` for `x` |
+| String interpolation | calls of `str` and one builtin that joins many strings |
+| Map, set, heap, sort | ordinary generic Loonie code in `std/` on arrays and structs, plus a `hash` builtin |
+| Constants | literals, by the constant folder |
+
+Features that need nodes of their own, with the shape the native back end expects:
+
+| Feature | Nodes |
+|---|---|
+| `break`, `continue` | `BreakStmt`, `ContinueStmt`, always inside a loop of the same function |
+| Enums | `Type::Kind::Enum` with a list of variants, each with payload types; `EnumLit { variant, args }` |
+| `match` | `MatchStmt { subject, arms }`; an arm has a variant index (or none, for the default), one `Symbol` per payload value, and a body. The checker has proved that the arms cover everything |
+
+An enum with no payload anywhere is an int, the index of the variant. Any other enum is a
+reference to an object whose first word is the index of the variant.
+
+## Adding a node or a type
+
+`src/ir/lower.cpp` visits the same variants, so a new node does not compile until it is
+handled there. If the native side is not ready, add one line that calls `unsupported(loc,
+"what it is")`. The user then sees "... is not supported by the native backend yet", with the
+position. Nothing may be skipped silently.
+
+Every golden program also runs as a native program. One that uses an unsupported feature is
+listed in `tests/native/unsupported.txt`; it must then fail with exactly that message. A
+listed program that starts to work fails the test too, so the list can only shrink.
+
+## State
+
+| Feature | VM | Native |
+|---|---|---|
+| Everything in v1 | yes | in progress, starting with ints, floats, bools, functions and loops |
