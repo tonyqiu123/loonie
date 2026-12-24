@@ -1,7 +1,7 @@
 import missing;
 import std.maths;
 import broken.syntax;
-import broken.types;
+import broken.uses_syntax;
 import broken.first;
 import broken.statements;
 import broken.missing;

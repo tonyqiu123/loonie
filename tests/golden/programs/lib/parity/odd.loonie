@@ -1,0 +1,6 @@
+import number { Number };
+
+impl Number {
+  fn isOdd(self) -> bool { return self.value != 0 && Number(self.value - 1).isEven(); }
+  fn next<T>(self, make: fn(Number) -> T) -> T { return make(Number(self.value + 1)); }
+}

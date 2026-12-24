@@ -1,0 +1,4 @@
+// Both files can be read, so the functions in both of them are checked.
+import broken.methods;
+import broken.types;
+let x: int = "and this file waits for them";

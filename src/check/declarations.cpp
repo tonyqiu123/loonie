@@ -28,12 +28,7 @@ Block Checker::check(syntax::Block block, const std::vector<int>& imports,
   declared_.clear();
   newCopies_.clear();
   reachable_ = true;
-  declareImports(program, imports);
-  declareInterfaces(program);
-  declareTypes(program);
-  declareInterfaceFunctions();
-  declareFunctions(program);
-  declareConstants(program);
+  declareNames(program, imports);
   Block script = statements(program);
   if (isModule_) return {};
   Block result = copies();
@@ -49,6 +44,15 @@ Block Checker::check(syntax::Block block, const std::vector<int>& imports,
   return result;
 }
 
+void Checker::declareNames(const syntax::Block& program, const std::vector<int>& imports) {
+  declareImports(program, imports);
+  declareInterfaces(program);
+  declareTypes(program);
+  declareInterfaceFunctions();
+  declareFunctions(program);
+  declareConstants(program);
+}
+
 std::shared_ptr<const Checker::Names> Checker::namesSoFar() {
   if (!namesSoFar_) namesSoFar_ = std::make_shared<Names>(names_);
   return namesSoFar_;
@@ -57,6 +61,7 @@ std::shared_ptr<const Checker::Names> Checker::namesSoFar() {
 void Checker::restore(Names names) {
   names_ = std::move(names);
   namesSoFar_.reset();
+  newModules_.clear();
 }
 
 void Checker::addPrelude(std::vector<syntax::Block> files, Diagnostics& diagnostics) {

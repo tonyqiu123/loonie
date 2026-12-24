@@ -33,20 +33,38 @@ int Checker::addModule(syntax::Block program, const std::vector<int>& imports, b
   }
   int file = program.empty() ? -1 : program.front()->loc.file;
   moduleFiles_.insert(file);
-  Names outer = std::exchange(names_, prelude_);
+  diagnostics_ = &diagnostics;
+  Module module{&programs_.emplace_back(std::move(program)), isStandard, {}};
+  module.names = inModule(prelude_, isStandard, [&] {
+    declareNames(*module.program, imports);
+    modules_.push_back(std::make_shared<const Names>(exports(file)));
+  });
+  newModules_.push_back(std::move(module));
+  return static_cast<int>(modules_.size()) - 1;
+}
+
+void Checker::checkModules(Diagnostics& diagnostics) {
+  diagnostics_ = &diagnostics;
+  for (Module& module : std::exchange(newModules_, {})) {
+    inModule(std::move(module.names), module.isStandard, [&] { statements(*module.program); });
+  }
+}
+
+Checker::Names Checker::inModule(Names names, bool isStandard,
+                                 const std::function<void()>& visit) {
+  Names outer = std::exchange(names_, std::move(names));
   // Methods belong to types and not to files. Everybody who has the object can use them.
   names_.methods = std::move(outer.methods);
   bool outerRepl = std::exchange(repl_, false);
   isModule_ = true;
   isStandard_ = isStandard;
-  check(std::move(program), imports, diagnostics);
+  namesSoFar_.reset();
+  visit();
+  namesSoFar_.reset();
   isModule_ = isStandard_ = false;
   repl_ = outerRepl;
-  modules_.push_back(std::make_shared<const Names>(exports(file)));
   outer.methods = std::move(names_.methods);
-  names_ = std::move(outer);
-  namesSoFar_.reset();
-  return static_cast<int>(modules_.size()) - 1;
+  return std::exchange(names_, std::move(outer));
 }
 
 // What the file declares itself, without the names that start with _.

@@ -1,5 +1,7 @@
 #include "vm.h"
 
+#include <filesystem>
+#include <fstream>
 #include <sstream>
 
 #include "session.h"
@@ -14,13 +16,14 @@ struct Repl {
   std::string enter(const std::string& code) {
     out.str("");
     try {
-      session.run(session.add("repl", code));
+      session.run(session.add("repl", code, directory));
     } catch (const std::runtime_error& error) {
       return out.str() + "error: " + error.what();
     }
     return out.str();
   }
 
+  std::string directory = "";  // where imported files are
   std::ostringstream out;
   Session session{{.repl = true}, out};
 };
@@ -110,6 +113,27 @@ TEST(vm_imports_at_any_time_in_the_repl) {
   CHECK_EQ(repl.enter("gcd(4, x)"), "1\n");
   CHECK_EQ(repl.enter("import std.moth;"), "error: the standard library has no 'std.moth'");
   CHECK_EQ(repl.enter("print(math.floor(2.5))"), "2.0\n");
+}
+
+TEST(vm_imports_a_corrected_file_in_the_repl) {
+  std::filesystem::path folder = std::filesystem::temp_directory_path() / "loonie-repl-test";
+  std::filesystem::create_directories(folder);
+  auto write = [&](const char* name, const char* text) {
+    std::ofstream(folder / name) << text;
+  };
+  Repl repl{.directory = folder.string() + "/"};
+  write("good.loonie", "impl int { fn twice(self) -> int { return self * 2; } }");
+  write("bad.loonie", "fn four() -> int { return 2.twice( }");
+  std::string wrong = "error: expected an expression, found '}'";
+  CHECK_EQ(repl.enter("import good; import bad;"), wrong);
+  CHECK_EQ(repl.enter("1.twice()"), "error: int has no method 'twice'");
+  CHECK_EQ(repl.enter("import good; import bad;"), wrong);
+  write("bad.loonie", "fn four() -> int { return 2.twice() + 0.0; }");
+  CHECK_EQ(repl.enter("import good; import bad;"),
+           "error: operator '+' cannot combine int and float");
+  write("bad.loonie", "fn four() -> int { return 2.twice(); }");
+  CHECK_EQ(repl.enter("import good; import bad;"), "");
+  CHECK_EQ(repl.enter("print(1.twice(), bad.four())"), "2 4\n");
 }
 
 TEST(vm_reports_the_whole_call_chain) {

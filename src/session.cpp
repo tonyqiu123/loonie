@@ -38,6 +38,7 @@ Block Session::analyze(const Source& source) {
                               ? parseReplInput(std::move(tokens), checker_.imported(), diagnostics)
                               : parse(std::move(tokens), diagnostics);
   size_t syntaxErrors = diagnostics.size();
+  if (options_.repl) undo_ = checker_.names();
   std::vector<int> imports = modules_.load(program, source, diagnostics);
   if (options_.uses && syntaxErrors > 0 && diagnostics.size() == syntaxErrors) {
     // An editor asks while somebody is typing. What the parser could read still has names,

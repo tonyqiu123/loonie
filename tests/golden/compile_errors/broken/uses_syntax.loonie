@@ -1,0 +1,2 @@
+import syntax;
+fn three() -> int { return "not checked, because this file needs the other one"; }

@@ -1,0 +1,10 @@
+// even.loonie calls a method that odd.loonie adds to the type, and the other way around.
+// Neither of the two imports the other one.
+import lib.parity.even;
+import lib.parity.number { Number };
+import lib.parity.odd;
+
+for value in [0, 7, 100] {
+  let number = Number(value);
+  print(value, number.isEven(), number.isOdd(), number.next(fn(n) => n.isEven()));
+}

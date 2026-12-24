@@ -458,10 +458,10 @@ the first call.
 
 **16. How do several files become one program?**
 Every file is parsed by itself, and the checker gets them in the order in which they need each
-other ([`Modules::load(const syntax::ImportStmt` src/modules.cpp:48](../src/modules.cpp#L48)). An
+other ([`Modules::load(const syntax::ImportStmt` src/modules.cpp:65](../src/modules.cpp#L65)). An
 imported file has declarations only, so nothing has to run before the main file does. Its
 functions are treated like generic ones that have no type parameters: the body is checked once,
-and it is compiled only if somebody calls it. That is why a program that imports `std.math` for
+after all files have declared their names, and it is compiled only if somebody calls it. That is why a program that imports `std.math` for
 one function has only that one inside. Nothing after the checker knows about files, except that
 a position says in which one it is.
 

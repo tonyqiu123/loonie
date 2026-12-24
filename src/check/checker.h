@@ -46,18 +46,21 @@ class Checker {
   // from addModule() for the imports of the program, in their order.
   Block check(syntax::Block program, const std::vector<int>& imports, Diagnostics& diagnostics);
 
-  // Checks a file that others import, and returns its number. Only a file of the standard
-  // library can have external functions.
+  // Declares what is in a file that others import, and returns its number. Only a file of
+  // the standard library can have external functions.
   int addModule(syntax::Block program, const std::vector<int>& imports, bool isStandard,
                 Diagnostics& diagnostics);
+  // Checks the functions of the files that were added since the last time. This has to wait
+  // for all of the files, because each one can have methods that the others call.
+  void checkModules(Diagnostics& diagnostics);
 
   // From now on, writes down what every name stands for.
   void recordIn(Uses& uses) { uses_ = &uses; }
 
-  // Checks declarations that every program can use, and that it can replace.
   // Also checks the functions of the standard library that nobody uses.
   void distrustLibrary() { trustsLibrary_ = false; }
 
+  // Checks declarations that every program can use, and that it can replace.
   void addPrelude(std::vector<syntax::Block> files, Diagnostics& diagnostics);
 
   using Scope = std::unordered_map<std::string, Symbol*>;
@@ -146,6 +149,15 @@ class Checker {
                         const Names& from);
   void unknownInModule(Loc loc, const std::string& module, const Names& names,
                        const std::string& name);
+  // An imported file whose functions have not been checked yet.
+  struct Module {
+    const syntax::Block* program;
+    bool isStandard;
+    Names names;
+  };
+  // Calls `visit` while the names of a module are the ones at the top level, and gives them
+  // back as they are then.
+  Names inModule(Names names, bool isStandard, const std::function<void()>& visit);
   // What a file gives to those that import it.
   Names exports(int file) const;
   // The names of a module, or for "" the ones that are visible here.
@@ -159,6 +171,7 @@ class Checker {
   bool mayUseFields(const Declaration& decl, Loc used, bool isPattern);
 
   // Declarations (declarations.cpp)
+  void declareNames(const syntax::Block& program, const std::vector<int>& imports);
   void declareTypes(const syntax::Block& program);
   void declareConstants(const syntax::Block& program);
   void declareConstant(const syntax::ConstStmt& decl);
@@ -409,6 +422,7 @@ class Checker {
   int lastPreludeFile_ = -1;  // they are the first files of a session
   Names prelude_;  // what every file starts with
   std::vector<std::shared_ptr<const Names>> modules_;
+  std::vector<Module> newModules_;
   // About the file being checked. In a module, functions get compiled only if somebody
   // uses them.
   bool isModule_ = false, isStandard_ = false;

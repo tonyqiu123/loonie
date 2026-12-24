@@ -29,11 +29,15 @@ class Modules {
     std::string directory;  // see Source
     std::string text;
   };
+  std::vector<int> loadAll(const syntax::Block& program, const Source& from,
+                           Diagnostics& diagnostics);
   std::optional<File> find(const syntax::ImportStmt& import, const Source& from) const;
   int load(const syntax::ImportStmt& import, const Source& from, Diagnostics& diagnostics);
   void reportMissing(const syntax::ImportStmt& import, Diagnostics& diagnostics) const;
 
+  // Instead of a number.
   static constexpr int kLoading = -1;
+  static constexpr int kFailed = -2;
 
   Sources& sources_;
   Checker& checker_;

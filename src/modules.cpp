@@ -1,5 +1,6 @@
 #include "modules.h"
 
+#include <algorithm>
 #include <format>
 #include <fstream>
 #include <iterator>
@@ -29,6 +30,10 @@ std::optional<std::string> readFile(const std::string& path) {
   return std::string(std::istreambuf_iterator<char>(file), {});
 }
 
+bool areUsable(const std::vector<int>& numbers) {
+  return std::ranges::none_of(numbers, [](int number) { return number < 0; });
+}
+
 // "a/b/" for "a/b/c", and "" for "c"
 std::string directoryOf(const std::string& path) { return path.substr(0, path.rfind('/') + 1); }
 
@@ -36,6 +41,18 @@ std::string directoryOf(const std::string& path) { return path.substr(0, path.rf
 
 std::vector<int> Modules::load(const syntax::Block& program, const Source& from,
                                Diagnostics& diagnostics) {
+  std::map<std::string, int> before = loaded_;
+  size_t errorsBefore = diagnostics.size();
+  std::vector<int> numbers = loadAll(program, from, diagnostics);
+  // Without the methods of a file that is missing, the others would seem to be wrong too.
+  if (areUsable(numbers)) checker_.checkModules(diagnostics);
+  // Somebody at a REPL can correct the files and import them again.
+  if (diagnostics.size() > errorsBefore) loaded_ = std::move(before);
+  return numbers;
+}
+
+std::vector<int> Modules::loadAll(const syntax::Block& program, const Source& from,
+                                  Diagnostics& diagnostics) {
   std::vector<int> numbers;
   for (const auto& stmt : program) {
     if (const auto* import = std::get_if<syntax::ImportStmt>(&stmt->node)) {
@@ -50,7 +67,7 @@ int Modules::load(const syntax::ImportStmt& import, const Source& from,
   std::optional<File> file = find(import, from);
   if (!file) {
     reportMissing(import, diagnostics);
-    return kLoading;
+    return kFailed;
   }
   std::string path = file->directory + import.path.back();
   auto [entry, isNew] = loaded_.insert({path, kLoading});
@@ -61,26 +78,22 @@ int Modules::load(const syntax::ImportStmt& import, const Source& from,
                                    pathOf(import)),
                        "move what both need into a file of its own"});
     }
-    return entry->second;
+    return entry->second;  // its errors are reported for the first import only
   }
 
-  // The errors of one file say little about the others, so each file has its own list.
-  Diagnostics own;
   const Source& source =
       *sources_.add(std::move(file->name), std::move(file->text), std::move(file->directory));
-  std::vector<Token> tokens = tokenize(source, own);
-  syntax::Block program = parse(std::move(tokens), own);
-  std::vector<int> imports = load(program, source, own);
-  bool isStandard = source.name.starts_with(kStandard);
-  int number = own.empty() ? checker_.addModule(std::move(program), imports, isStandard, own)
-                           : kLoading;
-  if (own.empty()) {
-    entry->second = number;
-  } else {
-    loaded_.erase(entry);  // a REPL can try again
+  size_t errorsBefore = diagnostics.size();
+  std::vector<Token> tokens = tokenize(source, diagnostics);
+  syntax::Block program = parse(std::move(tokens), diagnostics);
+  bool isReadable = diagnostics.size() == errorsBefore;
+  std::vector<int> imports = loadAll(program, source, diagnostics);
+  entry->second = kFailed;
+  if (isReadable && areUsable(imports)) {
+    bool isStandard = source.name.starts_with(kStandard);
+    entry->second = checker_.addModule(std::move(program), imports, isStandard, diagnostics);
   }
-  for (Diagnostic& diagnostic : own.take()) diagnostics.add(std::move(diagnostic));
-  return number;
+  return entry->second;
 }
 
 // Next to the file with the import, or in one of the folders above it, up to the one with

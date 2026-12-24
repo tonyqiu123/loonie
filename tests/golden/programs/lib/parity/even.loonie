@@ -1,0 +1,5 @@
+import number { Number };
+
+impl Number {
+  fn isEven(self) -> bool { return self.value == 0 || Number(self.value - 1).isOdd(); }
+}

@@ -1,0 +1,5 @@
+import good { Point };
+impl Point {
+  fn double(self) -> int { return self.x.twice(); }
+  fn half(self) -> int { return self.halfOf(2); }
+}
