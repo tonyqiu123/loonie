@@ -1,4 +1,4 @@
-error: argument 1 of 'half' must be float, but this is int
+error[E301]: argument 1 of 'half' must be float, but this is int
  --> argument_type.loonie:2:6
   |
 2 | half(3);

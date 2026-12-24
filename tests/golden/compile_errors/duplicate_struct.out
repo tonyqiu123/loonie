@@ -1,6 +1,8 @@
-error: struct 'P' is already declared
+error[E202]: struct 'P' is already declared
  --> duplicate_struct.loonie:2:8
   |
+1 | struct P { x: int }
+  |        - first declared here
 2 | struct P { y: int }
   |        ^
 exit code 65

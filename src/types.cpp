@@ -11,7 +11,10 @@ const Type* TypeTable::array(const Type* element) {
   for (const auto& type : types_) {
     if (type->is(Type::Kind::Array) && type->element == element) return type.get();
   }
-  return add({.kind = Type::Kind::Array, .name = "[" + element->name + "]", .element = element});
+  return add({.kind = Type::Kind::Array,
+              .name = "[" + element->name + "]",
+              .element = element,
+              .hasError = element->hasError});
 }
 
 const Type* TypeTable::function(std::vector<const Type*> params, const Type* returnType) {
@@ -22,17 +25,22 @@ const Type* TypeTable::function(std::vector<const Type*> params, const Type* ret
     }
   }
   std::string name = "fn(";
-  for (size_t i = 0; i < params.size(); ++i) name += (i ? ", " : "") + params[i]->name;
+  bool hasError = returnType->hasError;
+  for (size_t i = 0; i < params.size(); ++i) {
+    name += (i ? ", " : "") + params[i]->name;
+    hasError |= params[i]->hasError;
+  }
   name += ")";
   if (!returnType->is(Type::Kind::Void)) name += " -> " + returnType->name;
   return add({.kind = Type::Kind::Function,
               .name = std::move(name),
               .params = std::move(params),
-              .returnType = returnType});
+              .returnType = returnType,
+              .hasError = hasError});
 }
 
-Type* TypeTable::newStruct(std::string name) {
-  return add({.kind = Type::Kind::Struct, .name = std::move(name)});
+Type* TypeTable::newStruct(std::string name, Loc loc) {
+  return add({.kind = Type::Kind::Struct, .name = std::move(name), .loc = loc});
 }
 
 }  // namespace loonie

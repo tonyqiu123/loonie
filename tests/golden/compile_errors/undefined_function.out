@@ -1,4 +1,4 @@
-error: undefined name 'erea'
+error[E201]: undefined name 'erea'
  --> undefined_function.loonie:2:7
   |
 2 | print(erea(5));

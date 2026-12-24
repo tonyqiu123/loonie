@@ -1,4 +1,4 @@
-error: only structs can be nil, but int is expected here
+error[E308]: only structs can be nil, but int is expected here
  --> nil_for_int.loonie:1:14
   |
 1 | let x: int = nil;

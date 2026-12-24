@@ -1,7 +1,7 @@
-// Optimizations on the syntax tree, run between the checker and the compiler.
+// Optimizations on the typed tree, run between the checker and the back ends.
 #pragma once
 
-#include "ast.h"
+#include "tree.h"
 
 namespace loonie {
 

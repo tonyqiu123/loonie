@@ -1,7 +1,10 @@
-#include "parser.h"
+#include "syntax/parser.h"
 #include "test.h"
 
+#include <format>
+
 using namespace loonie;
+using namespace loonie::syntax;
 
 namespace {
 
@@ -19,7 +22,7 @@ std::string shape(const Expr& e) {
   if (auto* n = std::get_if<Index>(&e.node)) {
     return shape(*n->object) + "[" + shape(*n->index) + "]";
   }
-  if (auto* n = std::get_if<Field>(&e.node)) return shape(*n->object) + "." + n->name;
+  if (auto* n = std::get_if<Field>(&e.node)) return shape(*n->object) + "." + n->name.text;
   if (auto* n = std::get_if<Call>(&e.node)) {
     std::string args;
     for (const auto& arg : n->args) args += (args.empty() ? "" : ", ") + shape(*arg);
@@ -28,20 +31,28 @@ std::string shape(const Expr& e) {
   return "?";
 }
 
+Block parsed(const Source& source, Diagnostics& diagnostics) {
+  return parse(tokenize(source, diagnostics), diagnostics);
+}
+
+Block parsed(const std::string& code) {
+  Source source{"test", code};
+  Diagnostics diagnostics;
+  return parsed(source, diagnostics);
+}
+
 std::string shape(const std::string& code) {
-  Source source{"test", code + ";"};
-  Block program = parse(tokenize(source));
+  Block program = parsed(code + ";");
   return shape(*std::get<ExprStmt>(program.at(0)->node).expr);
 }
 
 std::string errorOf(const std::string& code) {
-  try {
-    Source source{"test", code};
-    parse(tokenize(source));
-  } catch (const CompileError& error) {
-    return error.what();
-  }
-  return "no error";
+  Source source{"test", code};
+  Diagnostics diagnostics;
+  parsed(source, diagnostics);
+  std::string all;
+  for (const Diagnostic& d : diagnostics.take()) all += (all.empty() ? "" : " | ") + d.message;
+  return all.empty() ? "no error" : all;
 }
 
 }  // namespace
@@ -65,22 +76,20 @@ TEST(parser_binds_unary_below_postfix) {
 TEST(parser_chains_postfix) { CHECK_EQ(shape("a.b(1, 2)[3](4).c"), "a.b(1, 2)[3](4).c"); }
 
 TEST(parser_reads_else_if_chains) {
-  Source source{"test", "if a { } else if b { } else { c; }"};
-  Block program = parse(tokenize(source));
+  Block program = parsed("if a { } else if b { } else { c; }");
   const auto& outer = std::get<IfStmt>(program.at(0)->node);
   const auto& inner = std::get<IfStmt>(outer.elseBlock.at(0)->node);
   CHECK_EQ(inner.elseBlock.size(), 1u);
 }
 
 TEST(parser_reads_function_types) {
-  Source source{"test", "fn f(g: fn(int, [bool]) -> fn() -> int, h: fn()) { }"};
-  Block program = parse(tokenize(source));
+  Block program = parsed("fn f(g: fn(int, [bool]) -> fn() -> int, h: fn()) { }");
   const Function& f = *std::get<FnStmt>(program.at(0)->node).function;
-  const TypeSyntax& g = f.params.at(0).type;
-  CHECK(g.kind == TypeSyntax::Kind::Function);
+  const syntax::Type& g = f.params.at(0).type;
+  CHECK(g.kind == syntax::Type::Kind::Function);
   CHECK_EQ(g.args.size(), 2u);
-  CHECK(g.args[1].kind == TypeSyntax::Kind::Array);
-  CHECK(g.returns.at(0).kind == TypeSyntax::Kind::Function);
+  CHECK(g.args[1].kind == syntax::Type::Kind::Array);
+  CHECK(g.returns.at(0).kind == syntax::Type::Kind::Function);
   CHECK(f.params.at(1).type.returns.empty());
   CHECK(!f.returnType);
 }
@@ -88,7 +97,9 @@ TEST(parser_reads_function_types) {
 TEST(parser_lets_the_repl_skip_the_last_semicolon) {
   Source source{"test", "a; b"};
   CHECK_EQ(errorOf("a; b"), "expected ';' after the expression, found end of file");
-  CHECK_EQ(parse(tokenize(source), true).size(), 2u);
+  Diagnostics diagnostics;
+  CHECK_EQ(parse(tokenize(source, diagnostics), diagnostics, true).size(), 2u);
+  CHECK(diagnostics.empty());
 }
 
 TEST(parser_limits_nesting) {
@@ -98,4 +109,33 @@ TEST(parser_limits_nesting) {
   std::string sum = "1";
   for (int i = 0; i < 5000; ++i) sum += "+1";
   CHECK_EQ(errorOf(sum + ";"), "this code is nested too deeply");
+}
+
+TEST(parser_goes_on_with_the_next_statement) {
+  CHECK_EQ(errorOf("let a = ; let b = 1; fn f( { x; } let c = );"),
+           "expected an expression, found ';' | expected a name here, found '{' | "
+           "expected an expression, found ')'");
+  CHECK_EQ(errorOf("struct P { x int } let a = 1;"),
+           "expected ':' and a type after 'x', found 'int'");
+  CHECK_EQ(errorOf("f(fn(x: ) { return; }, 1); a;"), "expected a type, found ')'");
+  CHECK_EQ(errorOf("a; } b;"), "this '}' closes nothing");
+}
+
+TEST(parser_reports_unclosed_blocks_once) {
+  CHECK_EQ(errorOf("{ { { a;"), "expected '}' to close the block, found end of file");
+}
+
+TEST(parser_knows_where_things_start_and_end) {
+  Block program = parsed("let a =\n  f(1, x[2]) + -b.c;");
+  auto range = [](const Range& r) {
+    return std::format("{}:{}-{}:{}", r.begin.line, r.begin.column, r.end.line, r.end.column);
+  };
+  const Stmt& let = *program.at(0);
+  CHECK_EQ(range(let.range), "1:1-2:21");
+  const Expr& sum = *std::get<LetStmt>(let.node).init;
+  CHECK_EQ(range(sum.range), "2:3-2:20");
+  const auto& [op, left, right] = std::get<Binary>(sum.node);
+  CHECK_EQ(range(left->range), "2:3-2:13");
+  CHECK_EQ(range(std::get<Call>(left->node).args.at(1)->range), "2:8-2:12");
+  CHECK_EQ(range(right->range), "2:16-2:20");
 }

@@ -1,4 +1,4 @@
-error: 'break' outside of a loop
+error[E403]: 'break' outside of a loop
  --> break_outside.loonie:3:3
   |
 3 |   break;

@@ -1,4 +1,4 @@
-error: cannot assign to loop variable 'i'
+error[E309]: cannot assign to loop variable 'i'
  --> assign_loop_variable.loonie:1:17
   |
 1 | for i in 0..3 { i = i + 1; }

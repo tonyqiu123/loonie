@@ -1,4 +1,4 @@
-error: operator '==' does not work on [int]
+error[E302]: operator '==' does not work on [int]
  --> compare_arrays.loonie:1:11
   |
 1 | print([1] == [1]);

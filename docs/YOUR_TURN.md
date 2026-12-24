@@ -16,7 +16,7 @@ Work on a branch for each feature. If you move lines around, `python3 docs/check
 
 ## 1. Inclusive ranges: `a..=b`
 
-About 25 lines in four files. `for i in 1..=3` runs with 1, 2 and 3. It looks like a change
+About 30 lines in six files. `for i in 1..=3` runs with 1, 2 and 3. It looks like a change
 to one comparison. It is not, and finding out why is the point.
 
 Turn on the tests and watch them fail:
@@ -32,12 +32,13 @@ that must be rejected with a clear error.
 
 ### Steps
 
-1. **Lexer** (`src/lexer.h`). Add one line to the token table.
-   *Hint:* read the comment above `symbol()` in `src/lexer.cpp`. Where in the table does the
-   line have to go?
-2. **Tree** (`src/ast.h`). `ForStmt` has to remember which kind of range it is.
-3. **Parser** (`src/parser.cpp`). `forStatement()` accepts either token.
-4. **Checker**. Nothing to do. Why?
+1. **Lexer** (`src/syntax/lexer.h`). Add one line to the token table.
+   *Hint:* read the comment above `symbol()` in `src/syntax/lexer.cpp`. Where in the table
+   does the line have to go?
+2. **Trees** (`src/syntax/syntax.h` and `src/tree.h`). Both have a `ForStmt`, and both have to
+   remember which kind of range it is. Why are there two?
+3. **Parser** (`src/syntax/parse_statements.cpp`). `forStatement()` accepts either token.
+4. **Checker** (`src/check/statements.cpp`). It only has to copy your new field.
 5. **Compiler** (`src/compiler.cpp`). Look at the bytecode of a loop first:
    `build/loonie --no-opt --dump-bytecode` on a file with `for i in 0..3 { print(i); }`. There
    are two tests, one before the first round and one after each round. Both must change.

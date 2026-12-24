@@ -1,6 +1,7 @@
-#include "lexer.h"
+#include "syntax/lexer.h"
 
 #include <format>
+#include <optional>
 
 namespace loonie {
 namespace {
@@ -19,16 +20,19 @@ bool isLetter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') 
 
 class Lexer {
  public:
-  explicit Lexer(std::string_view text) : text_(text) {}
+  Lexer(std::string_view text, Diagnostics& diagnostics)
+      : text_(text), diagnostics_(diagnostics) {}
 
   std::vector<Token> run() {
     std::vector<Token> tokens;
-    do {
+    while (true) {
       skipBlanks();
       start_ = pos_;
-      tokens.push_back(next());
-    } while (tokens.back().kind != Tok::End);
-    return tokens;
+      std::optional<Token> token = next();
+      if (!token) continue;  // an error, already reported
+      tokens.push_back(*token);
+      if (token->kind == Tok::End) return tokens;
+    }
   }
 
  private:
@@ -59,7 +63,7 @@ class Lexer {
     }
   }
 
-  Token next() {
+  std::optional<Token> next() {
     if (pos_ >= text_.size()) return make(Tok::End);
     char c = peek();
     if (isLetter(c)) return word();
@@ -98,11 +102,12 @@ class Lexer {
   }
 
   // Finds the end of the literal. The parser decodes the escapes.
-  Token string() {
+  std::optional<Token> string() {
     ++pos_;
     while (peek() != '"') {
       if (pos_ >= text_.size() || peek() == '\n') {
-        throw CompileError(here(), "this string has no closing '\"'");
+        diagnostics_.add({Code::UnclosedString, here(), "this string has no closing '\"'"});
+        return std::nullopt;
       }
       pos_ += (peek() == '\\' && pos_ + 1 < text_.size() && peek(1) != '\n') ? 2 : 1;
     }
@@ -112,21 +117,27 @@ class Lexer {
 
   // The table lists longer symbols before their prefixes, so the first match
   // is the longest one.
-  Token symbol() {
+  std::optional<Token> symbol() {
     for (int i = static_cast<int>(Tok::LeftParen); i < kTokenCount; ++i) {
       if (text_.substr(pos_).starts_with(kTokenText[i])) {
         pos_ += kTokenText[i].size();
         return make(static_cast<Tok>(i));
       }
     }
-    unsigned char c = static_cast<unsigned char>(text_[pos_++]);
-    if (c < 0x20 || c > 0x7e) {
-      throw CompileError(here(), std::format("unexpected byte 0x{:02x}", c));
-    }
-    throw CompileError(here(), std::format("unexpected character '{}'", static_cast<char>(c)));
+    unsigned char first = static_cast<unsigned char>(text_[pos_++]);
+    // A character outside of ASCII is one byte and then some that start with the
+    // bits 10. Report all of them together.
+    while ((peek() & 0xc0) == 0x80) ++pos_;
+    bool isPrintable = (first >= 0x20 && first <= 0x7e) || pos_ - start_ > 1;
+    std::string message = isPrintable
+                              ? std::format("unexpected character '{}'", make(Tok::End).text)
+                              : std::format("unexpected byte 0x{:02x}", first);
+    diagnostics_.add({Code::UnexpectedCharacter, here(), std::move(message)});
+    return std::nullopt;
   }
 
   std::string_view text_;
+  Diagnostics& diagnostics_;
   size_t pos_ = 0;
   size_t start_ = 0;      // first character of the current token
   size_t lineStart_ = 0;  // first character of the current line
@@ -146,6 +157,8 @@ std::string describe(Tok kind) {
   }
 }
 
-std::vector<Token> tokenize(const Source& source) { return Lexer(source.text).run(); }
+std::vector<Token> tokenize(const Source& source, Diagnostics& diagnostics) {
+  return Lexer(source.text, diagnostics).run();
+}
 
 }  // namespace loonie

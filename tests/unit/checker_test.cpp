@@ -1,5 +1,5 @@
-#include "checker.h"
-#include "parser.h"
+#include "check/checker.h"
+#include "syntax/parser.h"
 #include "test.h"
 
 using namespace loonie;
@@ -7,27 +7,27 @@ using namespace loonie;
 namespace {
 
 struct Checked {
-  explicit Checked(const std::string& code)
-      : source{"test", code}, checker(types, false), program(parse(tokenize(source))) {
-    checker.check(program);
+  explicit Checked(const std::string& code) : source{"test", code}, checker(types, false) {
+    syntax::Block parsed = parse(tokenize(source, diagnostics), diagnostics);
+    program = checker.check(parsed, diagnostics);
   }
 
   const LetStmt& let(size_t i) const { return std::get<LetStmt>(program.at(i)->node); }
   std::string typeOf(size_t i) const { return let(i).symbol->type->name; }
 
   Source source;
+  Diagnostics diagnostics;
   TypeTable types;
   Checker checker;
   Block program;
 };
 
 std::string errorOf(const std::string& code) {
-  try {
-    Checked checked(code);
-  } catch (const CompileError& error) {
-    return error.what();
+  std::string all;
+  for (const Diagnostic& d : Checked(code).diagnostics.take()) {
+    all += (all.empty() ? "" : " | ") + d.message;
   }
-  return "no error";
+  return all.empty() ? "no error" : all;
 }
 
 }  // namespace
@@ -85,4 +85,32 @@ TEST(checker_finds_missing_returns) {
 
 TEST(checker_hides_builtins_behind_user_names) {
   CHECK_EQ(errorOf("fn len(x: int) -> int { return x; } let a: int = len(5);"), "no error");
+}
+
+TEST(checker_reports_an_undefined_name_once) {
+  CHECK_EQ(errorOf("let a = x + 1; let b = x * a; a.b[b](x);"), "undefined name 'x'");
+  CHECK_EQ(errorOf("x = 1; let x = 2; x += true;"),
+           "undefined name 'x' | operator '+' cannot combine int and bool");
+}
+
+TEST(checker_goes_on_after_an_error) {
+  CHECK_EQ(errorOf("fn f(a: Foo) -> int { return a.b; } let c: bool = f(1); f();"),
+           "unknown type 'Foo' | the value of 'c' must be bool, but this is int | "
+           "'f' takes 1 argument, but got 0");
+}
+
+TEST(checker_links_symbols_to_their_declaration) {
+  Checked c("let a = 1;\nlet b = fn(p: int) -> int { return p + a; };");
+  CHECK_EQ(c.let(0).symbol->loc.line, 1);
+  CHECK_EQ(c.let(0).symbol->loc.column, 5);
+  const Function& f = *std::get<Lambda>(c.let(1).init->node).function;
+  const auto& sum = std::get<Binary>(std::get<ReturnStmt>(f.body.at(0)->node).value->node);
+  CHECK(std::get<Name>(sum.left->node).symbol == f.params.at(0));
+  CHECK_EQ(f.params.at(0)->loc.column, 12);
+}
+
+TEST(checker_repeats_a_variable_in_a_compound_assignment) {
+  Checked c("let a = 1; a += 2; let b = [1]; b[0] += 2;");
+  CHECK(!std::get<AssignStmt>(c.program.at(1)->node).compound);
+  CHECK(std::get<AssignStmt>(c.program.at(3)->node).compound.has_value());
 }

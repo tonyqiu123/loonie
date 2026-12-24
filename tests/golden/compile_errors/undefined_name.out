@@ -1,4 +1,4 @@
-error: undefined name 'lenght'
+error[E201]: undefined name 'lenght'
  --> undefined_name.loonie:2:7
   |
 2 | print(lenght);

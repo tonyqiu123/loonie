@@ -5,8 +5,8 @@
 #include <iostream>
 #include <iterator>
 
-#include "lexer.h"
 #include "session.h"
+#include "syntax/lexer.h"
 
 namespace {
 
@@ -33,7 +33,7 @@ Without a file, starts a REPL.
 
 void report(const CompileError& error, const Source& source) {
   std::cout.flush();
-  std::cerr << formatError("error", error.what(), source, error.loc, error.help);
+  std::cerr << format(error, source);
 }
 
 void report(const RuntimeError& error) {
@@ -41,26 +41,23 @@ void report(const RuntimeError& error) {
   std::cerr << error.format();
 }
 
-// True while there are more opening than closing brackets, or a string literal
-// problem that only the full compile should report.
+// True while there are more opening than closing brackets. After an error there is
+// nothing to wait for: the full compile reports it.
 bool isIncomplete(const std::string& text) {
   int open = 0;
-  try {
-    Source source{"repl", text};
-    for (const Token& token : tokenize(source)) {
-      if (token.kind == Tok::LeftBrace || token.kind == Tok::LeftParen ||
-          token.kind == Tok::LeftBracket) {
-        ++open;
-      }
-      if (token.kind == Tok::RightBrace || token.kind == Tok::RightParen ||
-          token.kind == Tok::RightBracket) {
-        --open;
-      }
+  Source source{"repl", text};
+  Diagnostics diagnostics;
+  for (const Token& token : tokenize(source, diagnostics)) {
+    if (token.kind == Tok::LeftBrace || token.kind == Tok::LeftParen ||
+        token.kind == Tok::LeftBracket) {
+      ++open;
     }
-  } catch (const CompileError&) {
-    return false;
+    if (token.kind == Tok::RightBrace || token.kind == Tok::RightParen ||
+        token.kind == Tok::RightBracket) {
+      --open;
+    }
   }
-  return open > 0;
+  return open > 0 && diagnostics.empty();
 }
 
 int repl(Options options) {
@@ -91,17 +88,17 @@ int repl(Options options) {
 int main(int argc, char** argv) {
   std::ios::sync_with_stdio(false);
   Options options;
-  bool dumpTree = false;
-  bool dumpBytecode = false;
+  bool showTree = false;
+  bool showBytecode = false;
   bool gcStats = false;
   std::string path;
 
   for (int i = 1; i < argc; ++i) {
     std::string arg = argv[i];
     if (arg == "--dump-ast") {
-      dumpTree = true;
+      showTree = true;
     } else if (arg == "--dump-bytecode") {
-      dumpBytecode = true;
+      showBytecode = true;
     } else if (arg == "--no-opt") {
       options.foldConstants = options.removeDeadCode = options.peephole = false;
     } else if (arg == "--no-fold") {
@@ -139,9 +136,9 @@ int main(int argc, char** argv) {
 
   Session session(options, std::cout);
   try {
-    if (dumpTree) {
-      std::cout << dumpAst(session.analyze(*source));
-    } else if (dumpBytecode) {
+    if (showTree) {
+      std::cout << dumpTree(session.analyze(*source));
+    } else if (showBytecode) {
       session.compile(source);
       for (const auto& function : session.program().functions) {
         std::cout << disassemble(*function, session.program()) << "\n";

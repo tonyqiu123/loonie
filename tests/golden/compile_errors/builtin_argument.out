@@ -1,4 +1,4 @@
-error: 'len' needs an array or a string, but this is int
+error[E301]: 'len' needs an array or a string, but this is int
  --> builtin_argument.loonie:1:5
   |
 1 | len(5);

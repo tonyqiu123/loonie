@@ -1,4 +1,4 @@
-error: unexpected character '#'
+error[E101]: unexpected character '#'
  --> bad_character.loonie:1:11
   |
 1 | let a = 1 # 2;

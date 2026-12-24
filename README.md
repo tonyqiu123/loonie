@@ -48,10 +48,10 @@ above 100: 2
 Order(id: 2, price: 100.25, next: Order(id: 1, price: 99.0, next: Order(id: 0, price: 101.5, next: nil)))
 ```
 
-Errors show the place and, where possible, a way out:
+One run reports every mistake, each with its place and, where possible, a way out:
 
 ```
-error: argument 1 of 'half' must be float, but this is int
+error[E301]: argument 1 of 'half' must be float, but this is int
  --> half.loonie:3:12
   |
 3 | print(half(size));
@@ -65,13 +65,13 @@ error: argument 1 of 'half' must be float, but this is int
  source text
      |
      v
- Lexer            lexer.cpp       text to tokens
+ Lexer            syntax/         text to tokens
      |
      v
- Parser           parser.cpp      tokens to a syntax tree (Pratt parsing)
+ Parser           syntax/         tokens to a syntax tree (Pratt parsing)
      |
      v
- Checker          checker.cpp     names, types, captured variables
+ Checker          check/          syntax tree to typed tree: names, types, captured variables
      |
      v
  Tree optimizer   optimizer.cpp   constant folding, dead code removal       (can be off)
@@ -168,7 +168,8 @@ What the numbers say:
 | Types are inferred only inside functions | Hindley-Milner | Errors stay close to their cause, and signatures document the code. |
 | Structs can be `nil`, checked at run time | Option types | No narrowing rules are needed in the checker. The cost is a run-time error that a stricter language would catch earlier. |
 | `std::variant` for the syntax tree | Classes with visitors | A pass that forgets a node type does not compile. |
-| Stop at the first compile error | Recover and report many | Simpler, and there are never follow-up errors that make no sense. |
+| Two trees, one as written and one with types | One tree that the checker fills in | The back ends see no shorthand, and one function can be checked for several sets of types. The cost is that the tree is built twice. |
+| Report every error, in stages | Stop at the first one | One run shows everything. A wrong expression gets a type that fits everywhere, so it is reported once. |
 
 ## Tests
 

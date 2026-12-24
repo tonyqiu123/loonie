@@ -1,15 +1,16 @@
-#include "ast.h"
+#include "tree.h"
 
 #include <format>
 
 namespace loonie {
 
-std::string_view spelling(UnaryOp op) { return op == UnaryOp::Negate ? "-" : "!"; }
-
-std::string_view spelling(BinaryOp op) {
-  constexpr std::string_view names[] = {"+", "-",  "*", "/",  "%",  "==", "!=",
-                                        "<", "<=", ">", ">=", "&&", "||"};
-  return names[static_cast<int>(op)];
+std::string_view spelling(Builtin builtin) {
+  constexpr std::string_view names[] = {
+#define X(name, text) text,
+      LOONIE_BUILTINS(X)
+#undef X
+  };
+  return names[static_cast<int>(builtin)];
 }
 
 namespace {
@@ -46,7 +47,7 @@ class Dumper {
   }
 
   void expr(const Expr& e) {
-    type_ = e.type ? e.type->name : "";
+    type_ = e.type->name;
     loc_ = e.loc;
     std::visit([&](const auto& node) { dump(node); }, e.node);
   }
@@ -68,7 +69,7 @@ class Dumper {
   void dump(const BoolLit& n) { line(std::format("Bool {}", n.value)); }
   void dump(const StringLit& n) { line(std::format("String \"{}\"", n.value)); }
   void dump(const NilLit&) { line("Nil"); }
-  void dump(const Name& n) { line("Name " + n.name); }
+  void dump(const Name& n) { line("Name " + n.symbol->name); }
   void dump(const Unary& n) { tree(std::format("Unary {}", spelling(n.op)), {n.operand.get()}); }
   void dump(const Binary& n) {
     tree(std::format("Binary {}", spelling(n.op)), {n.left.get(), n.right.get()});
@@ -79,24 +80,29 @@ class Dumper {
   void dump(const ArrayFill& n) { tree("ArrayFill", {n.value.get(), n.count.get()}); }
   void dump(const Lambda& n) { function("Lambda", *n.function); }
   void dump(const Call& n) {
-    if (const auto* name = std::get_if<Name>(&n.callee->node)) {
-      list("Call " + name->name, n.args);
-      return;
+    const Name* name = n.callee ? std::get_if<Name>(&n.callee->node) : nullptr;
+    if (n.target == Call::Target::Builtin) {
+      list(std::format("Call {}", spelling(n.builtin)), n.args);
+    } else if (n.target == Call::Target::Struct) {
+      list("New " + type_, n.args);
+    } else if (name) {
+      list("Call " + name->symbol->name, n.args);
+    } else {
+      nest("Call", [&] {
+        expr(*n.callee);
+        for (const auto& arg : n.args) expr(*arg);
+      });
     }
-    nest("Call", [&] {
-      expr(*n.callee);
-      for (const auto& arg : n.args) expr(*arg);
-    });
   }
 
   void function(const std::string& label, const Function& f) {
     std::string params;
-    for (const Param& p : f.params) params += (params.empty() ? "" : ", ") + p.name;
+    for (const Symbol* p : f.params) params += (params.empty() ? "" : ", ") + p->name;
     nest(std::format("{} {}({})", label, f.name, params), [&] { block(f.body); });
   }
 
   void dump(const LetStmt& n) {
-    nest("Let " + n.name, [&] { expr(*n.init); });
+    nest("Let " + n.symbol->name, [&] { expr(*n.init); });
   }
   void dump(const AssignStmt& n) {
     nest(n.compound ? std::format("Assign {}=", spelling(n.compound->op)) : "Assign", [&] {
@@ -122,7 +128,7 @@ class Dumper {
   }
   void dump(const ForStmt& n) {
     Loc loc = loc_;
-    nest("For " + n.name, [&] {
+    nest("For " + n.symbol->name, [&] {
       expr(*n.from);
       expr(*n.to);
       group("Do", n.body, loc);
@@ -139,11 +145,6 @@ class Dumper {
   void dump(const BreakStmt&) { line("Break"); }
   void dump(const ContinueStmt&) { line("Continue"); }
   void dump(const FnStmt& n) { function("Fn", *n.function); }
-  void dump(const StructStmt& n) {
-    std::string fields;
-    for (const Param& f : n.fields) fields += (fields.empty() ? "" : ", ") + f.name;
-    line(std::format("Struct {}({})", n.name, fields));
-  }
 
   std::vector<TreeLine> lines_;
   int depth_ = 0;
@@ -154,15 +155,15 @@ class Dumper {
 
 }  // namespace
 
-std::vector<TreeLine> describeAst(const Block& program) {
+std::vector<TreeLine> describeTree(const Block& program) {
   Dumper dumper;
   dumper.block(program);
   return dumper.take();
 }
 
-std::string dumpAst(const Block& program) {
+std::string dumpTree(const Block& program) {
   std::string out;
-  for (const TreeLine& line : describeAst(program)) {
+  for (const TreeLine& line : describeTree(program)) {
     out += std::string(line.depth * 2, ' ') + line.text;
     if (!line.type.empty()) out += " : " + line.type;
     out += '\n';

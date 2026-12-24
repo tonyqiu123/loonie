@@ -1,4 +1,4 @@
-error: the left side of '+=' cannot be assigned to
+error[E108]: the left side of '+=' cannot be assigned to
  --> compound_target.loonie:2:5
   |
 2 | f() += 1;

@@ -81,7 +81,7 @@ for i in 0..3 {
 ```
 
 ```output
-error: 'break' outside of a loop
+error[E403]: 'break' outside of a loop
  --> example.loonie:2:21
   |
 2 |   let stop = fn() { break; };
@@ -116,7 +116,7 @@ fn sign(n: int) -> int {
 ```
 
 ```output
-error: 'sign' can reach its end without returning int
+error[E401]: 'sign' can reach its end without returning int
  --> example.loonie:1:4
   |
 1 | fn sign(n: int) -> int {

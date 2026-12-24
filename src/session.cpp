@@ -1,8 +1,8 @@
 #include "session.h"
 
-#include "lexer.h"
 #include "optimizer.h"
-#include "parser.h"
+#include "syntax/lexer.h"
+#include "syntax/parser.h"
 
 namespace loonie {
 
@@ -13,18 +13,24 @@ Session::Session(Options options, std::ostream& out)
       vm_(program_, out, options.heap) {}
 
 Block Session::analyze(const Source& source) {
-  Block ast = parse(tokenize(source), options_.repl);
-  checker_.check(ast);
-  if (options_.foldConstants) foldConstants(ast, options_.repl);
-  if (options_.removeDeadCode) removeDeadCode(ast);
-  return ast;
+  Diagnostics diagnostics;
+  std::vector<Token> tokens = tokenize(source, diagnostics);
+  diagnostics.throwIfAny();
+  syntax::Block program = parse(tokens, diagnostics, options_.repl);
+  diagnostics.throwIfAny();
+  Block tree = checker_.check(program, diagnostics);
+  diagnostics.throwIfAny();
+
+  if (options_.foldConstants) foldConstants(tree, options_.repl);
+  if (options_.removeDeadCode) removeDeadCode(tree);
+  return tree;
 }
 
 const Proto* Session::compile(std::shared_ptr<const Source> source) {
   Checker::Names names = checker_.names();
   try {
-    Block ast = analyze(*source);
-    return compiler_.compile(ast, std::move(source));
+    Block tree = analyze(*source);
+    return compiler_.compile(tree, std::move(source));
   } catch (const CompileError&) {
     // A REPL goes on after an error, so it must forget half-declared names.
     checker_.restore(std::move(names));

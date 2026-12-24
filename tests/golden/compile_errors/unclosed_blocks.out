@@ -1,0 +1,9 @@
+error[E105]: expected '}' to close the block, found end of file
+ --> unclosed_blocks.loonie:8:1
+  |
+1 | fn f(n: int) -> int {
+  |                     - the block starts here
+...
+8 | 
+  | ^
+exit code 65

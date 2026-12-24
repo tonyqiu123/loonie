@@ -55,6 +55,7 @@ std::string floatToString(double value) {
 
 void append(std::string& out, Value value, const Type* type, bool quoted, int depth) {
   switch (type->kind) {
+    case Type::Kind::Error:
     case Type::Kind::Void: break;
     case Type::Kind::Int: out += std::to_string(value.asInt()); break;
     case Type::Kind::Float: out += floatToString(value.asFloat()); break;

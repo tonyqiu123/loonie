@@ -1,4 +1,4 @@
-error: unknown type 'flaot'
+error[E204]: unknown type 'flaot'
  --> unknown_type.loonie:1:9
   |
 1 | fn f(x: flaot) {}

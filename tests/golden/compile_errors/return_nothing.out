@@ -1,4 +1,4 @@
-error: this function must return int
+error[E402]: this function must return int
  --> return_nothing.loonie:1:17
   |
 1 | fn f() -> int { return; }

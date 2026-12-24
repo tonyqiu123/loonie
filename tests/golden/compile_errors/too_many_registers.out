@@ -1,4 +1,4 @@
-error: this function needs more than 255 registers
+error[E501]: this function needs more than 255 registers
  --> too_many_registers.loonie:1:4
   |
 1 | fn f() {

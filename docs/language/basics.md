@@ -52,7 +52,7 @@ count = "three";
 ```
 
 ```output
-error: the value of 'count' must be int, but this is string
+error[E301]: the value of 'count' must be int, but this is string
  --> example.loonie:2:9
   |
 2 | count = "three";

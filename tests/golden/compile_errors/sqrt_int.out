@@ -1,4 +1,4 @@
-error: the argument of 'sqrt' must be float, but this is int
+error[E301]: the argument of 'sqrt' must be float, but this is int
  --> sqrt_int.loonie:1:12
   |
 1 | print(sqrt(16));

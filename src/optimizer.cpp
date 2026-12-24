@@ -51,7 +51,6 @@ class Folder {
       std::visit([&](auto& node) { fold(node); }, stmt->node);
       const auto* let = std::get_if<LetStmt>(&stmt->node);
       bool isDeclaration = std::holds_alternative<FnStmt>(stmt->node) ||
-                           std::holds_alternative<StructStmt>(stmt->node) ||
                            (let && isLiteral(*let->init));
       if (!isDeclaration) onlyDeclarationsSoFar_ = false;
     }
@@ -185,7 +184,6 @@ class Folder {
   }
   void fold(BlockStmt& n) { block(n.body); }
   void fold(FnStmt& n) { block(n.function->body); }
-  void fold(StructStmt&) {}
   void fold(BreakStmt&) {}
   void fold(ContinueStmt&) {}
 

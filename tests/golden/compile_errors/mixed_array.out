@@ -1,4 +1,4 @@
-error: every array item must be int, but this is string
+error[E301]: every array item must be int, but this is string
  --> mixed_array.loonie:1:17
   |
 1 | let xs = [1, 2, "three"];

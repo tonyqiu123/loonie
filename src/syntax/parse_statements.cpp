@@ -1,0 +1,371 @@
+#include <algorithm>
+
+#include "syntax/parser_impl.h"
+
+namespace loonie::syntax {
+namespace {
+
+// The operator in `x += 1`, or nothing if this is not a compound assignment.
+std::optional<BinaryOp> compoundOperator(Tok kind) {
+  switch (kind) {
+    case Tok::PlusEqual: return BinaryOp::Add;
+    case Tok::MinusEqual: return BinaryOp::Sub;
+    case Tok::StarEqual: return BinaryOp::Mul;
+    case Tok::SlashEqual: return BinaryOp::Div;
+    case Tok::PercentEqual: return BinaryOp::Mod;
+    default: return std::nullopt;
+  }
+}
+
+bool startsStatement(Tok kind) {
+  switch (kind) {
+    case Tok::Let:
+    case Tok::Fn:
+    case Tok::Struct:
+    case Tok::If:
+    case Tok::While:
+    case Tok::For:
+    case Tok::Return:
+    case Tok::Break:
+    case Tok::Continue: return true;
+    default: return false;
+  }
+}
+
+// After a '}', these mean that it closed a lambda inside an expression.
+bool continuesExpression(Tok kind) {
+  return kind == Tok::Semicolon || kind == Tok::Comma || kind == Tok::RightParen ||
+         kind == Tok::RightBracket;
+}
+
+}  // namespace
+
+// --- Tokens ---
+
+bool Parser::accept(Tok kind) {
+  if (!at(kind)) return false;
+  advance();
+  return true;
+}
+
+const Token& Parser::expect(Tok kind, std::string_view where) {
+  if (at(kind)) return advance();
+  fail({Code::UnexpectedToken, peek().loc,
+        std::format("expected {} {}, found {}", describe(kind), where, found())});
+}
+
+Ident Parser::identifier(std::string_view where) {
+  const Token& name = expect(Tok::Identifier, where);
+  return {name.loc, std::string(name.text)};
+}
+
+std::string Parser::found() const {
+  return at(Tok::Identifier) ? std::format("'{}'", peek().text) : describe(peek().kind);
+}
+
+// A missing ';' is reported right after the previous token, which is where the
+// reader has to type it. Nothing has to be skipped then.
+void Parser::semicolon(std::string_view after) {
+  if (accept(Tok::Semicolon) || (lastSemicolonOptional_ && at(Tok::End))) return;
+  Loc loc{end().line, end().column, 1};
+  report({Code::UnexpectedToken, loc,
+          std::format("expected ';' after {}, found {}", after, found())});
+  if (peek().loc.line == loc.line) throw SyntaxError();
+}
+
+// --- Errors ---
+
+// Only the first error at one place is news. Several open blocks, for example, all
+// miss their '}' at the end of the file.
+void Parser::report(Diagnostic diagnostic) {
+  Position place{diagnostic.loc.line, diagnostic.loc.column};
+  if (place.line == lastError_.line && place.column == lastError_.column) return;
+  lastError_ = place;
+  diagnostics_.add(std::move(diagnostic));
+}
+
+void Parser::fail(Diagnostic diagnostic) {
+  report(std::move(diagnostic));
+  throw SyntaxError();
+}
+
+void Parser::Nesting::deeper() {
+  if (++parser_.nesting_ <= kMaxNesting) return;
+  parser_.report({Code::NestedTooDeeply, parser_.peek().loc, "this code is nested too deeply"});
+  // Nobody wrote this by hand, so there is no point in reading on.
+  parser_.pos_ = parser_.tokens_.size() - 1;
+  parser_.lastError_ = parser_.begin();
+  throw SyntaxError();
+}
+
+// Reads one statement. If it has an error, finds the place where the next one
+// starts.
+void Parser::statementInto(Block& stmts, bool topLevel) {
+  size_t start = pos_;
+  try {
+    stmts.push_back(statement(topLevel));
+  } catch (const SyntaxError&) {
+    skipToNextStatement(start);
+  }
+}
+
+// Goes on after the next ';' or the end of the next block, or stops before a
+// keyword that starts a statement or the '}' that closes the block around it.
+// `start` is where the failed statement began; at least one token is skipped.
+void Parser::skipToNextStatement(size_t start) {
+  int depth = 0;  // of the braces that this statement has opened
+  for (size_t i = start; i < pos_; ++i) {
+    if (tokens_[i].kind == Tok::LeftBrace) ++depth;
+    if (tokens_[i].kind == Tok::RightBrace) --depth;
+  }
+  for (; !at(Tok::End); advance()) {
+    Tok kind = peek().kind;
+    if (kind == Tok::LeftBrace) ++depth;
+    if (depth == 0) {
+      if (kind == Tok::RightBrace) return;
+      if (startsStatement(kind) && pos_ > start) return;
+      if (kind == Tok::Semicolon) {
+        advance();
+        return;
+      }
+    } else if (kind == Tok::RightBrace && --depth == 0 && !continuesExpression(peek(1).kind)) {
+      advance();
+      return;
+    }
+  }
+}
+
+// --- Building nodes ---
+
+Position Parser::end() const {
+  if (pos_ == 0) return begin();
+  Loc last = tokens_[pos_ - 1].loc;
+  return {last.line, last.column + last.length};
+}
+
+ExprPtr Parser::make(Position begin, Loc loc, ExprNode node) const {
+  return std::make_unique<Expr>(Expr{loc, {begin, end()}, std::move(node)});
+}
+
+StmtPtr Parser::makeStmt(Position begin, Loc loc, StmtNode node) const {
+  return std::make_unique<Stmt>(Stmt{loc, {begin, end()}, std::move(node)});
+}
+
+// --- Statements ---
+
+Block Parser::program() {
+  Block stmts;
+  while (!at(Tok::End)) {
+    if (at(Tok::RightBrace)) {
+      report({Code::UnexpectedToken, peek().loc, "this '}' closes nothing"});
+      advance();
+      continue;
+    }
+    statementInto(stmts, true);
+  }
+  return stmts;
+}
+
+Block Parser::block() {
+  Loc open = expect(Tok::LeftBrace, "to start a block").loc;
+  Block stmts;
+  while (!at(Tok::RightBrace) && !at(Tok::End)) statementInto(stmts, false);
+  if (accept(Tok::RightBrace)) return stmts;
+  fail({Code::UnexpectedToken, peek().loc, "expected '}' to close the block, found end of file", "",
+        {{open, "the block starts here"}}});
+}
+
+StmtPtr Parser::statement(bool topLevel) {
+  Nesting nesting(*this);
+  Position start = begin();
+  Loc loc = peek().loc;
+  switch (peek().kind) {
+    case Tok::Let: return letStatement();
+    case Tok::If: return ifStatement();
+    case Tok::While: return whileStatement();
+    case Tok::For: return forStatement();
+    case Tok::Return: return returnStatement();
+    case Tok::Break:
+      advance();
+      semicolon("'break'");
+      return makeStmt(start, loc, BreakStmt{});
+    case Tok::Continue:
+      advance();
+      semicolon("'continue'");
+      return makeStmt(start, loc, ContinueStmt{});
+    case Tok::LeftBrace: {
+      Block body = block();
+      return makeStmt(start, loc, BlockStmt{std::move(body)});
+    }
+    case Tok::Struct:
+      if (!topLevel) {
+        fail({Code::NotAtTopLevel, loc, "a struct can only be declared at the top level"});
+      }
+      return structStatement();
+    case Tok::Fn:
+      if (peek(1).kind == Tok::Identifier) return functionStatement();
+      return expressionStatement();
+    default: return expressionStatement();
+  }
+}
+
+StmtPtr Parser::letStatement() {
+  Position start = begin();
+  advance();
+  LetStmt let{.name = identifier("after 'let'")};
+  if (accept(Tok::Colon)) let.type = type();
+  expect(Tok::Equal, "in the let statement");
+  let.init = expression();
+  semicolon("the let statement");
+  Loc loc = let.name.loc;
+  return makeStmt(start, loc, std::move(let));
+}
+
+StmtPtr Parser::ifStatement() {
+  Nesting nesting(*this);
+  Position start = begin();
+  Loc loc = advance().loc;
+  IfStmt stmt{.condition = expression()};
+  stmt.thenBlock = block();
+  if (accept(Tok::Else)) {
+    if (at(Tok::If)) {
+      stmt.elseBlock.push_back(ifStatement());
+    } else {
+      stmt.elseBlock = block();
+    }
+  }
+  return makeStmt(start, loc, std::move(stmt));
+}
+
+StmtPtr Parser::whileStatement() {
+  Position start = begin();
+  Loc loc = advance().loc;
+  WhileStmt stmt{.condition = expression()};
+  stmt.body = block();
+  return makeStmt(start, loc, std::move(stmt));
+}
+
+StmtPtr Parser::forStatement() {
+  Position start = begin();
+  advance();
+  ForStmt stmt{.name = identifier("after 'for'")};
+  expect(Tok::In, "after the loop variable");
+  stmt.from = expression();
+  expect(Tok::DotDot, "between the loop bounds");
+  stmt.to = expression();
+  stmt.body = block();
+  Loc loc = stmt.name.loc;
+  return makeStmt(start, loc, std::move(stmt));
+}
+
+StmtPtr Parser::returnStatement() {
+  Position start = begin();
+  Loc loc = advance().loc;
+  bool isBare = at(Tok::Semicolon) || at(Tok::RightBrace) || at(Tok::End);
+  ExprPtr value = isBare ? nullptr : expression();
+  semicolon("the return statement");
+  return makeStmt(start, loc, ReturnStmt{std::move(value)});
+}
+
+StmtPtr Parser::functionStatement() {
+  Position start = begin();
+  advance();
+  Ident name = identifier("after 'fn'");
+  Loc loc = name.loc;
+  return makeStmt(start, loc, FnStmt{function(std::move(name))});
+}
+
+StmtPtr Parser::structStatement() {
+  Position start = begin();
+  advance();
+  Ident name = identifier("after 'struct'");
+  Loc loc = name.loc;
+  expect(Tok::LeftBrace, "to start the fields");
+  std::vector<Param> fields = parameters(Tok::RightBrace);
+  return makeStmt(start, loc, StructStmt{std::move(name), std::move(fields)});
+}
+
+StmtPtr Parser::expressionStatement() {
+  Position start = begin();
+  Loc loc = peek().loc;
+  ExprPtr expr = expression();
+  std::optional<BinaryOp> op = compoundOperator(peek().kind);
+  if (!op && !at(Tok::Equal)) {
+    semicolon("the expression");
+    return makeStmt(start, loc, ExprStmt{std::move(expr)});
+  }
+  const Token& equal = advance();
+  bool canAssign = std::holds_alternative<Name>(expr->node) ||
+                   std::holds_alternative<Index>(expr->node) ||
+                   std::holds_alternative<Field>(expr->node);
+  if (!canAssign) {
+    fail({Code::CannotAssign, equal.loc,
+          std::format("the left side of '{}' cannot be assigned to", equal.text)});
+  }
+  AssignStmt assign{.target = std::move(expr), .value = expression(), .compound = {}};
+  if (op) assign.compound = {*op, equal.loc};
+  semicolon("the assignment");
+  return makeStmt(start, loc, std::move(assign));
+}
+
+// --- Functions and types ---
+
+// Parses `name: type, ...` up to and including `close`.
+std::vector<Param> Parser::parameters(Tok close) {
+  std::vector<Param> params;
+  while (!at(close)) {
+    Ident name = identifier("here");
+    expect(Tok::Colon, std::format("and a type after '{}'", name.text));
+    params.push_back({std::move(name), type()});
+    if (!accept(Tok::Comma)) break;
+  }
+  expect(close, "after the list");
+  return params;
+}
+
+std::unique_ptr<Function> Parser::function(Ident name) {
+  auto fn = std::make_unique<Function>();
+  fn->name = std::move(name);
+  expect(Tok::LeftParen, "to start the parameters");
+  fn->params = parameters(Tok::RightParen);
+  if (accept(Tok::Arrow)) fn->returnType = type();
+  fn->body = block();
+  return fn;
+}
+
+Type Parser::type() {
+  Nesting nesting(*this);
+  Loc loc = peek().loc;
+  if (accept(Tok::LeftBracket)) {
+    Type array{.loc = loc, .kind = Type::Kind::Array};
+    array.args.push_back(type());
+    expect(Tok::RightBracket, "after the element type");
+    return array;
+  }
+  if (accept(Tok::Fn)) {
+    Type fn{.loc = loc, .kind = Type::Kind::Function};
+    expect(Tok::LeftParen, "in the function type");
+    while (!at(Tok::RightParen)) {
+      fn.args.push_back(type());
+      if (!accept(Tok::Comma)) break;
+    }
+    expect(Tok::RightParen, "after the parameter types");
+    if (accept(Tok::Arrow)) fn.returns.push_back(type());
+    return fn;
+  }
+  if (!at(Tok::Identifier)) {
+    fail({Code::ExpectedType, loc, std::format("expected a type, found {}", found())});
+  }
+  return {.loc = loc, .name = std::string(advance().text)};
+}
+
+}  // namespace loonie::syntax
+
+namespace loonie {
+
+syntax::Block parse(const std::vector<Token>& tokens, Diagnostics& diagnostics,
+                    bool lastSemicolonOptional) {
+  return syntax::Parser(tokens, diagnostics, lastSemicolonOptional).program();
+}
+
+}  // namespace loonie

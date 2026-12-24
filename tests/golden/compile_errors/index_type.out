@@ -1,4 +1,4 @@
-error: the index must be int, but this is float
+error[E301]: the index must be int, but this is float
  --> index_type.loonie:2:10
   |
 2 | print(xs[0.0]);

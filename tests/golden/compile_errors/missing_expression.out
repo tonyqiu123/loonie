@@ -1,4 +1,4 @@
-error: expected an expression, found ';'
+error[E106]: expected an expression, found ';'
  --> missing_expression.loonie:1:9
   |
 1 | let a = ;

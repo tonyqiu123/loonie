@@ -22,9 +22,13 @@ if(LOONIE_SANITIZE)
 endif()
 
 add_library(loonie_core STATIC
-  src/ast.cpp src/bytecode.cpp src/checker.cpp src/compiler.cpp src/heap.cpp src/lexer.cpp
-  src/optimizer.cpp src/parser.cpp src/peephole.cpp src/session.cpp src/source.cpp src/types.cpp
-  src/vm.cpp)
+  src/source.cpp src/diagnostics.cpp src/operators.cpp
+  src/syntax/lexer.cpp src/syntax/parse_statements.cpp src/syntax/parse_expressions.cpp
+  src/check/declarations.cpp src/check/statements.cpp src/check/expressions.cpp
+  src/check/calls.cpp src/check/suggest.cpp
+  src/types.cpp src/tree.cpp src/optimizer.cpp
+  src/bytecode.cpp src/compiler.cpp src/peephole.cpp
+  src/heap.cpp src/vm.cpp src/session.cpp)
 target_include_directories(loonie_core PUBLIC src)
 if(LOONIE_SWITCH_DISPATCH)
   target_compile_definitions(loonie_core PRIVATE LOONIE_SWITCH_DISPATCH)
@@ -39,11 +43,12 @@ enable_testing()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 add_executable(unit_tests
-  tests/unit/main.cpp tests/unit/lexer_test.cpp tests/unit/parser_test.cpp
+  tests/unit/main.cpp tests/unit/diagnostics_test.cpp tests/unit/lexer_test.cpp
+  tests/unit/parser_test.cpp
   tests/unit/checker_test.cpp tests/unit/optimizer_test.cpp tests/unit/compiler_test.cpp
   tests/unit/heap_test.cpp tests/unit/vm_test.cpp tests/unit/your_turn_test.cpp)
 target_link_libraries(unit_tests PRIVATE loonie_core)
-foreach(stage lexer parser checker optimizer instr compiler peephole heap vm)
+foreach(stage diagnostics lexer parser checker optimizer instr compiler peephole heap vm)
   add_test(NAME unit.${stage} COMMAND unit_tests ${stage}_)
 endforeach()
 

@@ -1,4 +1,4 @@
-error: cannot tell the element type of this empty array
+error[E306]: cannot tell the element type of this empty array
  --> empty_array.loonie:1:10
   |
 1 | let xs = [];

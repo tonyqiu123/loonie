@@ -1,0 +1,101 @@
+// The parser itself, shared by parse_statements.cpp and parse_expressions.cpp.
+#pragma once
+
+#include <algorithm>
+#include <format>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "syntax/parser.h"
+
+namespace loonie::syntax {
+
+class Parser {
+ public:
+  Parser(const std::vector<Token>& tokens, Diagnostics& diagnostics, bool lastSemicolonOptional)
+      : tokens_(tokens),
+        diagnostics_(diagnostics),
+        lastSemicolonOptional_(lastSemicolonOptional) {}
+
+  Block program();
+
+ private:
+  // Every later pass walks the tree recursively, so its depth has to be bounded.
+  static constexpr int kMaxNesting = 200;
+
+  // Thrown after an error has been reported, and caught where the next statement
+  // can start.
+  struct SyntaxError {};
+
+  // Counts how deep the tree is getting, and restores the count on scope exit.
+  class Nesting {
+   public:
+    explicit Nesting(Parser& parser) : parser_(parser), saved_(parser.nesting_) { deeper(); }
+    ~Nesting() { parser_.nesting_ = saved_; }
+    void deeper();
+
+   private:
+    Parser& parser_;
+    int saved_;
+  };
+
+  // Tokens
+  const Token& peek(size_t ahead = 0) const {
+    return tokens_[std::min(pos_ + ahead, tokens_.size() - 1)];
+  }
+  bool at(Tok kind) const { return peek().kind == kind; }
+  const Token& advance() { return at(Tok::End) ? peek() : tokens_[pos_++]; }
+  bool accept(Tok kind);
+  const Token& expect(Tok kind, std::string_view where);
+  Ident identifier(std::string_view where);
+  void semicolon(std::string_view after);
+  std::string found() const;
+
+  // Errors
+  void report(Diagnostic diagnostic);
+  [[noreturn]] void fail(Diagnostic diagnostic);
+  void statementInto(Block& stmts, bool topLevel);
+  void skipToNextStatement(size_t start);
+
+  // Building nodes. A node ends where the last token that was read ends.
+  Position begin() const { return {peek().loc.line, peek().loc.column}; }
+  Position end() const;
+  ExprPtr make(Position begin, Loc loc, ExprNode node) const;
+  StmtPtr makeStmt(Position begin, Loc loc, StmtNode node) const;
+
+  // Statements
+  Block block();
+  StmtPtr statement(bool topLevel);
+  StmtPtr letStatement();
+  StmtPtr ifStatement();
+  StmtPtr whileStatement();
+  StmtPtr forStatement();
+  StmtPtr returnStatement();
+  StmtPtr functionStatement();
+  StmtPtr structStatement();
+  StmtPtr expressionStatement();
+
+  // Functions and types
+  std::vector<Param> parameters(Tok close);
+  std::unique_ptr<Function> function(Ident name);
+  Type type();
+
+  // Expressions
+  ExprPtr expression(int minPrecedence = 0);
+  ExprPtr prefix();
+  ExprPtr infix(ExprPtr left);
+  ExprPtr arrayLiteral(Position begin, Loc loc);
+  std::vector<ExprPtr> expressions(Tok close, std::string_view where);
+  int64_t intValue(const Token& token);
+  std::string stringValue(const Token& token);
+
+  const std::vector<Token>& tokens_;
+  Diagnostics& diagnostics_;
+  bool lastSemicolonOptional_;
+  size_t pos_ = 0;
+  int nesting_ = 0;
+  Position lastError_{0, 0};
+};
+
+}  // namespace loonie::syntax

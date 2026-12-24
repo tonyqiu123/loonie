@@ -1,4 +1,4 @@
-error: operator '*' cannot combine int and float
+error[E302]: operator '*' cannot combine int and float
  --> mixed_numbers.loonie:2:11
   |
 2 | let y = x * 2.5;

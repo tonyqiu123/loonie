@@ -1,0 +1,85 @@
+error[E105]: expected ')' to match '(', found ';'
+ --> many_syntax_errors.loonie:2:15
+  |
+2 | let a = (1 + 2;
+  |               ^
+
+error[E105]: expected ';' after the let statement, found 'let'
+ --> many_syntax_errors.loonie:3:10
+  |
+3 | let b = 3
+  |          ^
+
+error[E105]: expected ':' and a type after 'x', found 'int'
+ --> many_syntax_errors.loonie:5:18
+  |
+5 | struct Point { x int, y: int }
+  |                  ^~~
+
+error[E105]: expected ')' after the list, found '{'
+ --> many_syntax_errors.loonie:6:18
+  |
+6 | fn broken(n: int {
+  |                  ^
+
+error[E106]: expected an expression, found '{'
+  --> many_syntax_errors.loonie:11:10
+   |
+11 |   if n > { return 1; }
+   |          ^
+
+error[E106]: expected an expression, found ';'
+  --> many_syntax_errors.loonie:12:22
+   |
+12 |   while n > 0 { n -= ; }
+   |                      ^
+
+error[E105]: expected ']' after the array items, found ';'
+  --> many_syntax_errors.loonie:13:15
+   |
+13 |   return [1, 2;
+   |               ^
+
+error[E107]: expected a type, found ')'
+  --> many_syntax_errors.loonie:15:15
+   |
+15 | let d = fn(x: ) { return; };
+   |               ^
+
+error[E105]: expected 'in' after the loop variable, found 'of'
+  --> many_syntax_errors.loonie:16:7
+   |
+16 | for i of 0..3 { print(i); }
+   |       ^~
+
+error[E105]: expected ')' after the arguments, found 'd'
+  --> many_syntax_errors.loonie:17:15
+   |
+17 | print(a, b, c d);
+   |               ^
+
+error[E103]: unknown escape
+  --> many_syntax_errors.loonie:18:11
+   |
+18 | let e = "a\qb" + 99999999999999999999;
+   |           ^~
+   = help: the escapes are \n, \t, \" and \\
+
+error[E104]: this number does not fit in a 64-bit int
+  --> many_syntax_errors.loonie:18:18
+   |
+18 | let e = "a\qb" + 99999999999999999999;
+   |                  ^~~~~~~~~~~~~~~~~~~~
+
+error[E105]: this '}' closes nothing
+  --> many_syntax_errors.loonie:19:1
+   |
+19 | }
+   | ^
+
+error[E105]: expected ';' after the expression, found end of file
+  --> many_syntax_errors.loonie:20:17
+   |
+20 | print("the end")
+   |                 ^
+exit code 65

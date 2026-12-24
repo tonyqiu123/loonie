@@ -1,4 +1,4 @@
-error: the condition must be bool, but this is int
+error[E301]: the condition must be bool, but this is int
  --> condition.loonie:2:7
   |
 2 | while n { n = n - 1; }

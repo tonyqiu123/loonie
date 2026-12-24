@@ -1,19 +1,23 @@
 # The contract between the front end and the back ends
 
-Two back ends read the checked syntax tree: the bytecode compiler (`src/compiler.cpp`)
-and the native back end (`src/ir/lower.cpp`). This file says what they may rely on. Whoever
-changes the tree changes this file in the same commit.
+There are two trees. The parser builds the syntax tree (`src/syntax/syntax.h`), the program
+as written. The checker (`src/check/`) reads it and builds the typed tree (`src/tree.h`). Two
+back ends read the typed tree: the bytecode compiler (`src/compiler.cpp`) and the native back
+end (`src/ir/lower.cpp`). This file says what they may rely on. Whoever changes the typed tree
+changes this file in the same commit.
 
 ## What a back end receives
 
 The `Block` that `Session::analyze` returns, after the checker and the tree optimizer:
 
-1. Every `Expr::type` is set and concrete. No type parameters are left: a generic function
+1. Every `Expr::type` is set and concrete, and never `Type::Kind::Error`: a program with a
+   compile error never gets here. No type parameters are left: a generic function
    or struct arrives as one separate copy per set of type arguments, each with its own
    `Function`, `Symbol`s and `Type`s, as top-level statements.
 2. Every `Name::symbol` is set. `Symbol::captured`, `Symbol::assigned`, `Symbol::depth` and
    `Symbol::topLevel` are final. Two different variables never share a `Symbol`.
 3. `Call::target` says what is called, and `Field::slot` is the index of the field.
+   `Call::callee` is null for a builtin and for a new struct, whose type is `Expr::type`.
 4. Types are unique, so comparing pointers compares types.
 5. A `Loc` is enough to find the source line. Once there are modules, it also says which file.
 6. `Symbol::global` and `Symbol::slot` belong to the bytecode compiler. The native back end
@@ -32,7 +36,7 @@ or by a pass right after it. Then both back ends support it at once.
 | Feature | Suggested form |
 |---|---|
 | `x += e` on a variable | `AssignStmt` with a `Binary` |
-| `a[i] += e`, `p.x += e` | `AssignStmt` with a new optional `op`, since `a`, `i` and `p` may be evaluated only once |
+| `a[i] += e`, `p.x += e` | `AssignStmt` with `compound` set, since `a`, `i` and `p` may be evaluated only once. The order is: the parts of the target, the old value, `e`, the operator, the store |
 | Method call `a.f(b)` | `Call` of a top-level function with `a` as the first argument |
 | `for x in items` | `ForStmt` over a hidden index, and a `LetStmt` for `x` |
 | String interpolation | calls of `str` and one builtin that joins many strings |

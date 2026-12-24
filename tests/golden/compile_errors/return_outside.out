@@ -1,4 +1,4 @@
-error: return outside of a function
+error[E402]: return outside of a function
  --> return_outside.loonie:1:1
   |
 1 | return 1;

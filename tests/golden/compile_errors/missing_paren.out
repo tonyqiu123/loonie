@@ -1,4 +1,4 @@
-error: expected ')' after the arguments, found ';'
+error[E105]: expected ')' after the arguments, found ';'
  --> missing_paren.loonie:1:14
   |
 1 | print((1 + 2);

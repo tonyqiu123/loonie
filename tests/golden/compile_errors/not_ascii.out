@@ -1,4 +1,4 @@
-error: unexpected byte 0xc3
+error[E101]: unexpected character 'é'
  --> not_ascii.loonie:1:8
   |
 1 | let café = 1;

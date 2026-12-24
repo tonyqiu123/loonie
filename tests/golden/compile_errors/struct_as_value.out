@@ -1,4 +1,4 @@
-error: 'P' is a struct, not a value
+error[E206]: 'P' is a struct, not a value
  --> struct_as_value.loonie:2:9
   |
 2 | let p = P;

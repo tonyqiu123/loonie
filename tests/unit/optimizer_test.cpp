@@ -13,7 +13,7 @@ namespace {
 std::string optimized(const std::string& code, bool repl = false) {
   std::ostringstream out;
   Session session({.repl = repl}, out);
-  return dumpAst(session.analyze({"test", code}));
+  return dumpTree(session.analyze({"test", code}));
 }
 
 std::string foldedValue(const std::string& expression) {

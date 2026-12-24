@@ -1,4 +1,4 @@
-error: 'sign' can reach its end without returning int
+error[E401]: 'sign' can reach its end without returning int
  --> missing_return.loonie:1:4
   |
 1 | fn sign(x: int) -> int {

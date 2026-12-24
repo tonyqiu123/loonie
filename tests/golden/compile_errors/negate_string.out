@@ -1,4 +1,4 @@
-error: operator '-' does not work on string
+error[E302]: operator '-' does not work on string
  --> negate_string.loonie:1:7
   |
 1 | print(-"a");

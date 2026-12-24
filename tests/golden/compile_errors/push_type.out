@@ -1,4 +1,4 @@
-error: the pushed value must be int, but this is float
+error[E301]: the pushed value must be int, but this is float
  --> push_type.loonie:2:10
   |
 2 | push(xs, 2.0);

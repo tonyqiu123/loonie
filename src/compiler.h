@@ -1,11 +1,11 @@
-// Compiler: turns a checked syntax tree into register bytecode.
+// Compiler: turns the typed tree into register bytecode.
 #pragma once
 
 #include <memory>
 #include <unordered_map>
 #include <vector>
 
-#include "ast.h"
+#include "tree.h"
 #include "bytecode.h"
 
 namespace loonie {
@@ -98,7 +98,6 @@ class Compiler {
   void compile(const ReturnStmt& n, Loc loc);
   void compile(const BlockStmt& n, Loc loc);
   void compile(const FnStmt& n, Loc loc);
-  void compile(const StructStmt&, Loc) {}
   void compile(const BreakStmt& n, Loc loc);
   void compile(const ContinueStmt& n, Loc loc);
   void loopBody(const Block& body, Label& breakTarget, Label& continueTarget);

@@ -1,4 +1,4 @@
-error: the value of 'name' must be string, but this is int
+error[E301]: the value of 'name' must be string, but this is int
  --> let_type.loonie:1:20
   |
 1 | let name: string = 5;

@@ -1,6 +1,9 @@
-error: expected '}' to close the block, found end of file
+error[E105]: expected '}' to close the block, found end of file
  --> missing_brace.loonie:3:1
   |
+1 | fn f() {
+  |        - the block starts here
+...
 3 | 
   | ^
 exit code 65

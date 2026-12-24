@@ -1,6 +1,8 @@
-error: 'a' is already declared in this scope
+error[E202]: 'a' is already declared in this scope
  --> duplicate_variable.loonie:2:5
   |
+1 | let a = 1;
+  |     - first declared here
 2 | let a = 2;
   |     ^
 exit code 65

@@ -5,7 +5,7 @@
 #include <ostream>
 #include <string>
 
-#include "checker.h"
+#include "check/checker.h"
 #include "compiler.h"
 #include "vm.h"
 
@@ -25,7 +25,7 @@ class Session {
  public:
   Session(Options options, std::ostream& out);
 
-  // Lexer, parser, checker and tree optimizations.
+  // Lexer, parser, checker and tree optimizations. Throws CompileError.
   Block analyze(const Source& source);
   // Everything up to bytecode. Throws CompileError and then keeps no trace of it.
   const Proto* compile(std::shared_ptr<const Source> source);

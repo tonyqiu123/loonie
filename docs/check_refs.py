@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks the source links in the docs.
+"""Checks the source links in the docs, and that every compile error is documented.
 
 A link looks like [`name` src/file.cpp:12](../src/file.cpp#L12), and line 12 of that
 file must contain `name`. With --fix, a link that has drifted is moved to the
@@ -10,7 +10,13 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).parent.parent
-LINK = re.compile(r"\[`([^`]+)` (src/[\w.]+):(\d+)\]\(\.\./src/[\w.]+#L\d+\)")
+LINK = re.compile(r"\[`([^`]+)` (src/[\w./]+):(\d+)\]\(\.\./src/[\w./]+#L\d+\)")
+
+
+def undocumented_errors():
+    codes = re.findall(r'X\(\w+, "(E\d+)"\)', (ROOT / "src/diagnostics.h").read_text())
+    documented = re.findall(r"^## (E\d+): ", (ROOT / "docs/language/errors.md").read_text(), re.M)
+    return sorted(set(codes) ^ set(documented))
 
 
 def main():
@@ -36,7 +42,10 @@ def main():
         if fix:
             doc.write_text(text)
     print(f"{count} links, {problems} {'moved' if fix else 'wrong'}")
-    return 1 if problems and not fix else 0
+    errors = undocumented_errors()
+    for code in errors:
+        print(f"{code} is not in both src/diagnostics.h and docs/language/errors.md")
+    return 1 if errors or (problems and not fix) else 0
 
 
 if __name__ == "__main__":

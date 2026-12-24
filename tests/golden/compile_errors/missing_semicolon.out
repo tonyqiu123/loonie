@@ -1,4 +1,4 @@
-error: expected ';' after the let statement, found 'let'
+error[E105]: expected ';' after the let statement, found 'let'
  --> missing_semicolon.loonie:1:10
   |
 1 | let a = 1

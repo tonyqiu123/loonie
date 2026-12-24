@@ -1,0 +1,104 @@
+// The syntax tree: the program as it was written, before anyone knows what the
+// names mean. The parser builds it and nothing changes it afterwards. The checker
+// reads it and builds the typed tree (tree.h).
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <variant>
+#include <vector>
+
+#include "operators.h"
+#include "source.h"
+
+namespace loonie::syntax {
+
+struct Expr;
+struct Stmt;
+struct Function;
+using ExprPtr = std::unique_ptr<Expr>;
+using StmtPtr = std::unique_ptr<Stmt>;
+using Block = std::vector<StmtPtr>;
+
+// A name where it is declared, or the name of a field.
+struct Ident {
+  Loc loc;
+  std::string text;
+};
+
+struct IntLit { int64_t value; };
+struct FloatLit { double value; };
+struct BoolLit { bool value; };
+struct StringLit { std::string value; };
+struct NilLit {};
+struct Name { std::string name; };
+struct Unary { UnaryOp op; ExprPtr operand; };
+struct Binary { BinaryOp op; ExprPtr left, right; };
+struct Call { ExprPtr callee; std::vector<ExprPtr> args; };
+struct Index { ExprPtr object, index; };
+struct Field { ExprPtr object; Ident name; };
+struct ArrayLit { std::vector<ExprPtr> items; };
+struct ArrayFill { ExprPtr value, count; };  // [value; count]
+struct Lambda { std::unique_ptr<Function> function; };
+
+using ExprNode = std::variant<IntLit, FloatLit, BoolLit, StringLit, NilLit, Name, Unary, Binary,
+                              Call, Index, Field, ArrayLit, ArrayFill, Lambda>;
+
+struct Expr {
+  Loc loc;      // where errors point: the operator of a + b, the name in f(x)
+  Range range;  // all of it
+  ExprNode node;
+};
+
+// A type as written, before struct names are looked up.
+struct Type {
+  enum class Kind { Named, Array, Function };
+  Loc loc;
+  Kind kind = Kind::Named;
+  std::string name;           // Named
+  std::vector<Type> args;     // Array: the element. Function: the parameters.
+  std::vector<Type> returns;  // Function: zero or one return type.
+};
+
+struct Param {
+  Ident name;
+  Type type;
+};
+
+struct Function {
+  Ident name;
+  std::vector<Param> params;
+  std::optional<Type> returnType;  // empty means void
+  Block body;
+};
+
+struct LetStmt { Ident name; std::optional<Type> type; ExprPtr init; };
+// `target = value`, or `target op= value` when `compound` is set.
+struct AssignStmt {
+  struct Compound { BinaryOp op; Loc loc; };
+  ExprPtr target, value;
+  std::optional<Compound> compound;
+};
+struct ExprStmt { ExprPtr expr; };
+struct IfStmt { ExprPtr condition; Block thenBlock, elseBlock; };
+struct WhileStmt { ExprPtr condition; Block body; };
+struct ForStmt { Ident name; ExprPtr from, to; Block body; };
+struct ReturnStmt { ExprPtr value; };  // value may be null
+struct BlockStmt { Block body; };
+struct BreakStmt {};
+struct ContinueStmt {};
+struct FnStmt { std::unique_ptr<Function> function; };
+struct StructStmt { Ident name; std::vector<Param> fields; };
+
+using StmtNode = std::variant<LetStmt, AssignStmt, ExprStmt, IfStmt, WhileStmt, ForStmt,
+                              ReturnStmt, BlockStmt, BreakStmt, ContinueStmt, FnStmt, StructStmt>;
+
+struct Stmt {
+  Loc loc;  // the declared name if there is one, or else the first token
+  Range range;
+  StmtNode node;
+};
+
+}  // namespace loonie::syntax

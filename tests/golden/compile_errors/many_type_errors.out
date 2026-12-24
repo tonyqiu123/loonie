@@ -1,0 +1,126 @@
+error[E204]: unknown type 'Flaot'
+ --> many_type_errors.loonie:2:27
+  |
+2 | struct Point { x: int, y: Flaot }
+  |                           ^~~~~
+
+error[E201]: undefined name 'height'
+ --> many_type_errors.loonie:3:45
+  |
+3 | fn area(w: int, h: int) -> int { return w * height; }
+  |                                             ^~~~~~
+
+error[E204]: unknown type 'Pointt'
+ --> many_type_errors.loonie:4:12
+  |
+4 | fn show(p: Pointt) -> string { return "at " + p.x; }
+  |            ^~~~~~
+  = help: did you mean 'Point'?
+
+error[E301]: argument 2 of 'area' must be int, but this is bool
+ --> many_type_errors.loonie:6:20
+  |
+6 | let size = area(1, true) + area(2);
+  |                    ^~~~
+
+error[E303]: 'area' takes 2 arguments, but got 1
+ --> many_type_errors.loonie:6:28
+  |
+6 | let size = area(1, true) + area(2);
+  |                            ^~~~
+
+error[E201]: undefined name 'missing'
+ --> many_type_errors.loonie:7:13
+  |
+7 | let wrong = missing + 1;
+  |             ^~~~~~~
+
+error[E301]: every array item must be int, but this is string
+  --> many_type_errors.loonie:11:22
+   |
+11 | let numbers = [1, 2, "three", 4.0];
+   |                      ^~~~~~~
+
+error[E301]: every array item must be int, but this is float
+  --> many_type_errors.loonie:11:31
+   |
+11 | let numbers = [1, 2, "three", 4.0];
+   |                               ^~~
+   = help: use int(...) to convert a float, which drops the fraction
+
+error[E301]: the pushed value must be int, but this is string
+  --> many_type_errors.loonie:12:15
+   |
+12 | push(numbers, "five");
+   |               ^~~~~~
+
+error[E301]: the index must be int, but this is bool
+  --> many_type_errors.loonie:13:9
+   |
+13 | numbers[true] = nil;
+   |         ^~~~
+
+error[E308]: only structs can be nil, but int is expected here
+  --> many_type_errors.loonie:13:17
+   |
+13 | numbers[true] = nil;
+   |                 ^~~
+
+error[E303]: 'Point' takes 2 arguments, but got 3
+  --> many_type_errors.loonie:14:9
+   |
+14 | let p = Point(1, 2.0, 3);
+   |         ^~~~~
+
+error[E205]: struct 'Point' has no field 'z'
+  --> many_type_errors.loonie:15:3
+   |
+15 | p.z = 5;
+   |   ^
+
+error[E301]: the condition must be bool, but this is int
+  --> many_type_errors.loonie:17:4
+   |
+17 | if size { break; }
+   |    ^~~~
+
+error[E403]: 'break' outside of a loop
+  --> many_type_errors.loonie:17:11
+   |
+17 | if size { break; }
+   |           ^~~~~
+
+error[E202]: 'size' is already declared in this scope
+  --> many_type_errors.loonie:18:5
+   |
+ 6 | let size = area(1, true) + area(2);
+   |     ---- first declared here
+...
+18 | let size = 4;
+   |     ^~~~
+
+error[E402]: this function does not return a value
+  --> many_type_errors.loonie:19:24
+   |
+19 | fn noResult() { return size; }
+   |                        ^~~~
+   = help: add a return type, as in fn name() -> int
+
+error[E307]: this call does not return a value
+  --> many_type_errors.loonie:20:15
+   |
+20 | let nothing = noResult();
+   |               ^~~~~~~~
+
+error[E201]: undefined name 'unknown'
+  --> many_type_errors.loonie:22:1
+   |
+22 | unknown("arguments are checked too", 1 + "a", nil, []);
+   | ^~~~~~~
+
+error[E302]: operator '+' cannot combine int and string
+  --> many_type_errors.loonie:22:40
+   |
+22 | unknown("arguments are checked too", 1 + "a", nil, []);
+   |                                        ^
+exit code 65

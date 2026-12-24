@@ -4,6 +4,7 @@
 #include <string_view>
 #include <vector>
 
+#include "diagnostics.h"
 #include "source.h"
 
 namespace loonie {
@@ -78,9 +79,10 @@ struct Token {
 // The name of a token kind for error messages, such as "';'" or "a number".
 std::string describe(Tok kind);
 
-// Always ends with a Tok::End token. Throws CompileError on bad input. The
-// tokens point into the source, so passing a temporary one is not allowed.
-std::vector<Token> tokenize(const Source& source);
-std::vector<Token> tokenize(Source&&) = delete;
+// Always ends with a Tok::End token. After an error it goes on with the next
+// character. The tokens point into the source, so passing a temporary one is not
+// allowed.
+std::vector<Token> tokenize(const Source& source, Diagnostics& diagnostics);
+std::vector<Token> tokenize(Source&&, Diagnostics&) = delete;
 
 }  // namespace loonie

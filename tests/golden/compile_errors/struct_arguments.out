@@ -1,4 +1,4 @@
-error: argument 2 of 'Point' must be int, but this is bool
+error[E301]: argument 2 of 'Point' must be int, but this is bool
  --> struct_arguments.loonie:2:18
   |
 2 | let p = Point(1, true);

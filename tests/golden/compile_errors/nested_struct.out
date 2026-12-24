@@ -1,4 +1,4 @@
-error: a struct can only be declared at the top level
+error[E109]: a struct can only be declared at the top level
  --> nested_struct.loonie:1:10
   |
 1 | fn f() { struct P { x: int } }

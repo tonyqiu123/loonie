@@ -1,4 +1,4 @@
-error: the value of 'n' must be int, but this is string
+error[E301]: the value of 'n' must be int, but this is string
  --> assign_type.loonie:2:5
   |
 2 | n = "three";

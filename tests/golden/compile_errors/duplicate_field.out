@@ -1,6 +1,7 @@
-error: field 'x' is already declared
+error[E202]: field 'x' is already declared
  --> duplicate_field.loonie:1:20
   |
 1 | struct P { x: int, x: int }
   |                    ^
+  |            - first declared here
 exit code 65

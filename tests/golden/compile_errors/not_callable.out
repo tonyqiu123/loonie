@@ -1,4 +1,4 @@
-error: only functions can be called, and this is int
+error[E304]: only functions can be called, and this is int
  --> not_callable.loonie:2:1
   |
 2 | x(1);

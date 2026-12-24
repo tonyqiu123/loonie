@@ -1,0 +1,124 @@
+#include <format>
+
+#include "check/builtins.h"
+#include "check/checker.h"
+
+namespace loonie {
+namespace {
+
+using Kind = Type::Kind;
+
+std::string countMessage(std::string_view name, size_t want, bool orMore, size_t got) {
+  return std::format("'{}' takes {}{} argument{}, but got {}", name, orMore ? "at least " : "",
+                     want, want == 1 ? "" : "s", got);
+}
+
+}  // namespace
+
+ExprPtr Checker::infer(const syntax::Call& n, const syntax::Expr& e, const Type*) {
+  const auto* name = std::get_if<syntax::Name>(&n.callee->node);
+  if (name && !lookup(name->name)) {
+    if (auto found = structs_.find(name->name); found != structs_.end()) {
+      const Type* type = found->second;
+      std::vector<const Type*> fields;
+      for (const FieldInfo& field : type->fields) fields.push_back(field.type);
+      auto args = arguments(n, e.loc, name->name, fields);
+      return makeExpr(e, type, Call{Call::Target::Struct, nullptr, std::move(args)});
+    }
+    if (const BuiltinInfo* builtin = builtinNamed(name->name)) {
+      return builtinCall(n, e, builtin->id);
+    }
+  }
+
+  ExprPtr callee = infer(*n.callee);
+  const Type* type = callee->type;
+  if (!type->is(Kind::Function)) {
+    if (!type->hasError) {
+      error({Code::NotCallable, e.loc,
+             std::format("only functions can be called, and this is {}", type->name)});
+    }
+    // Look for errors in the arguments all the same.
+    for (const auto& arg : n.args) infer(*arg, types_.errorType);
+    return makeExpr(e, types_.errorType, NilLit{});
+  }
+  auto args = arguments(n, e.loc, name ? name->name : "this function", type->params);
+  const auto* symbol = std::get_if<Name>(&callee->node);
+  auto target = symbol && symbol->symbol->isTopLevelFunction() ? Call::Target::TopLevelFunction
+                                                               : Call::Target::Value;
+  return makeExpr(e, type->returnType, Call{target, std::move(callee), std::move(args)});
+}
+
+std::vector<ExprPtr> Checker::arguments(const syntax::Call& call, Loc loc, const std::string& name,
+                                        const std::vector<const Type*>& params) {
+  if (call.args.size() != params.size()) {
+    error({Code::WrongArgumentCount, loc,
+           countMessage(name, params.size(), false, call.args.size())});
+  }
+  std::vector<ExprPtr> args;
+  for (size_t i = 0; i < call.args.size(); ++i) {
+    const Type* want = i < params.size() ? params[i] : types_.errorType;
+    args.push_back(expect(*call.args[i], want, std::format("argument {} of '{}'", i + 1, name)));
+  }
+  return args;
+}
+
+ExprPtr Checker::builtinCall(const syntax::Call& call, const syntax::Expr& e, Builtin builtin) {
+  std::string_view name = spelling(builtin);
+  const BuiltinInfo& info = *builtinNamed(name);
+  bool orMore = builtin == Builtin::Print;
+  if (orMore ? call.args.size() < info.arity : call.args.size() != info.arity) {
+    return fail(e, {Code::WrongArgumentCount, e.loc,
+                    countMessage(name, info.arity, orMore, call.args.size())});
+  }
+  Call result{Call::Target::Builtin, nullptr, {}, builtin};
+  const Type* type = builtinResult(builtin, call, result.args);
+  return makeExpr(e, type, std::move(result));
+}
+
+// Checks the arguments, whose number is right, and returns the type of the result.
+const Type* Checker::builtinResult(Builtin builtin, const syntax::Call& call,
+                                   std::vector<ExprPtr>& args) {
+  auto take = [&](const Type* want) {
+    args.push_back(expect(*call.args[args.size()], want,
+                          std::format("the argument of '{}'", spelling(builtin))));
+  };
+  // The first argument of push and pop. Returns the type of its items.
+  auto takeArray = [&] {
+    args.push_back(infer(*call.args[0]));
+    const Type* type = args[0]->type;
+    if (type->is(Kind::Array)) return type->element;
+    if (!type->hasError) {
+      error({Code::WrongType, call.args[0]->loc,
+             std::format("'{}' needs an array, but this is {}", spelling(builtin), type->name)});
+    }
+    return types_.errorType;
+  };
+  switch (builtin) {
+    case Builtin::Print:
+      for (const auto& arg : call.args) args.push_back(infer(*arg));
+      return types_.voidType;
+    case Builtin::Len: {
+      args.push_back(infer(*call.args[0]));
+      const Type* type = args[0]->type;
+      if (!type->is(Kind::Array) && !type->is(Kind::String) && !type->hasError) {
+        error({Code::WrongType, call.args[0]->loc,
+               std::format("'len' needs an array or a string, but this is {}", type->name)});
+      }
+      return types_.intType;
+    }
+    case Builtin::Push: {
+      const Type* element = takeArray();
+      args.push_back(expect(*call.args[1], element, "the pushed value"));
+      return types_.voidType;
+    }
+    case Builtin::Pop: return takeArray();
+    case Builtin::Str: args.push_back(infer(*call.args[0])); return types_.stringType;
+    case Builtin::Int: take(types_.floatType); return types_.intType;
+    case Builtin::Float: take(types_.intType); return types_.floatType;
+    case Builtin::Sqrt: take(types_.floatType); return types_.floatType;
+    case Builtin::Clock: return types_.floatType;
+  }
+  return types_.errorType;
+}
+
+}  // namespace loonie

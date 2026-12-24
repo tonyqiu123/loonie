@@ -1,7 +1,9 @@
 #include "compiler.h"
 
 #include <format>
+#include <utility>
 
+#include "diagnostics.h"
 #include "peephole.h"
 
 namespace loonie {
@@ -40,7 +42,9 @@ const Proto* Compiler::compile(const Block& script, std::shared_ptr<const Source
       if (!symbol.captured && !options_.repl) continue;  // a register is enough
       symbol.global = true;
       symbol.slot = static_cast<int>(program_.globals.size());
-      if (symbol.slot > 0xffff) throw CompileError(stmt->loc, "too many global variables");
+      if (symbol.slot > 0xffff) {
+        throw CompileError(Code::ProgramTooLarge, stmt->loc, "too many global variables");
+      }
       program_.globals.push_back({symbol.name, symbol.type->isRef()});
     } else if (const auto* fn = std::get_if<FnStmt>(&stmt->node)) {
       fn->symbol->slot = addFunction(fn->function->name);
@@ -64,7 +68,9 @@ const Proto* Compiler::compile(const Block& script, std::shared_ptr<const Source
 }
 
 int Compiler::addFunction(const std::string& name) {
-  if (program_.functions.size() > 0xffff) throw CompileError({}, "too many functions");
+  if (program_.functions.size() > 0xffff) {
+    throw CompileError(Code::ProgramTooLarge, {}, "too many functions");
+  }
   auto proto = std::make_unique<Proto>();
   proto->name = name;
   proto->source = source_;
@@ -81,13 +87,12 @@ void Compiler::functionBody(int index, const Function& fn) {
   // The caller puts argument i in register i, and the first registers handed
   // out are 0, 1, 2 and so on.
   state.proto->paramCount = static_cast<int>(fn.params.size());
-  for (const Param& param : fn.params) param.symbol->slot = takeVariable(param.symbol->type);
-  for (const Param& param : fn.params) {
-    if (!param.symbol->needsCell()) continue;
+  for (Symbol* param : fn.params) param->slot = takeVariable(param->type);
+  for (Symbol* param : fn.params) {
+    if (!param->needsCell()) continue;
     Reg cell = take(true, false);
-    emit(Instr::abc(Op::NEW_CELL, cell, param.symbol->slot, param.symbol->type->isRef()),
-         param.loc);
-    param.symbol->slot = cell;
+    emit(Instr::abc(Op::NEW_CELL, cell, param->slot, param->type->isRef()), param->loc);
+    param->slot = cell;
   }
   statements(fn.body);
   finish(state);
@@ -146,7 +151,8 @@ void Compiler::patch(int jump, int target) {
   int distance = target - (jump + 1);
   int limit = instr.op() == Op::JUMP ? 1 << 23 : 1 << 15;
   if (distance >= limit || distance < -limit) {
-    throw CompileError(fn_->loc, "this function is too long for its jumps");
+    throw CompileError(Code::ProgramTooLarge, fn_->loc,
+                       "this function is too long for its jumps");
   }
   instr = instr.withDistance(distance);
 }
@@ -164,7 +170,8 @@ Reg Compiler::take(bool isRef, bool isTemporary) {
     free.pop_back();
   } else {
     if (fn.proto->registerCount == kNoReg) {
-      throw CompileError(fn.loc, "this function needs more than 255 registers",
+      throw CompileError(Code::TooManyRegisters, fn.loc,
+                         "this function needs more than 255 registers",
                          "split it into smaller functions");
     }
     reg = static_cast<Reg>(fn.proto->registerCount++);
@@ -191,7 +198,9 @@ void Compiler::loadConstant(Reg dst, Value value, const Type* type, Loc loc) {
     ++index;
   }
   if (index == proto.constants.size()) {
-    if (index > 0xffff) throw CompileError(loc, "too many constants in this function");
+    if (index > 0xffff) {
+      throw CompileError(Code::ProgramTooLarge, loc, "too many constants in this function");
+    }
     proto.constants.push_back(value);
     proto.constantTypes.push_back(type);
   }
@@ -203,7 +212,8 @@ int Compiler::typeIndex(const Type* type, int limit, Loc loc) {
   while (index < program_.types.size() && program_.types[index] != type) ++index;
   if (index == program_.types.size()) program_.types.push_back(type);
   if (static_cast<int>(index) >= limit) {
-    throw CompileError(loc, "this program prints or creates too many different types");
+    throw CompileError(Code::ProgramTooLarge, loc,
+                       "this program prints or creates too many different types");
   }
   return static_cast<int>(index);
 }
@@ -223,7 +233,8 @@ Reg Compiler::captureIndex(FunctionState& fn, const Symbol& symbol) {
   Reg from = fromRegister ? static_cast<Reg>(symbol.slot) : captureIndex(*fn.parent, symbol);
   auto& captures = fn.proto->captures;
   if (captures.size() == 255) {
-    throw CompileError(fn.loc, "this function captures more than 255 variables");
+    throw CompileError(Code::ProgramTooLarge, fn.loc,
+                       "this function captures more than 255 variables");
   }
   Reg index = static_cast<Reg>(captures.size());
   captures.push_back({fromRegister, from, symbol.needsCell() || symbol.type->isRef()});

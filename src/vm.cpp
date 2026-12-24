@@ -4,10 +4,13 @@
 #include <cmath>
 #include <format>
 
+#include "diagnostics.h"
+
 namespace loonie {
 
 std::string RuntimeError::format() const {
-  std::string out = formatError("runtime error", what(), *trace[0].source, trace[0].loc);
+  std::string out = formatSnippet(std::format("runtime error: {}", what()), *trace[0].source,
+                                  trace[0].loc);
   out += "stack trace, most recent call first:\n";
   constexpr size_t kEnds = 8;  // show this many from each end of a long trace
   for (size_t i = 0; i < trace.size(); ++i) {

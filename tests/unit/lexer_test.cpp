@@ -1,28 +1,31 @@
-#include "lexer.h"
+#include "syntax/lexer.h"
 #include "test.h"
 
 using namespace loonie;
 
 namespace {
 
+struct Lexed {
+  explicit Lexed(const std::string& code)
+      : source{"test", code}, tokens(tokenize(source, diagnostics)) {}
+
+  Source source;
+  Diagnostics diagnostics;
+  std::vector<Token> tokens;
+};
+
 // All token texts, separated by spaces.
 std::string texts(const std::string& code) {
   std::string out;
-  Source source{"test", code};
-  for (const Token& token : tokenize(source)) {
+  for (const Token& token : Lexed(code).tokens) {
     if (token.kind != Tok::End) out += (out.empty() ? "" : " ") + std::string(token.text);
   }
   return out;
 }
 
 std::string errorOf(const std::string& code) {
-  try {
-    Source source{"test", code};
-    tokenize(source);
-  } catch (const CompileError& error) {
-    return error.what();
-  }
-  return "no error";
+  auto errors = Lexed(code).diagnostics.take();
+  return errors.empty() ? "no error" : errors[0].message;
 }
 
 }  // namespace
@@ -33,8 +36,8 @@ TEST(lexer_splits_symbols_greedily) {
 }
 
 TEST(lexer_tells_keywords_from_names) {
-  Source source{"test", "let letter iff if"};
-  auto tokens = tokenize(source);
+  Lexed lexed("let letter iff if");
+  const auto& tokens = lexed.tokens;
   CHECK(tokens[0].kind == Tok::Let);
   CHECK(tokens[1].kind == Tok::Identifier);
   CHECK(tokens[2].kind == Tok::Identifier);
@@ -42,8 +45,8 @@ TEST(lexer_tells_keywords_from_names) {
 }
 
 TEST(lexer_tells_floats_from_ranges) {
-  Source source{"test", "1.5 0..9 2e3 4e"};
-  auto tokens = tokenize(source);
+  Lexed lexed("1.5 0..9 2e3 4e");
+  const auto& tokens = lexed.tokens;
   CHECK(tokens[0].kind == Tok::Float);
   CHECK(tokens[1].kind == Tok::Int);
   CHECK(tokens[2].kind == Tok::DotDot);
@@ -54,8 +57,8 @@ TEST(lexer_tells_floats_from_ranges) {
 }
 
 TEST(lexer_tracks_positions) {
-  Source source{"test", "a // note\n  bcd\n"};
-  auto tokens = tokenize(source);
+  Lexed lexed("a // note\n  bcd\n");
+  const auto& tokens = lexed.tokens;
   CHECK_EQ(tokens[1].loc.line, 2);
   CHECK_EQ(tokens[1].loc.column, 3);
   CHECK_EQ(tokens[1].loc.length, 3);
@@ -73,4 +76,18 @@ TEST(lexer_rejects_unknown_characters) {
   CHECK_EQ(errorOf("a $ b"), "unexpected character '$'");
   CHECK_EQ(errorOf(std::string("a\0b", 3)), "unexpected byte 0x00");
   CHECK_EQ(errorOf("a & b"), "unexpected character '&'");
+}
+
+TEST(lexer_goes_on_after_an_error) {
+  CHECK_EQ(texts("a $ b \"open\nc"), "a b c");
+  Lexed lexed("a $ b # c");
+  CHECK_EQ(lexed.diagnostics.take().size(), 2u);
+}
+
+TEST(lexer_takes_a_character_outside_of_ascii_as_one) {
+  Lexed lexed("caf\u00e9 = 1");
+  auto errors = lexed.diagnostics.take();
+  CHECK_EQ(errors.size(), 1u);
+  CHECK_EQ(errors[0].message, "unexpected character '\u00e9'");
+  CHECK_EQ(errors[0].loc.length, 2);
 }

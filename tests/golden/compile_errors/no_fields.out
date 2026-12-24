@@ -1,4 +1,4 @@
-error: [int] has no fields
+error[E205]: [int] has no fields
  --> no_fields.loonie:1:11
   |
 1 | print([1].size);
