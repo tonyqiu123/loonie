@@ -1,6 +1,7 @@
 // Bytecode: the instruction set, compiled functions, and the disassembler.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <memory>
@@ -74,6 +75,7 @@ namespace loonie {
   X(JUMP, "J")                                                                 \
   X(JUMP_IF_FALSE, "rL")                                                       \
   X(JUMP_IF_TRUE, "rL")                                                        \
+  X(SWITCH, "ru") /* b JUMP words follow; run number a of them */              \
   /* Compare a and b. If the answer equals c, run the JUMP in the next word; */\
   /* if not, skip it. Made by the peephole pass */                             \
   X(JUMP_LT_I, "rru")                                                          \
@@ -203,7 +205,15 @@ struct Program {
   // point to the texts; a deque never moves its items.
   std::deque<std::string> texts;
   std::deque<StringObject> strings;
+  // The variants without a payload that are objects, for the same reason. The field with
+  // the number of the variant sits right behind the object, as in any struct.
+  struct EmptyVariant {
+    StructObject object;
+    Value number;
+  };
+  std::deque<EmptyVariant> emptyVariants;
 };
+static_assert(sizeof(Program::EmptyVariant) == sizeof(StructObject) + sizeof(Value));
 
 // One instruction as text. The note names what an index stands for: a constant,
 // a global, a type or a function.

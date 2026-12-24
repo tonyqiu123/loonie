@@ -1,0 +1,10 @@
+enum Missing { Some(Unknown), Twice(int), Twice(bool) }
+enum Color { Red, Green }
+enum Color { Blue }
+struct Color { x: int }
+let Color = 5;
+let a = Color;
+let b = Color.Rd;
+let c = Red(1);
+enum Endless<T> { More(Endless<[T]>), Done }
+let e: Endless<int> = Done;

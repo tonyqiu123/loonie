@@ -1,4 +1,4 @@
-// The parser itself, shared by parse_statements.cpp and parse_expressions.cpp.
+// The parser itself, shared by the parse_*.cpp files.
 #pragma once
 
 #include <algorithm>
@@ -68,14 +68,25 @@ class Parser {
   Block block();
   StmtPtr statement(bool topLevel);
   StmtPtr letStatement();
+  StmtPtr letElseStatement();
+  StmtPtr letElseRest(Position start, Loc loc, Pattern pattern, ExprPtr init);
   StmtPtr constStatement();
   StmtPtr ifStatement();
   StmtPtr whileStatement();
   StmtPtr forStatement();
-  StmtPtr returnStatement();
   StmtPtr functionStatement();
   StmtPtr structStatement();
+  StmtPtr enumStatement();
   StmtPtr expressionStatement();
+  StmtPtr simpleStatement();
+
+  // Match and patterns
+  ExprPtr matchExpression();
+  Arm arm();
+  Pattern pattern();
+  Pattern onePattern();
+  static Pattern namedPattern(const Ident& name);
+  bool atPatternLet() const;
 
   // Functions and types
   std::vector<Param> parameters(Tok close, bool typesOptional = false);
@@ -85,6 +96,7 @@ class Parser {
   std::vector<Type> typeArguments();
   void closeAngle();
   Type type();
+  Type plainType();
 
   // Expressions
   ExprPtr expression(int minPrecedence = 0);

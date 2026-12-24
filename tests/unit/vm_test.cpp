@@ -64,6 +64,19 @@ TEST(vm_keeps_generics_between_repl_entries) {
   CHECK_EQ(repl.enter("fn f<T>(x: [T]) -> T { return x[0]; } f([7])"), "7\n");
 }
 
+TEST(vm_keeps_enums_between_repl_entries) {
+  Repl repl;
+  CHECK_EQ(repl.enter("enum Color { Red, Green } let c = Red;"), "");
+  CHECK_EQ(repl.enter("print(match c { Red => 1, Green => 2 })"), "1\n");
+  CHECK_EQ(repl.enter("let last: Color? = Some(c); last"), "Some(Red)\n");
+  // A newer enum takes over the names, and the values of the old one stay what they are.
+  CHECK_EQ(repl.enter("enum Color { Red(int), Blue }"), "");
+  CHECK_EQ(repl.enter("Red(5)"), "Red(5)\n");
+  CHECK_EQ(repl.enter("Green"), "error: undefined name 'Green'");
+  CHECK_EQ(repl.enter("c"), "Red\n");
+  CHECK_EQ(repl.enter("print(match c { Red => 1, Green => 2 })"), "1\n");
+}
+
 TEST(vm_reports_the_whole_call_chain) {
   std::ostringstream out;
   Session session({}, out);

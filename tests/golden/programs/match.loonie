@@ -1,0 +1,92 @@
+// Literals, alternatives, guards and variables.
+fn describe(n: int) -> string {
+  return match n {
+    0 => "zero",
+    1 | 2 | 3 => "small",
+    -1 => "minus one",
+    x if x < 0 => f"negative {x}",
+    100 => "hundred",
+    x if x % 2 == 0 => "even",
+    _ => "odd",
+  };
+}
+for n in [0, 2, -1, -7, 100, 8, 9] { print(describe(n)); }
+
+const Limit = 10;
+fn check(text: string, c: char, flag: bool) -> int {
+  return match text {
+    "yes" | "y" => match c { 'a' => 1, '\n' => 2, _ => 3 },
+    "limit" => match len(text) + 5 { Limit => 4, _ => 5 },
+    _ => match flag { true => 6, false => 7 },
+  };
+}
+print(check("yes", 'a', true), check("y", '\n', true), check("yes", 'b', true));
+print(check("limit", 'a', true), check("", 'a', true), check("", 'a', false));
+
+// The value is computed once, and the arms are tried from the top.
+let calls = 0;
+fn next() -> int { calls += 1; return calls; }
+match next() { 5 => print("five"), 1 if next() == 7 => print("seven"), x => print("got", x, calls) }
+
+// Structs, and patterns inside patterns.
+struct Point { x: int, y: int }
+fn where(p: Point?) -> string {
+  return match p {
+    None => "nowhere",
+    Some(Point(0, 0)) => "origin",
+    Some(Point(x, 0)) => f"x axis at {x}",
+    Some(Point(0, y)) => f"y axis at {y}",
+    Some(p) => f"{p.x}, {p.y}",
+  };
+}
+print(where(None), where(Some(Point(0, 0))), where(Some(Point(3, 0))));
+print(where(Some(Point(0, 4))), where(Some(Point(5, 6))));
+
+// An arm can leave the function or a loop, also in the middle of an expression.
+fn firstSmall(items: [int?]) -> int {
+  let checked = 0;
+  for item in items {
+    let value = 100 + match item {
+      Some(x) if x > 50 => continue,
+      Some(x) => x,
+      None => break,
+    };
+    checked += 1;
+    if value < 110 { return match checked { 1 => value, _ => return -checked }; }
+  }
+  return 0;
+}
+print(firstSmall([Some(60), Some(5)]), firstSmall([Some(20), Some(5)]), firstSmall([None, Some(1)]));
+
+// Every arm has variables of its own, and closures keep them.
+let printers: [fn() -> int] = [];
+for item in [Some(1), None, Some(3)] {
+  match item {
+    Some(x) => {
+      x += 10;
+      push(printers, fn() -> int { x += 1; return x; });
+    }
+    None => push(printers, fn() => -1),
+  }
+}
+for p in printers { p(); print(p()); }
+
+// An arm that several values lead to, with a variable.
+enum Leaf { Off, On(bool) }
+struct Two { a: Leaf, b: Leaf }
+let shows = 0;
+fn show(a: Leaf, b: Leaf) -> string {
+  shows += 1;
+  return match Two(a, b) {
+    Two(On(true), On(x)) => f"on {x}",
+    Two(Off, other) if shows > 1 => f"off {other}",
+    Two(_, other) => f"rest {other}",
+  };
+}
+print(show(Off, Off), show(Off, On(true)), show(On(true), On(false)), show(On(false), Off));
+
+// Without values, and with nothing to do.
+match 5 { 5 => {}, _ => print("no") }
+let act = fn(n: int) => match n { 1 => print("one"), _ => print("other") };
+act(1);
+act(2);

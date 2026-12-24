@@ -100,8 +100,13 @@ error[E301]: argument 1 of 'half' must be float, but this is int
 - Text with values in it, `f"{n} items"`, and slices `s[a..b]` of strings and arrays.
 - Functions are values. They can be nested, and closures share the variables they capture.
   `fn(x) => x * 2` is short for one that returns a value.
-- Generic functions and structs, `fn map<T, U>(items: [T], f: fn(T) -> U) -> [U]`. Calls infer
+- Generic functions and types, `fn map<T, U>(items: [T], f: fn(T) -> U) -> [U]`. Calls infer
   the types, and every set of types gets compiled code of its own.
+- Enums with values inside, `enum Shape { Circle(float), Rect(float, float) }`, and `match` with
+  nested patterns. It has to cover every value. `if let`, `while let` and `let ... else` test
+  one pattern.
+- `T?` for a value that may be missing, `Result<T, E>` for one that may fail, and `?` to hand
+  the bad case on to the caller.
 - Builtins: `print`, `len`, `push`, `pop`, `str`, `int`, `float`, `char`, `sqrt`, `clock`.
 - `[0; n]` makes an array of `n` zeros. `Point(1.0, 2.0)` makes a struct.
 
@@ -172,6 +177,7 @@ What the numbers say:
 | Captured variables are copied, or put in a heap cell if they change | Lua's open upvalues | It is decided at compile time and needs no work when a function returns. |
 | Types are inferred only inside functions | Hindley-Milner | Errors stay close to their cause, and signatures document the code. |
 | Structs can be `nil`, checked at run time | Option types | No narrowing rules are needed in the checker. The cost is a run-time error that a stricter language would catch earlier. |
+| `match` becomes a decision tree | Testing one arm after the other | No enum is looked at twice, and the same tree proves that nothing is forgotten. The cost is an algorithm of about 300 lines. |
 | `std::variant` for the syntax tree | Classes with visitors | A pass that forgets a node type does not compile. |
 | Two trees, one as written and one with types | One tree that the checker fills in | The back ends see no shorthand, and one function can be checked for several sets of types. The cost is that the tree is built twice. |
 | Report every error, in stages | Stop at the first one | One run shows everything. A wrong expression gets a type that fits everywhere, so it is reported once. |

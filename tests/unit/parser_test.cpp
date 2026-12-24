@@ -119,6 +119,31 @@ TEST(parser_reads_function_types) {
   CHECK(!f.returnType);
 }
 
+TEST(parser_tells_patterns_from_names) {
+  auto kind = [](const std::string& pattern) {
+    Block program = parsed("match x { " + pattern + " => {} }");
+    const auto& statement = std::get<ExprStmt>(program.at(0)->node);
+    return std::get<Match>(statement.expr->node).arms.at(0).pattern.kind;
+  };
+  CHECK(kind("_") == Pattern::Kind::Any);
+  CHECK(kind("other") == Pattern::Kind::Variable);
+  CHECK(kind("None") == Pattern::Kind::Variant);
+  CHECK(kind("Shape.Circle(_)") == Pattern::Kind::Variant);
+  CHECK(kind("-1") == Pattern::Kind::Literal);
+  CHECK(kind("'a' | 'b'") == Pattern::Kind::OneOf);
+}
+
+TEST(parser_tells_let_with_a_pattern_from_a_plain_let) {
+  auto isPattern = [](const std::string& code) {
+    return std::holds_alternative<LetElseStmt>(parsed(code).at(0)->node);
+  };
+  CHECK(!isPattern("let a = b;"));
+  CHECK(!isPattern("let A = b;"));
+  CHECK(isPattern("let A = b else { return; };"));
+  CHECK(isPattern("let A(c) = b else { return; };"));
+  CHECK(isPattern("let A.B = c else { return; };"));
+}
+
 TEST(parser_lets_the_repl_skip_the_last_semicolon) {
   Source source{"test", "a; b"};
   CHECK_EQ(errorOf("a; b"), "expected ';' after the expression, found end of file");

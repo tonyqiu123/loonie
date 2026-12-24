@@ -31,11 +31,29 @@ NATIVE_MODES = [["--no-opt"], ["--gc-stress"], ["--few-registers"],
                 ["--few-registers", "--gc-stress"], ["--no-opt", "--few-registers"]]
 CLEAN_EXITS = (0, 65, 70)  # success, compile error, run-time error
 
+# The enums in every generated program: variants and the types inside.
+ENUMS = {
+    "Color": [("Red", []), ("Green", []), ("Blue", [])],
+    "Shape": [("Circle", ["float"]), ("Rect", ["int", "Color"]), ("Empty", [])],
+    "Tree": [("Leaf", []), ("Node", ["Tree", "int", "Tree"])],
+    "int?": [("Some", ["int"]), ("None", [])],
+    "string?": [("Some", ["string"]), ("None", [])],
+    "Shape?": [("Some", ["Shape"]), ("None", [])],
+    "Result<int, string>": [("Ok", ["int"]), ("Err", ["string"])],
+}
+LITERALS = {
+    "int": ["0", "1", "7", "-1", "100"],
+    "char": ["'a'", "'0'"],
+    "string": ['""', '"a"', '"loonie"'],
+    "bool": ["true", "false"],
+}
+
 
 class Generator:
     """Builds one random, type-correct program that always ends."""
 
-    TYPES = ["int", "float", "bool", "char", "string", "[int]", "[string]", "Pair", "fn(int) -> int"]
+    TYPES = ["int", "float", "bool", "char", "string", "[int]", "[string]", "Pair", "fn(int) -> int",
+             *ENUMS]
 
     def __init__(self, rng):
         self.rng = rng
@@ -73,7 +91,68 @@ class Generator:
             return "[" + ", ".join(self.literal("string") for _ in range(r.randint(1, 3))) + "]"
         if type_ == "Pair":
             return f'Pair({self.literal("int")}, {self.literal("string")}, nil)'
+        if type_ in ENUMS:
+            name, inside = r.choice([v for v in ENUMS[type_] if type_ not in v[1]])
+            return self.variant(type_, name, [self.literal(t) for t in inside])
         return self.lambda_()
+
+    def variant(self, type_, name, values):
+        """Circle(1.0), Shape.Circle(1.0), Option<int>.Some(1)"""
+        type_ = f"Option<{type_[:-1]}>" if type_.endswith("?") else type_
+        # Nothing tells what the type parameter is in a bare None.
+        owner = f"{type_}." if "<" in type_ or self.rng.random() < 0.3 else ""
+        return f"{owner}{name}" + (f"({', '.join(values)})" if values else "")
+
+    def pattern(self, type_, names, depth=0):
+        """A random pattern. Adds its variables to `names`, or has none if that is None."""
+        r = self.rng
+        kind = r.random()
+        if kind < 0.2 + 0.2 * depth or type_ not in ENUMS and type_ not in LITERALS:
+            if names is None or r.random() < 0.3:
+                return "_"
+            names.append((self.fresh("m"), type_, True))
+            return names[-1][0]
+        if type_ in LITERALS:
+            # Two of them are never the same, or the second could never match.
+            return " | ".join(r.sample(LITERALS[type_], 2 if kind > 0.9 else 1))
+        chosen = r.sample(ENUMS[type_], 2 if kind > 0.9 else 1)
+        names = names if len(chosen) == 1 else None
+        return " | ".join(
+            name + (f"({', '.join(self.pattern(t, names, depth + 1) for t in inside)})" if inside else "")
+            for name, inside in chosen)
+
+    def arms(self, type_, make_body):
+        """Arms that cover everything, because the last one takes the rest."""
+        arms = []
+        for _ in range(self.rng.randint(0, 3)):
+            names = []
+            pattern = self.pattern(type_, names)
+            self.scopes.append(names)
+            # With a condition, the arm never makes a later one unreachable.
+            condition = self.expr("bool", 1)
+            arms.append(f"{pattern} if {condition} => {make_body()},")
+            self.scopes.pop()
+        if type_ in ENUMS and self.rng.random() < 0.6:
+            for name, inside in ENUMS[type_]:
+                names = [(self.fresh("m"), t, True) for t in inside]
+                self.scopes.append(names)
+                values = f"({', '.join(n for n, _, _ in names)})" if inside else ""
+                arms.append(f"{name}{values} => {make_body()},")
+                self.scopes.pop()
+        else:
+            arms.append(f"_ => {make_body()},")
+        return " ".join(arms)
+
+    def match(self, type_, depth):
+        """A match whose value has the type. An arm can also leave a loop."""
+        subject = self.rng.choice([*ENUMS, *ENUMS, *LITERALS])
+        def value():
+            if self.can_break and self.rng.random() < 0.1:
+                return self.rng.choice(["break", "continue"])
+            return self.expr(type_, depth)
+        # The last value says what the type is, even if all others leave.
+        arms = self.arms(subject, value)
+        return f"identity<{type_}>(match {self.expr(subject, depth)} {{ {arms} }})"
 
     def lambda_(self):
         name = self.fresh("p")
@@ -84,9 +163,8 @@ class Generator:
         loops, self.loops = self.loops, 2  # no loops inside, so calls stay cheap
         can_break, self.can_break = self.can_break, False
         body = self.block(1, 2)
-        self.can_break = can_break
         result = self.expr("int", 1)
-        self.loops = loops
+        self.loops, self.can_break = loops, can_break
         self.lambdas -= 1
         self.scopes.pop()
         return f"fn({name}: int) -> int {{ {body} return {result}; }}"
@@ -105,6 +183,11 @@ class Generator:
             return f"{name}({', '.join(e(any_type if p == 'T' else p) for p in params)})"
         if r.random() < 0.1:
             return self.generic(type_, depth - 1)
+        if r.random() < 0.1:
+            return self.match(type_, depth - 1)
+        if type_ in ENUMS:
+            name, inside = r.choice(ENUMS[type_])
+            return self.variant(type_, name, [e(t) for t in inside])
         if type_ == "int":
             divisor = e("int") if r.random() < 0.05 else r.choice(["1", "3", "-1", "10"])
             return r.choice([
@@ -134,6 +217,7 @@ class Generator:
                 lambda: f"!{e('bool')}",
                 lambda: f"({e('string')} {r.choice(['==', '!='])} {e('string')})",
                 lambda: f"({e('Pair')}.next {r.choice(['==', '!='])} nil)",
+                lambda: f"({e('Color')} {r.choice(['==', '!='])} {e('Color')})",
             ])()
         if type_ == "char":
             return r.choice([
@@ -169,8 +253,9 @@ class Generator:
         name = self.fresh("p")
         self.scopes.append([(name, other, False)])
         loops, self.loops = self.loops, 2
+        can_break, self.can_break = self.can_break, False
         body = e(type_)
-        self.loops = loops
+        self.loops, self.can_break = loops, can_break
         self.scopes.pop()
         return r.choice([
             lambda: f"identity({e(type_)})",
@@ -202,9 +287,10 @@ class Generator:
     def statement(self):
         r = self.rng
         kind = r.choice(["let", "let", "assign", "assign", "compound", "if", "for", "while", "each", "print",
-                         "const", "push", "item", "field", "block", "local", "leave"])
+                         "const", "push", "item", "field", "block", "local", "leave", "match", "match",
+                         "if let", "while let", "let else", "early"])
         depth = r.randint(1, 3)
-        if kind in ("for", "while", "each") and self.loops >= 2:
+        if kind in ("for", "while", "each", "while let") and self.loops >= 2:
             kind = "print"
         if kind == "assign":
             type_ = r.choice(self.TYPES)
@@ -255,6 +341,46 @@ class Generator:
             return f"{name}.next = {self.expr('Pair', 1)};"
         if kind == "block":
             return f"{{ {self.block(1, 3)} }}"
+        if kind == "match":
+            type_ = r.choice([*ENUMS, *ENUMS, *LITERALS])
+            arms = self.arms(type_, lambda: f"{{ {self.block(0, 2)} }}")
+            return f"match {self.expr(type_, depth)} {{ {arms} }}"
+        if kind == "if let":
+            type_ = r.choice([*ENUMS])
+            names, value = [], self.expr(type_, depth)
+            pattern = self.one_variant(type_, names)
+            self.scopes.append(names)
+            body = self.block(1, 3)
+            self.scopes.pop()
+            other = f" else {{ {self.block(0, 2)} }}" if r.random() < 0.5 else ""
+            return f"if let {pattern} = {value} {{ {body} }}{other}"
+        if kind == "while let":
+            name, tail = self.fresh("w"), self.fresh("m")
+            value = self.expr("Tree", depth)
+            self.scopes.append([(tail, "Tree", False)])
+            body = self.block(1, 3, loop=True)
+            self.scopes.pop()
+            return f"let {name}: Tree = {value}; while let Node({tail}, _, _) = {name} {{ {name} = {tail}; {body} }}"
+        if kind == "let else" and self.can_break:
+            type_ = r.choice([*ENUMS])
+            names, value = [], self.expr(type_, depth)
+            pattern = self.one_variant(type_, names)
+            text = f"let {pattern} = {value} else {{ {self.block(0, 1)} {r.choice(['break', 'continue'])}; }};"
+            self.scopes[-1] += names
+            return text
+        if kind == "early":
+            type_, inside = r.choice([("int?", "int"), ("string?", "string"), ("Shape?", "Shape"),
+                                      ("Result<int, string>", "int")])
+            name, param = self.fresh("f"), self.fresh("a")
+            self.scopes.append([(param, type_, True)])
+            loops, self.loops = self.loops, 2
+            can_break, self.can_break = self.can_break, False
+            body = self.block(0, 2)
+            good = "Ok" if type_.startswith("Result") else "Some"
+            text = f"fn {name}({param}: {type_}) -> {type_} {{ {body} return {good}({param}?); }}"
+            self.loops, self.can_break = loops, can_break
+            self.scopes.pop()
+            return f"{text} print({name}({self.expr(type_, depth)}));"
         if kind == "local":
             name = self.fresh("g")
             function = self.lambda_().replace("fn(", f"fn {name}(", 1)
@@ -267,6 +393,12 @@ class Generator:
             self.declare(name, type_)
             return f"let {name} = {value};"
         return f"print({', '.join(self.expr(r.choice(self.TYPES), depth) for _ in range(r.randint(1, 3)))});"
+
+    def one_variant(self, type_, names):
+        """A pattern that does not always fit, which `if let` would refuse."""
+        name, inside = self.rng.choice(ENUMS[type_])
+        parts = ", ".join(self.pattern(t, names, 1) for t in inside)
+        return f"{name}({parts})" if inside else name
 
     def compound_assignment(self, depth):
         r = self.rng
@@ -288,6 +420,9 @@ class Generator:
         parts = [
             "struct Pair { a: int, b: string, next: Pair }",
             "struct Two<A, B> { first: A, second: B }",
+            "enum Color { Red, Green, Blue }",
+            "enum Shape { Circle(float), Rect(int, Color), Empty }",
+            "enum Tree { Leaf, Node(Tree, int, Tree) }",
             "fn identity<T>(x: T) -> T { return x; }",
             "fn apply<T, U>(x: T, f: fn(T) -> U) -> U { return f(x); }",
             "fn choose<T>(first: bool, a: T, b: T) -> T { if first { return a; } return [b][0]; }",
@@ -404,7 +539,8 @@ def main():
             slow = pathlib.Path(f"fuzz-slow-{args.seed}-{case}.loonie")
             slow.write_bytes(path.read_bytes())
             print(f"{slow}: timed out with {', '.join(late)}")
-        runs = [(flags, result) for flags, result in runs if result]
+        # E504 means that the native back end does not know a feature yet.
+        runs = [(flags, result) for flags, result in runs if result and b"error[E504]" not in result[2]]
         problem = None
         for flags, result in runs:
             if result[0] not in CLEAN_EXITS or (generated and result[0] == 65):

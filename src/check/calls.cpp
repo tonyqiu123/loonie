@@ -16,23 +16,13 @@ std::string countMessage(std::string_view name, size_t want, bool orMore, size_t
 }
 
 ExprPtr Checker::infer(const syntax::Call& n, const syntax::Expr& e, const Type* expected) {
+  if (std::optional<Callee> callee = calleeOf(*n.callee, expected)) {
+    return callOf(*callee, *n.callee, n.args, e, expected);
+  }
   const auto* name = std::get_if<syntax::Name>(&n.callee->node);
-  const Symbol* found = name ? lookup(name->name) : nullptr;
-  if (name && (!found || found->kind == Symbol::Kind::Generic)) {
-    const Generics& generics = visible_->generics;
-    if (auto generic = generics.find(name->name); generic != generics.end()) {
-      return genericCall(generic->second, n, e, expected);
-    }
-    if (!name->typeArgs.empty()) infer(*n.callee);  // reports that there cannot be any
-    const Structs& structs = visible_->structs;
-    if (auto found = structs.find(name->name); found != structs.end()) {
-      const Type* type = found->second;
-      std::vector<const Type*> fields;
-      for (const FieldInfo& field : type->fields) fields.push_back(field.type);
-      auto args = arguments(n, e.loc, name->name, fields);
-      return makeExpr(e, type, Call{Call::Target::Struct, nullptr, std::move(args)});
-    }
+  if (name && !lookup(name->name)) {
     if (const BuiltinInfo* builtin = builtinNamed(name->name)) {
+      if (!name->typeArgs.empty()) infer(*n.callee);  // reports that there cannot be any
       return builtinCall(n, e, builtin->id);
     }
   }

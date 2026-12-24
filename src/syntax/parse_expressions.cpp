@@ -39,6 +39,7 @@ InfixRule infixRule(Tok kind) {
     case Tok::Percent: return {10, BinaryOp::Mod};
     case Tok::LeftParen:
     case Tok::LeftBracket:
+    case Tok::Question:
     case Tok::Dot: return {kPostfixPrecedence};
     default: return {};
   }
@@ -81,6 +82,7 @@ ExprPtr Parser::infix(ExprPtr left) {
       return make(start, loc, Call{std::move(left), std::move(args)});
     }
     case Tok::LeftBracket: return indexOrSlice(std::move(left), op.loc);
+    case Tok::Question: return make(start, op.loc, Try{std::move(left)});
     case Tok::Dot: {
       Ident name = identifier("after '.'");
       Loc loc = name.loc;
@@ -116,6 +118,7 @@ ExprPtr Parser::prefix() {
       if (atTypeArguments()) name.typeArgs = typeArguments();
       return make(start, loc, std::move(name));
     }
+    case Tok::Match: return matchExpression();
     case Tok::Fn: {
       Loc loc = advance().loc;
       auto fn = function({loc, "<lambda>"}, true);

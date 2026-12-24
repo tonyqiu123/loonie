@@ -1,0 +1,14 @@
+Some(1) None
+at 2
+in the other one at 0
+[Some("a"), None, Some("")]
+Some(None) 2
+2
+bcde none
+Ok(42) Err("x is not a digit") Err("y is not a digit") Err("nothing to read")
+Some(3) None None
+one
+1
+6
+x is 1
+4 s 0

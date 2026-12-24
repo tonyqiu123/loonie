@@ -1,0 +1,72 @@
+// T? is short for Option<T>.
+fn find(items: [int], wanted: int) -> int? {
+  for i, x in items { if x == wanted { return Some(i); } }
+  return None;
+}
+print(find([4, 5, 6], 5), find([1], 7));
+
+if let Some(i) = find([4, 5, 6], 6) { print("at", i); } else { print("not found"); }
+if let Some(i) = find([], 6) {
+  print("at", i);
+} else if let Some(i) = find([6], 6) {
+  print("in the other one at", i);
+}
+let name: string? = None;
+let names = [Some("a"), name, Some("")];
+print(names);
+let deep: int?? = Some(None);
+print(deep, match deep { None => 1, Some(None) => 2, Some(Some(_)) => 3 });
+let lists: [int]? = Some([1]);
+let functions: (fn(int) -> int)? = Some(fn(x) => x + 1);
+if let Some(f) = functions { if let Some(list) = lists { print(f(list[0])); } }
+
+// `else` has to leave, so the variable always has a value after it.
+fn first(items: [string]) -> string {
+  let Some(i) = firstLong(items) else { return "none"; };
+  return items[i];
+}
+fn firstLong(items: [string]) -> int? {
+  for i, item in items { if len(item) > 3 { return Some(i); } }
+  return None;
+}
+print(first(["a", "bcde"]), first([]));
+
+// `?` takes the value out, or returns early with the None or the Err.
+fn digit(c: char) -> Result<int, string> {
+  if c < '0' || c > '9' { return Err(f"{c} is not a digit"); }
+  return Ok(int(c) - int('0'));
+}
+fn number(text: string) -> Result<int, string> {
+  if text == "" { return Err("nothing to read"); }
+  let value = 0;
+  for c in text { value = value * 10 + digit(c)?; }
+  return Ok(value);
+}
+fn add(a: string, b: string) -> Result<int, string> { return Ok(number(a)? + number(b)?); }
+print(add("12", "30"), add("12", "3x"), add("y", "z"), add("", "z"));
+fn third(items: [int]?) -> int? {
+  let list = items?;
+  if len(list) < 3 { return None; }
+  return Some(list[2]);
+}
+print(third(Some([1, 2, 3])), third(Some([1])), third(None));
+
+// A queue that ends when it is empty.
+let queue = [3, 1];
+fn take() -> int? {
+  if len(queue) == 0 { return None; }
+  return Some(pop(queue));
+}
+while let Some(x) = take() {
+  if x > 1 && x < 6 { push(queue, x + x); continue; }
+  if x == 1 { print("one"); }
+  print(x);
+}
+
+// At the top level too, where functions can use the variable.
+for option in [Some(1), None] {
+  let Some(x) = option else { break; };
+  print("x is", x);
+}
+fn orElse<T>(option: T?, other: T) -> T { return match option { Some(x) => x, None => other }; }
+print(orElse(None, 4), orElse(Some("s"), "t"), orElse(find([1], 1), 9));

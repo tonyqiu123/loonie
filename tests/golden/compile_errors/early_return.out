@@ -1,0 +1,36 @@
+error[E313]: '?' can return early, so it needs a function that returns an Option
+ --> early_return.loonie:1:32
+  |
+1 | fn a(x: int?) -> int { return x?; }
+  |                                ^
+
+error[E313]: '?' needs an Option or a Result, but this is int
+ --> early_return.loonie:2:37
+  |
+2 | fn b(x: int) -> int? { return Some(x?); }
+  |                                     ^
+
+error[E313]: '?' can return early, so it needs a function that returns a Result<..., string>
+ --> early_return.loonie:3:63
+  |
+3 | fn c(x: Result<int, string>) -> Result<int, int> { return Ok(x?); }
+  |                                                               ^
+
+error[E313]: '?' can return early, so it needs a function that returns an Option
+ --> early_return.loonie:4:51
+  |
+4 | fn d(x: int?) -> Result<int, string> { return Ok(x?); }
+  |                                                   ^
+
+error[E313]: '?' can return early, so it needs a function that returns an Option
+ --> early_return.loonie:5:16
+  |
+5 | let e = Some(5)?;
+  |                ^
+
+error[E301]: the return value must be Option<string>, but this is Option<int>
+ --> early_return.loonie:6:35
+  |
+6 | fn f(x: int?) -> string? { return Some(x?); }
+  |                                   ^~~~
+exit code 65

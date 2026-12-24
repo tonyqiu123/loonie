@@ -1,6 +1,7 @@
 #include "session.h"
 
 #include "optimizer.h"
+#include "prelude.h"
 #include "syntax/lexer.h"
 #include "syntax/parser.h"
 
@@ -10,7 +11,13 @@ Session::Session(Options options, std::ostream& out)
     : options_(options),
       checker_(types_, options.repl),
       compiler_(program_, types_, {.peephole = options.peephole, .repl = options.repl}),
-      vm_(program_, out, options.heap) {}
+      vm_(program_, out, options.heap) {
+  Diagnostics diagnostics;
+  const Source& prelude = add("std/prelude.loonie", std::string(kPrelude));
+  std::vector<Token> tokens = tokenize(prelude, diagnostics);
+  checker_.addPrelude(parse(std::move(tokens), diagnostics), diagnostics);
+  diagnostics.throwIfAny();
+}
 
 const Source& Session::add(std::string name, std::string text) {
   return *program_.sources.add(std::move(name), std::move(text));

@@ -242,6 +242,7 @@ class Lowering {
   }
 
   void lower(const LetStmt& n, Loc loc) {
+    if (!n.init) unsupported(loc, "a match is");
     Instr* initial = value(*n.init);
     if (auto global = globals_.find(n.symbol); global != globals_.end()) {
       emit(Op::GlobalInit, Ty::Void, {initial}, global->second, loc);
@@ -364,6 +365,8 @@ class Lowering {
   }
 
   void lower(const BlockStmt& n, Loc) { statements(n.body); }
+
+  void lower(const MatchStmt&, Loc loc) { unsupported(loc, "a match is"); }
 
   void lower(const FnStmt& n, Loc loc) {
     if (n.symbol->isTopLevelFunction()) {
@@ -637,6 +640,10 @@ class Lowering {
     return runtimeCall(Fn::FilledArray, {item, count, integer(e.type->element->isRef(), e.loc)},
                        e.loc);
   }
+
+  Instr* lower(const EnumLit&, const Expr& e) { unsupported(e.loc, "an enum is"); }
+
+  Instr* lower(const BlockExpr&, const Expr& e) { unsupported(e.loc, "a match is"); }
 
   Instr* lower(const Lambda& n, const Expr& e) {
     return closure(*n.function, e.type, nullptr, e.loc);

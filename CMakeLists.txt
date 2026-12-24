@@ -27,12 +27,21 @@ if(LOONIE_SANITIZE)
   add_link_options(-fsanitize=address,undefined)
 endif()
 
+# The prelude is Loonie code that is part of the program.
+file(READ std/prelude.loonie LOONIE_PRELUDE)
+configure_file(src/prelude.cpp.in prelude.cpp @ONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS std/prelude.loonie)
+
 add_library(loonie_core STATIC
   src/source.cpp src/diagnostics.cpp src/operators.cpp src/runtime_error.cpp src/value.cpp
   src/syntax/lexer.cpp src/syntax/parse_statements.cpp src/syntax/parse_expressions.cpp
+  src/syntax/parse_match.cpp
   src/syntax/parse_types.cpp
   src/check/declarations.cpp src/check/statements.cpp src/check/expressions.cpp
   src/check/calls.cpp src/check/generics.cpp src/check/suggest.cpp
+  src/check/types.cpp src/check/inference.cpp src/check/patterns.cpp src/check/match.cpp
+  src/check/decision.cpp src/check/lower_match.cpp
+  ${CMAKE_CURRENT_BINARY_DIR}/prelude.cpp
   src/types.cpp src/tree.cpp src/optimizer.cpp
   src/bytecode.cpp src/compile/functions.cpp src/compile/statements.cpp
   src/compile/expressions.cpp src/peephole.cpp
@@ -150,6 +159,10 @@ file(GLOB rejected CONFIGURE_DEPENDS tests/golden/compile_errors/*.loonie)
 foreach(program ${rejected})
   add_golden_test(${program} default)
 endforeach()
+
+# Random matches, compared with a second implementation of what they mean.
+add_test(NAME match.oracle COMMAND Python3::Interpreter
+  ${PROJECT_SOURCE_DIR}/tests/match_oracle.py $<TARGET_FILE:loonie> --programs 100)
 
 # The benchmarks take too long to run here, but they have to compile.
 file(GLOB benchmarks CONFIGURE_DEPENDS bench/*.loonie)

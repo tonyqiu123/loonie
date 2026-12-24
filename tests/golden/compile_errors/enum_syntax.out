@@ -1,0 +1,30 @@
+error[E113]: the name of a variant starts with a capital letter
+ --> enum_syntax.loonie:1:19
+  |
+1 | enum Color { Red, green, Blue }
+  |                   ^~~~~
+
+error[E105]: expected a name for the variant, found '}'
+ --> enum_syntax.loonie:2:13
+  |
+2 | enum Empty {}
+  |             ^
+
+error[E107]: expected a type, found '}'
+ --> enum_syntax.loonie:3:28
+  |
+3 | enum Shape { Circle(float, }
+  |                            ^
+
+error[E109]: an enum can only be declared at the top level
+ --> enum_syntax.loonie:4:10
+  |
+4 | fn f() { enum Inner { A } }
+  |          ^~~~
+
+error[E105]: expected ')' after the type, found '='
+ --> enum_syntax.loonie:5:13
+  |
+5 | let x: (int = 5;
+  |             ^
+exit code 65

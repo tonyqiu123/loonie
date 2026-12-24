@@ -63,7 +63,7 @@ TEST(heap_does_not_mistake_numbers_for_references) {
 
 TEST(heap_frees_cycles) {
   TypeTable types;
-  Type* node = types.newStruct("Node");
+  Type* node = types.declared(Type::Kind::Struct, "Node", {}, 0, {});
   node->fields = {{"next", node}};
   node->refFields = {0};
   Fixture f;
@@ -223,7 +223,8 @@ TEST(heap_keeps_exactly_what_is_reachable) {
   TypeTable types;
   std::vector<Type*> layouts;  // a number, two references, and some more numbers
   for (int words = 3; words <= 90; words += 7) {
-    Type* type = layouts.emplace_back(types.newStruct("Node" + std::to_string(words)));
+    std::string name = "Node" + std::to_string(words);
+    Type* type = layouts.emplace_back(types.declared(Type::Kind::Struct, name, {}, words, {}));
     type->fields.assign(words, {"number", types.intType});
     type->fields[1].type = type->fields[2].type = type;
     type->refFields = {1, 2};

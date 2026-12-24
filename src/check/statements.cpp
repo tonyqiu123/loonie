@@ -1,4 +1,6 @@
+#include <algorithm>
 #include <format>
+#include <iterator>
 #include <utility>
 
 #include "check/checker.h"
@@ -60,8 +62,13 @@ Block Checker::statements(const syntax::Block& stmts) {
   Block result;
   for (const auto& stmt : stmts) {
     StmtNode node = std::visit([&](const auto& n) { return check(n, *stmt); }, stmt->node);
-    // Structs, constants and generic functions leave nothing to run.
+    if (std::holds_alternative<syntax::LetElseStmt>(stmt->node)) {
+      std::ranges::move(std::get<BlockStmt>(node).body, std::back_inserter(result));
+      continue;
+    }
+    // Declarations of types and constants and generic functions leave nothing to run.
     if (std::holds_alternative<syntax::StructStmt>(stmt->node)) continue;
+    if (std::holds_alternative<syntax::EnumStmt>(stmt->node)) continue;
     if (std::holds_alternative<syntax::ConstStmt>(stmt->node)) continue;
     const auto* fn = std::get_if<syntax::FnStmt>(&stmt->node);
     if (fn && !fn->function->typeParams.empty()) continue;
@@ -151,6 +158,10 @@ StmtNode Checker::check(const syntax::AssignStmt& n, const syntax::Stmt& s) {
 }
 
 StmtNode Checker::check(const syntax::ExprStmt& n, const syntax::Stmt&) {
+  if (const auto* match = std::get_if<syntax::Match>(&n.expr->node)) {
+    ExprPtr block = matchValue(*match, *n.expr, nullptr, true);
+    return BlockStmt{std::move(std::get<BlockExpr>(block->node).stmts)};
+  }
   return ExprStmt{inferAllowVoid(*n.expr, nullptr)};
 }
 
@@ -252,6 +263,11 @@ StmtNode Checker::check(const syntax::ReturnStmt& n, const syntax::Stmt& s) {
     return ReturnStmt{};
   }
   const Type* want = returnTypes_.back();
+  if (!want) {
+    error({Code::MisplacedReturn, s.loc, "this function says nowhere what it returns",
+           "write the type, as in fn(x: int) -> int => ..."});
+    want = types_.errorType;
+  }
   if (!n.value) {
     if (!want->is(Kind::Void)) {
       error({Code::MisplacedReturn, s.loc,
@@ -290,11 +306,11 @@ StmtNode Checker::check(const syntax::ContinueStmt&, const syntax::Stmt& s) {
 StmtNode Checker::check(const syntax::FnStmt& n, const syntax::Stmt&) {
   const syntax::Function& fn = *n.function;
   if (!fn.typeParams.empty()) {
-    Generic& generic = generics_[names_.generics.at(fn.name.text)];
-    if (generic.function != &fn) return BlockStmt{};  // its name was already declared
-    generic.names = namesSoFar();
-    typeNames_ = {&fn.typeParams, generic.params};
-    function(fn, generic.takes, generic.gives);  // only to find errors
+    Declaration& decl = declarations_[names_.functions.at(fn.name.text)];
+    if (decl.function != &fn) return BlockStmt{};  // its name was already declared
+    decl.names = namesSoFar();
+    typeNames_ = {&fn.typeParams, decl.params};
+    function(fn, decl.takes[0], decl.gives);  // only to find errors
     typeNames_ = {};
     return BlockStmt{};
   }
@@ -307,7 +323,8 @@ StmtNode Checker::check(const syntax::FnStmt& n, const syntax::Stmt&) {
   return FnStmt{function(fn, symbol->type->params, symbol->type->returnType), symbol};
 }
 
-// See declareStructs.
+// See declareTypes.
 StmtNode Checker::check(const syntax::StructStmt&, const syntax::Stmt&) { return BlockStmt{}; }
+StmtNode Checker::check(const syntax::EnumStmt&, const syntax::Stmt&) { return BlockStmt{}; }
 
 }  // namespace loonie

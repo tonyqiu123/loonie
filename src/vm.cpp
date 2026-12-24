@@ -224,6 +224,11 @@ next:
   OP(JUMP) : pc += in.distance(); NEXT;
   OP(JUMP_IF_FALSE) : if (!A.asBool()) pc += in.sbx(); NEXT;
   OP(JUMP_IF_TRUE) : if (A.asBool()) pc += in.sbx(); NEXT;
+  OP(SWITCH) : {
+    pc += A.asInt();
+    pc += 1 + pc->distance();
+    NEXT;
+  }
   OP(JUMP_LT_I) : JUMP_WHEN((A.asInt() < B.asInt()) == in.c());
   OP(JUMP_LE_I) : JUMP_WHEN((A.asInt() <= B.asInt()) == in.c());
   OP(JUMP_EQ_I) : JUMP_WHEN((A.bits() == B.bits()) == in.c());

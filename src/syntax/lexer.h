@@ -29,6 +29,8 @@ namespace loonie {
   X(Const, "const")              \
   X(Fn, "fn")                    \
   X(Struct, "struct")            \
+  X(Enum, "enum")                \
+  X(Match, "match")              \
   X(If, "if")                    \
   X(Else, "else")                \
   X(While, "while")              \
@@ -84,6 +86,7 @@ namespace loonie {
   X(Or, "|")                     \
   X(Caret, "^")                  \
   X(Tilde, "~")                  \
+  X(Question, "?")               \
   X(Equal, "=")                  \
   X(Bang, "!")
 

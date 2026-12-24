@@ -1,0 +1,59 @@
+error[E204]: unknown type 'Unknown'
+ --> enum_declarations.loonie:1:21
+  |
+1 | enum Missing { Some(Unknown), Twice(int), Twice(bool) }
+  |                     ^~~~~~~
+
+error[E202]: variant 'Twice' is already declared
+ --> enum_declarations.loonie:1:43
+  |
+1 | enum Missing { Some(Unknown), Twice(int), Twice(bool) }
+  |                                           ^~~~~
+  |                               ----- first declared here
+
+error[E202]: enum 'Color' is already declared
+ --> enum_declarations.loonie:3:6
+  |
+2 | enum Color { Red, Green }
+  |      ----- first declared here
+3 | enum Color { Blue }
+  |      ^~~~~
+
+error[E202]: struct 'Color' is already declared
+ --> enum_declarations.loonie:4:8
+  |
+2 | enum Color { Red, Green }
+  |      ----- first declared here
+...
+4 | struct Color { x: int }
+  |        ^~~~~
+
+error[E202]: 'Color' is already the name of an enum
+ --> enum_declarations.loonie:5:5
+  |
+2 | enum Color { Red, Green }
+  |      ----- declared here
+...
+5 | let Color = 5;
+  |     ^~~~~
+
+error[E205]: int has no fields
+ --> enum_declarations.loonie:7:15
+  |
+7 | let b = Color.Rd;
+  |               ^~
+
+error[E303]: 'Red' has no values inside
+ --> enum_declarations.loonie:8:9
+  |
+8 | let c = Red(1);
+  |         ^~~
+  = help: write Red without parentheses
+
+error[E311]: the type arguments of 'Endless' never stop growing
+ --> enum_declarations.loonie:9:24
+  |
+9 | enum Endless<T> { More(Endless<[T]>), Done }
+  |                        ^~~~~~~
+  = help: a generic function or type uses itself with a larger type each time
+exit code 65

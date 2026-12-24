@@ -56,6 +56,7 @@ struct FloatLit { double value; };
 struct BoolLit { bool value; };
 struct StringLit { std::string value; };
 struct NilLit {};
+struct EnumLit { int variant; std::vector<ExprPtr> args; };
 
 // A declared variable or function. The checker owns the symbols and links every
 // Name to one; later passes never look names up again.
@@ -93,6 +94,9 @@ struct Field { ExprPtr object; std::string name; int slot; };
 struct ArrayLit { std::vector<ExprPtr> items; };
 struct ArrayFill { ExprPtr value, count; };  // [value; count]
 struct Lambda { std::unique_ptr<Function> function; };
+// Runs the statements and then gives the value, which is null if the type is void. The
+// statements can also leave with return, break or continue.
+struct BlockExpr { Block stmts; ExprPtr value; };
 
 struct Call {
   // Value calls a closure. TopLevelFunction needs none, and its callee is a Name.
@@ -105,8 +109,8 @@ struct Call {
   Builtin builtin = Builtin::Print;
 };
 
-using ExprNode = std::variant<IntLit, FloatLit, BoolLit, StringLit, NilLit, Name, Unary, Binary,
-                              Call, Index, Field, ArrayLit, ArrayFill, Lambda>;
+using ExprNode = std::variant<IntLit, FloatLit, BoolLit, StringLit, NilLit, EnumLit, Name, Unary,
+                              Binary, Call, Index, Field, ArrayLit, ArrayFill, Lambda, BlockExpr>;
 
 struct Expr {
   Loc loc;      // where errors point
@@ -123,6 +127,7 @@ struct Function {
   Block body;
 };
 
+// Without an `init`, the variable is assigned before anyone reads it.
 struct LetStmt { ExprPtr init; Symbol* symbol; };
 // `target = value`, or `target op= value` when `compound` is set. That is the case
 // only for an item or a field, because the parts of the target are evaluated only
@@ -134,6 +139,18 @@ struct AssignStmt {
 };
 struct ExprStmt { ExprPtr expr; };
 struct IfStmt { ExprPtr condition; Block thenBlock, elseBlock; };
+// Runs the arm that lists the variant of the subject, or else `otherwise`. All patterns
+// come down to this and to IfStmt: see src/check/patterns.h.
+struct MatchStmt {
+  struct Arm {
+    std::vector<int> variants;
+    std::vector<Symbol*> payload;  // for a single variant; null where nobody uses the value
+    Block body;
+  };
+  ExprPtr subject;
+  std::vector<Arm> arms;
+  Block otherwise;
+};
 struct WhileStmt { ExprPtr condition; Block body; };
 struct ForStmt { ExprPtr from, to; Block body; Symbol* symbol; };
 struct ReturnStmt { ExprPtr value; };  // value may be null
@@ -142,7 +159,7 @@ struct BreakStmt {};
 struct ContinueStmt {};
 struct FnStmt { std::unique_ptr<Function> function; Symbol* symbol; };
 
-using StmtNode = std::variant<LetStmt, AssignStmt, ExprStmt, IfStmt, WhileStmt, ForStmt,
+using StmtNode = std::variant<LetStmt, AssignStmt, ExprStmt, IfStmt, MatchStmt, WhileStmt, ForStmt,
                               ReturnStmt, BlockStmt, BreakStmt, ContinueStmt, FnStmt>;
 
 struct Stmt {

@@ -1,0 +1,80 @@
+error[E404]: this match does not cover Empty
+ --> match_coverage.loonie:4:3
+  |
+4 |   match s { Circle(r) => print(r), Rect(w, _) => print(w), }
+  |   ^~~~~
+  = help: add what is missing, or `_ => ...` for everything else
+
+error[E404]: this match does not cover Circle(_)
+ --> match_coverage.loonie:5:3
+  |
+5 |   match s { Circle(r) if r > 1.0 => print(r), Rect(_, _) | Empty => {} }
+  |   ^~~~~
+  = help: add what is missing, or `_ => ...` for everything else
+
+error[E404]: this match does not cover Some(Rect(_, _)), Some(Empty)
+ --> match_coverage.loonie:6:3
+  |
+6 |   match c { Some(Circle(_)) => {}, None => {} }
+  |   ^~~~~
+  = help: add what is missing, or `_ => ...` for everything else
+
+error[E405]: this can never match, because the patterns above cover it
+ --> match_coverage.loonie:7:63
+  |
+7 |   match c { Some(Circle(_)) => {}, None => {}, Some(x) => {}, Some(Empty) => {} }
+  |                                                               ^~~~
+
+error[E405]: this can never match, because the patterns above cover it
+ --> match_coverage.loonie:8:35
+  |
+8 |   match 5 { 1 | 2 => {}, 3 => {}, 2 => {}, _ => {} }
+  |                                   ^
+
+error[E404]: this match does not cover every value
+ --> match_coverage.loonie:9:3
+  |
+9 |   match 'a' { 'a' => {} }
+  |   ^~~~~
+  = help: add what is missing, or `_ => ...` for everything else
+
+error[E404]: this match does not cover false
+  --> match_coverage.loonie:10:3
+   |
+10 |   match true { true => {} }
+   |   ^~~~~
+   = help: add what is missing, or `_ => ...` for everything else
+
+error[E404]: this match does not cover Point(_, _)
+  --> match_coverage.loonie:11:3
+   |
+11 |   match Point(1, 2) { Point(1, y) => print(y), Point(x, 2) => print(x) }
+   |   ^~~~~
+   = help: add what is missing, or `_ => ...` for everything else
+
+error[E405]: this can never match, because the patterns above cover it
+  --> match_coverage.loonie:12:22
+   |
+12 |   match s { x => {}, Empty | Circle(_) => {} }
+   |                      ^~~~~
+
+error[E405]: this can never match, because the patterns above cover it
+  --> match_coverage.loonie:12:30
+   |
+12 |   match s { x => {}, Empty | Circle(_) => {} }
+   |                              ^~~~~~
+
+error[E404]: this match does not cover every value
+  --> match_coverage.loonie:13:3
+   |
+13 |   match s {}
+   |   ^~~~~
+   = help: add what is missing, or `_ => ...` for everything else
+
+error[E405]: this pattern always matches
+  --> match_coverage.loonie:14:10
+   |
+14 |   if let q = s { print(q); }
+   |          ^
+   = help: use a plain let, which needs no other way
+exit code 65

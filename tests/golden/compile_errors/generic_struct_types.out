@@ -9,7 +9,7 @@ error[E311]: the type arguments of 'Endless' never stop growing
   |
 3 | struct Endless<T> { next: Endless<[T]> }
   |                           ^~~~~~~
-  = help: a generic function or struct uses itself with a larger type each time
+  = help: a generic function or type uses itself with a larger type each time
 
 error[E202]: struct 'Pair' is already declared
  --> generic_struct_types.loonie:4:8

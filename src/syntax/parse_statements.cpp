@@ -29,6 +29,7 @@ bool startsStatement(Tok kind) {
     case Tok::Const:
     case Tok::Fn:
     case Tok::Struct:
+    case Tok::Enum:
     case Tok::If:
     case Tok::While:
     case Tok::For:
@@ -74,7 +75,7 @@ std::string Parser::found() const {
 // reader has to type it. Nothing has to be skipped then.
 void Parser::semicolon(std::string_view after) {
   if (accept(Tok::Semicolon) || (lastSemicolonOptional_ && at(Tok::End))) return;
-  Loc loc{end().line, end().column, 1};
+  Loc loc{end().line, end().column, 1, peek().loc.file};
   report({Code::UnexpectedToken, loc,
           std::format("expected ';' after {}, found {}", after, found())});
   if (peek().loc.line == loc.line) throw SyntaxError();
@@ -187,29 +188,29 @@ StmtPtr Parser::statement(bool topLevel) {
   Position start = begin();
   Loc loc = peek().loc;
   switch (peek().kind) {
-    case Tok::Let: return letStatement();
+    case Tok::Let: return atPatternLet() ? letElseStatement() : letStatement();
     case Tok::Const: return constStatement();
     case Tok::If: return ifStatement();
     case Tok::While: return whileStatement();
     case Tok::For: return forStatement();
-    case Tok::Return: return returnStatement();
-    case Tok::Break:
-      advance();
-      semicolon("'break'");
-      return makeStmt(start, loc, BreakStmt{});
-    case Tok::Continue:
-      advance();
-      semicolon("'continue'");
-      return makeStmt(start, loc, ContinueStmt{});
+    case Tok::Match: {
+      ExprPtr match = matchExpression();
+      return makeStmt(start, loc, ExprStmt{std::move(match)});
+    }
     case Tok::LeftBrace: {
       Block body = block();
       return makeStmt(start, loc, BlockStmt{std::move(body)});
     }
     case Tok::Struct:
+    case Tok::Enum: {
+      bool isStruct = at(Tok::Struct);
       if (!topLevel) {
-        fail({Code::NotAtTopLevel, loc, "a struct can only be declared at the top level"});
+        fail({Code::NotAtTopLevel, loc,
+              std::format("{} can only be declared at the top level",
+                          isStruct ? "a struct" : "an enum")});
       }
-      return structStatement();
+      return isStruct ? structStatement() : enumStatement();
+    }
     case Tok::Fn:
       if (peek(1).kind != Tok::Identifier) return expressionStatement();
       if (!topLevel && peek(2).kind == Tok::Less) {
@@ -228,8 +229,28 @@ StmtPtr Parser::letStatement() {
   if (accept(Tok::Colon)) let.type = type();
   expect(Tok::Equal, "in the let statement");
   let.init = expression();
-  semicolon("the let statement");
   Loc loc = let.name.loc;
+  if (at(Tok::Else) && !let.type) {  // let None = ... else { ... }
+    return letElseRest(start, loc, namedPattern(let.name), std::move(let.init));
+  }
+  semicolon("the let statement");
+  return makeStmt(start, loc, std::move(let));
+}
+
+StmtPtr Parser::letElseStatement() {
+  Position start = begin();
+  Loc loc = advance().loc;
+  Pattern first = pattern();
+  expect(Tok::Equal, "after the pattern");
+  ExprPtr init = expression();
+  return letElseRest(start, loc, std::move(first), std::move(init));
+}
+
+StmtPtr Parser::letElseRest(Position start, Loc loc, Pattern pattern, ExprPtr init) {
+  LetElseStmt let{.pattern = std::move(pattern), .init = std::move(init), .elseBlock = {}};
+  expect(Tok::Else, "after the value, because the pattern may not fit");
+  let.elseBlock = block();
+  semicolon("the let statement");
   return makeStmt(start, loc, std::move(let));
 }
 
@@ -249,21 +270,34 @@ StmtPtr Parser::ifStatement() {
   Nesting nesting(*this);
   Position start = begin();
   Loc loc = advance().loc;
-  IfStmt stmt{.condition = expression()};
-  stmt.thenBlock = block();
-  if (accept(Tok::Else)) {
-    if (at(Tok::If)) {
-      stmt.elseBlock.push_back(ifStatement());
-    } else {
-      stmt.elseBlock = block();
+  auto branches = [&](auto stmt) {
+    stmt.thenBlock = block();
+    if (accept(Tok::Else)) {
+      if (at(Tok::If)) {
+        stmt.elseBlock.push_back(ifStatement());
+      } else {
+        stmt.elseBlock = block();
+      }
     }
-  }
-  return makeStmt(start, loc, std::move(stmt));
+    return makeStmt(start, loc, std::move(stmt));
+  };
+  if (!accept(Tok::Let)) return branches(IfStmt{.condition = expression()});
+  IfLetStmt stmt{.pattern = pattern()};
+  expect(Tok::Equal, "after the pattern");
+  stmt.value = expression();
+  return branches(std::move(stmt));
 }
 
 StmtPtr Parser::whileStatement() {
   Position start = begin();
   Loc loc = advance().loc;
+  if (accept(Tok::Let)) {
+    WhileLetStmt stmt{.pattern = pattern()};
+    expect(Tok::Equal, "after the pattern");
+    stmt.value = expression();
+    stmt.body = block();
+    return makeStmt(start, loc, std::move(stmt));
+  }
   WhileStmt stmt{.condition = expression()};
   stmt.body = block();
   return makeStmt(start, loc, std::move(stmt));
@@ -295,15 +329,6 @@ StmtPtr Parser::forStatement() {
   return makeStmt(start, loc, std::move(each));
 }
 
-StmtPtr Parser::returnStatement() {
-  Position start = begin();
-  Loc loc = advance().loc;
-  bool isBare = at(Tok::Semicolon) || at(Tok::RightBrace) || at(Tok::End);
-  ExprPtr value = isBare ? nullptr : expression();
-  semicolon("the return statement");
-  return makeStmt(start, loc, ReturnStmt{std::move(value)});
-}
-
 StmtPtr Parser::functionStatement() {
   Position start = begin();
   advance();
@@ -325,14 +350,30 @@ StmtPtr Parser::structStatement() {
 }
 
 StmtPtr Parser::expressionStatement() {
+  std::string_view what = at(Tok::Return)     ? "the return statement"
+                          : at(Tok::Break)    ? "'break'"
+                          : at(Tok::Continue) ? "'continue'"
+                                              : "";
+  StmtPtr stmt = simpleStatement();
+  bool isAssignment = std::holds_alternative<AssignStmt>(stmt->node);
+  semicolon(!what.empty() ? what : isAssignment ? "the assignment" : "the expression");
+  stmt->range.end = end();
+  return stmt;
+}
+
+// A statement without its ';'. The arm of a match can be one, too.
+StmtPtr Parser::simpleStatement() {
   Position start = begin();
   Loc loc = peek().loc;
+  if (accept(Tok::Break)) return makeStmt(start, loc, BreakStmt{});
+  if (accept(Tok::Continue)) return makeStmt(start, loc, ContinueStmt{});
+  if (accept(Tok::Return)) {
+    bool isBare = at(Tok::Semicolon) || at(Tok::Comma) || at(Tok::RightBrace) || at(Tok::End);
+    return makeStmt(start, loc, ReturnStmt{isBare ? nullptr : expression()});
+  }
   ExprPtr expr = expression();
   std::optional<BinaryOp> op = compoundOperator(peek().kind);
-  if (!op && !at(Tok::Equal)) {
-    semicolon("the expression");
-    return makeStmt(start, loc, ExprStmt{std::move(expr)});
-  }
+  if (!op && !at(Tok::Equal)) return makeStmt(start, loc, ExprStmt{std::move(expr)});
   Token equal = advance();
   bool canAssign = std::holds_alternative<Name>(expr->node) ||
                    std::holds_alternative<Index>(expr->node) ||
@@ -343,7 +384,6 @@ StmtPtr Parser::expressionStatement() {
   }
   AssignStmt assign{.target = std::move(expr), .value = expression(), .compound = {}};
   if (op) assign.compound = {*op, equal.loc};
-  semicolon("the assignment");
   return makeStmt(start, loc, std::move(assign));
 }
 

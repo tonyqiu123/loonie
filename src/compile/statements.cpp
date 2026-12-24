@@ -19,14 +19,31 @@ void Compiler::statements(const Block& stmts) {
 void Compiler::compile(const LetStmt& n, Loc loc) {
   Symbol& symbol = *n.symbol;
   if (symbol.global) {
-    emit(Instr::abx(Op::INIT_GLOBAL, value(*n.init), symbol.slot), loc);
-  } else if (symbol.needsCell()) {
-    Reg initial = value(*n.init);
+    Reg initial = n.init ? value(*n.init) : takeTemporary(symbol.type);
+    if (!n.init) emit(Instr::abx(Op::LOAD_INT, initial, 0), loc);
+    emit(Instr::abx(Op::INIT_GLOBAL, initial, symbol.slot), loc);
+    return;
+  }
+  newVariable(symbol, loc, [&](Reg dst) {
+    if (n.init) {
+      valueInto(*n.init, dst);
+    } else if (symbol.needsCell()) {
+      emit(Instr::abx(Op::LOAD_INT, dst, 0), loc);
+    }
+  });
+}
+
+// Finds a place for a local variable. `load` writes the first value into a register.
+template <typename Load>
+void Compiler::newVariable(Symbol& symbol, Loc loc, Load load) {
+  if (symbol.needsCell()) {
+    Reg initial = takeTemporary(symbol.type);
+    load(initial);
     symbol.slot = take(true, false);
     emit(Instr::abc(Op::NEW_CELL, symbol.slot, initial, symbol.type->isRef()), loc);
   } else {
     symbol.slot = takeVariable(symbol.type);
-    valueInto(*n.init, static_cast<Reg>(symbol.slot));
+    load(static_cast<Reg>(symbol.slot));
   }
 }
 
@@ -82,6 +99,73 @@ void Compiler::compile(const IfStmt& n, Loc loc) {
   bind(otherwise);
   block(n.elseBlock);
   bind(end);
+}
+
+void Compiler::compile(const MatchStmt& n, Loc loc) {
+  RegisterScope variables(*fn_, fn_->variables);
+  // Never a temporary, because each payload value is read from it.
+  Reg subject = value(*n.subject);
+  if (fn_->proto->isTemporary[subject]) {
+    Reg variable = takeVariable(n.subject->type);
+    emit(Instr::abc(Op::MOVE, variable, subject), loc);
+    subject = variable;
+  }
+  std::vector<Label> labels(n.arms.size() + 1);  // the last one is for `otherwise`
+  jumpToArm(n, subject, labels, loc);
+
+  Label end;
+  for (size_t i = 0; i < n.arms.size(); ++i) {
+    const MatchStmt::Arm& arm = n.arms[i];
+    RegisterScope payload(*fn_, fn_->variables);
+    RegisterScope temporaries(*fn_, fn_->temporaries);
+    bind(labels[i]);
+    for (size_t field = 0; field < arm.payload.size(); ++field) {
+      if (!arm.payload[field]) continue;
+      newVariable(*arm.payload[field], loc, [&](Reg dst) {
+        bool isUnboxed = n.subject->type->form == EnumForm::Nullable;
+        emit(isUnboxed ? Instr::abc(Op::MOVE, dst, subject)
+                       : Instr::abc(Op::GET_FIELD, dst, subject, static_cast<int>(field) + 1),
+             loc);
+      });
+    }
+    block(arm.body);
+    emitJump(Op::JUMP, 0, end, loc);
+  }
+  bind(labels.back());
+  block(n.otherwise);
+  bind(end);
+}
+
+void Compiler::jumpToArm(const MatchStmt& n, Reg subject, std::vector<Label>& labels, Loc loc) {
+  const Type& type = *n.subject->type;
+  std::vector<size_t> armOf(type.variants.size(), n.arms.size());
+  for (size_t i = 0; i < n.arms.size(); ++i) {
+    for (int variant : n.arms[i].variants) armOf[variant] = i;
+  }
+  if (type.form == EnumForm::Nullable) {
+    bool emptyIsFirst = type.variants[0].payload.empty();
+    emitJump(Op::JUMP_IF_TRUE, subject, labels[armOf[emptyIsFirst]], loc);
+    emitJump(Op::JUMP, 0, labels[armOf[!emptyIsFirst]], loc);
+    return;
+  }
+  Reg number = subject;
+  if (type.form == EnumForm::Object) {
+    number = takeTemporary(types_.intType);
+    emit(Instr::abc(Op::GET_FIELD, number, subject, 0), loc);
+  }
+  if (type.variants.size() == 2) {
+    emitJump(Op::JUMP_IF_TRUE, number, labels[armOf[1]], loc);
+    emitJump(Op::JUMP, 0, labels[armOf[0]], loc);
+  } else if (n.arms.size() == 1 && n.arms[0].variants.size() == 1) {
+    Reg wanted = takeTemporary(types_.intType);
+    Reg isEqual = takeTemporary(types_.boolType);
+    emit(Instr::abx(Op::LOAD_INT, wanted, n.arms[0].variants[0]), loc);
+    emit(Instr::abc(Op::EQ_I, isEqual, number, wanted), loc);
+    emitJump(Op::JUMP_IF_FALSE, isEqual, labels.back(), loc);
+  } else {
+    emit(Instr::abc(Op::SWITCH, number, static_cast<int>(type.variants.size())), loc);
+    for (size_t arm : armOf) emitJump(Op::JUMP, 0, labels[arm], loc);
+  }
 }
 
 // The test sits below the body, so each round costs one jump and not two.

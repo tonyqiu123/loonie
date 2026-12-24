@@ -70,6 +70,53 @@ TEST(checker_gives_equal_copies_one_type) {
   CHECK_EQ(c.typeOf(4), "Box<int>");
 }
 
+TEST(checker_decides_how_enums_are_stored) {
+  auto form = [](const std::string& code) { return Checked(code).let(0).symbol->type->form; };
+  CHECK(form("enum A { X, Y, Z } let a = X;") == EnumForm::Index);
+  CHECK(form("enum A { X(string), Y } let a = Y;") == EnumForm::Nullable);
+  CHECK(form("enum A { X, Y([int]) } let a = X;") == EnumForm::Nullable);
+  CHECK(form("enum A { X(int), Y } let a = Y;") == EnumForm::Object);
+  CHECK(form("enum A { X(string), Y, Z } let a = Y;") == EnumForm::Object);
+  CHECK(form("enum A { X(string, string), Y } let a = Y;") == EnumForm::Object);
+  // Null can only mean one thing. In A it is Y, so B needs objects to tell Y from its own Q.
+  Checked c("enum A { X(B), Y } enum B { P(A), Q } let a = Y; let b = Q;");
+  CHECK((c.let(0).symbol->type->form == EnumForm::Nullable) !=
+        (c.let(1).symbol->type->form == EnumForm::Nullable));
+}
+
+TEST(checker_lowers_match) {
+  auto tree = [](const std::string& code) {
+    Checked c("enum E { A(int), B(int), C } " + code);
+    CHECK(c.diagnostics.empty());
+    return dumpTree(c.program);
+  };
+  // Variants with the same arm share a case, and the payload goes right into the variable.
+  CHECK_EQ(tree("match A(1) { A(x) => print(x), B(_) | C => {} }"),
+           "Block\n"
+           "  Match\n"
+           "    Variant A : E\n"
+           "      Int 1 : int\n"
+           "    A(x)\n"
+           "      Call print : void\n"
+           "        Name x : int\n"
+           "    B | C\n");
+  // An arm that two places of the tree lead to is there once, behind the tree.
+  std::string shared = tree("let e = C; match e { A(1) => {}, B(1) => {}, _ => print(7) }");
+  CHECK_EQ(shared.find("Int 7"), shared.rfind("Int 7"));
+  CHECK(shared.find("chosen") != std::string::npos);
+}
+
+TEST(checker_looks_at_each_value_once) {
+  Checked c("enum E { A, B, C } struct P { a: E, b: E } let p = P(A, B);"
+            "match p { P(A, A) => {}, P(B, B) => {}, P(A, B) => {}, P(B, A) => {}, _ => {} }");
+  std::string tree = dumpTree(c.program);
+  size_t matches = 0;
+  for (size_t at = tree.find("Match"); at != std::string::npos; at = tree.find("Match", at + 1)) {
+    ++matches;
+  }
+  CHECK_EQ(matches, 3u);  // one for a, and one for b in each of A and B
+}
+
 TEST(checker_rewrites_shorthand) {
   auto tree = [](const std::string& code) { return dumpTree(Checked(code).program); };
   CHECK_EQ(tree("const N = 2 * 3; print(N);"), "Call print : void\n  Int 6 : int\n");

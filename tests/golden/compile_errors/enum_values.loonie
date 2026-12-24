@@ -1,0 +1,16 @@
+enum Shape { Circle(float), Rect(float, float), Empty }
+enum Figure { Circle(int), Dot }
+let a = Circle(1.0);
+let b: Shape = Circle(1);
+let c = Figure.Circl(1);
+let d = Rect;
+let e = Rect(1.0);
+let f = Empty(1);
+let g = None;
+let h = Shape.Empty == Shape.Empty;
+let i: Figure = Shape.Empty;
+let j = Dott;
+let k = Ok(1);
+let l = [Some(1), Some("a"), None];
+let m = Option<int, int>.None;
+let n: int?? = Some(5);

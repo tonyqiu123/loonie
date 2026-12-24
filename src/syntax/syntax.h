@@ -19,6 +19,7 @@ struct Expr;
 struct Stmt;
 struct Function;
 struct Type;
+struct Arm;
 using ExprPtr = std::unique_ptr<Expr>;
 using StmtPtr = std::unique_ptr<Stmt>;
 using Block = std::vector<StmtPtr>;
@@ -48,10 +49,12 @@ struct Field { ExprPtr object; Ident name; };
 struct ArrayLit { std::vector<ExprPtr> items; };
 struct ArrayFill { ExprPtr value, count; };  // [value; count]
 struct Lambda { std::unique_ptr<Function> function; };
+struct Match { ExprPtr subject; std::vector<Arm> arms; };
+struct Try { ExprPtr operand; };  // operand?
 
 using ExprNode = std::variant<IntLit, FloatLit, BoolLit, CharLit, StringLit, Interpolation, NilLit,
                               Name, Unary, Binary, Call, Index, Slice, Field, ArrayLit, ArrayFill,
-                              Lambda>;
+                              Lambda, Match, Try>;
 
 struct Expr {
   Loc loc;      // where errors point: the operator of a + b, the name in f(x)
@@ -68,6 +71,27 @@ struct Type {
   // Named: what is between < and >. Array: the element. Function: the parameters.
   std::vector<Type> args;
   std::vector<Type> returns;  // Function: zero or one return type.
+};
+
+// What a value is compared with in a match. A name that starts with a capital letter is
+// a variant, a struct or a constant. Any other name is a new variable that takes the value.
+struct Pattern {
+  enum class Kind { Any, Variable, Literal, Variant, OneOf };
+  Loc loc;
+  Kind kind = Kind::Any;  // written as _
+  std::string name;            // Variable, Variant
+  std::string owner;           // Variant: the Shape in Shape.Circle(r), or ""
+  bool hasParts = false;       // Variant: whether it is written with ( )
+  ExprPtr literal;             // Literal
+  std::vector<Pattern> parts;  // Variant: one per payload value. OneOf: a | b | c
+};
+
+// `pattern if guard => value`, or `=> { body }`. The guard may be null.
+struct Arm {
+  Pattern pattern;
+  ExprPtr guard;
+  ExprPtr value;  // null if there is a body
+  Block body;
 };
 
 struct Param {
@@ -93,8 +117,12 @@ struct AssignStmt {
   std::optional<Compound> compound;
 };
 struct ExprStmt { ExprPtr expr; };
+// let Some(x) = init else { ... }; the block has to leave.
+struct LetElseStmt { Pattern pattern; ExprPtr init; Block elseBlock; };
 struct IfStmt { ExprPtr condition; Block thenBlock, elseBlock; };
+struct IfLetStmt { Pattern pattern; ExprPtr value; Block thenBlock, elseBlock; };
 struct WhileStmt { ExprPtr condition; Block body; };
+struct WhileLetStmt { Pattern pattern; ExprPtr value; Block body; };
 struct ForStmt { Ident name; ExprPtr from, to; Block body; };
 // for item in items, or for index, item in items
 struct ForEachStmt { std::optional<Ident> index; Ident item; ExprPtr items; Block body; };
@@ -104,10 +132,16 @@ struct BreakStmt {};
 struct ContinueStmt {};
 struct FnStmt { std::unique_ptr<Function> function; };
 struct StructStmt { Ident name; std::vector<Ident> typeParams; std::vector<Param> fields; };
+struct EnumStmt {
+  struct Variant { Ident name; std::vector<Type> payload; };
+  Ident name;
+  std::vector<Ident> typeParams;
+  std::vector<Variant> variants;
+};
 
-using StmtNode = std::variant<LetStmt, ConstStmt, AssignStmt, ExprStmt, IfStmt, WhileStmt, ForStmt,
-                              ForEachStmt, ReturnStmt, BlockStmt, BreakStmt, ContinueStmt, FnStmt,
-                              StructStmt>;
+using StmtNode = std::variant<LetStmt, LetElseStmt, ConstStmt, AssignStmt, ExprStmt, IfStmt,
+                              IfLetStmt, WhileStmt, WhileLetStmt, ForStmt, ForEachStmt, ReturnStmt,
+                              BlockStmt, BreakStmt, ContinueStmt, FnStmt, StructStmt, EnumStmt>;
 
 struct Stmt {
   Loc loc;  // the declared name if there is one, or else the first token

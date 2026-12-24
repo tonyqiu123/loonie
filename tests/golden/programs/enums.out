@@ -1,0 +1,11 @@
+[Red, Blue, Green] true true true
+12.0 6.0 0.0
+[Circle(1.5), Rect(1.0, 2.0), Empty]
+Node(Node(Leaf, Point(x: 1, y: 2), Leaf), Point(x: 3, y: 4), Leaf) 2 4 2
+Left(1) Left Right(true) Right
+Right(1) Left(1)
+X(Q) x q
+Y y
+X(P(Y)) x p y
+X(P(X(Q))) x p x
+124750 Nil

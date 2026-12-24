@@ -29,6 +29,10 @@ bool supports(BinaryOp op, const Type* type) {
     case BinaryOp::Div: return type->isNumber();
     case BinaryOp::Eq:
     case BinaryOp::Ne:
+      if (type->is(Kind::Enum)) {
+        return std::ranges::all_of(type->variants, &std::vector<const Type*>::empty,
+                                   &Variant::payload);
+      }
       return !type->is(Kind::Array) && !type->is(Kind::Function) && !type->is(Kind::Parameter);
     case BinaryOp::Lt:
     case BinaryOp::Le:
@@ -61,7 +65,10 @@ ExprPtr Checker::inferAllowVoid(const syntax::Expr& e, const Type* expected) {
 ExprPtr Checker::infer(const syntax::Expr& e, const Type* expected) {
   ExprPtr result = inferAllowVoid(e, expected);
   if (result->type->is(Kind::Void)) {
-    return fail(e, {Code::NoValue, e.loc, "this call does not return a value"});
+    bool isMatch = std::holds_alternative<syntax::Match>(e.node);
+    return fail(e, {Code::NoValue, e.loc,
+                    isMatch ? "this match does not give a value"
+                            : "this call does not return a value"});
   }
   return result;
 }
@@ -134,19 +141,14 @@ ExprPtr Checker::infer(const syntax::NilLit&, const syntax::Expr& e, const Type*
 }
 
 ExprPtr Checker::infer(const syntax::Name& n, const syntax::Expr& e, const Type* expected) {
+  if (std::optional<Callee> callee = calleeOf(e, expected)) return valueOf(*callee, e, expected);
   Symbol* symbol = lookup(n.name);
-  if (!symbol && !placeOfType(n.name) && !n.typeArgs.empty() && builtinNamed(n.name)) {
+  bool isKnown = symbol ? !symbol->type->hasError : builtinNamed(n.name) != nullptr;
+  if (isKnown && !n.typeArgs.empty()) {
     return fail(e, {Code::TypeArguments, e.loc,
                     std::format("'{}' takes no type arguments", n.name)});
   }
   if (!symbol) return undefined(e, n.name);
-  if (symbol->kind == Symbol::Kind::Generic) {
-    return genericValue(visible_->generics.at(n.name), n, e, expected);
-  }
-  if (!n.typeArgs.empty() && !symbol->type->hasError) {
-    return fail(e, {Code::TypeArguments, e.loc,
-                    std::format("'{}' takes no type arguments", n.name)});
-  }
   if (symbol->kind != Symbol::Kind::Constant) return makeExpr(e, symbol->type, Name{symbol});
   ExprPtr value = makeExpr(e, symbol->type, NilLit{});
   std::visit(
@@ -211,7 +213,9 @@ const Type* Checker::binaryType(BinaryOp op, const Type* left, const Type* right
   if (!supports(op, left)) {
     error({Code::OperatorType, loc,
            std::format("operator '{}' does not work on {}", spelling(op), left->name),
-           left->is(Kind::Parameter) ? std::format("{} can be any type", left->name) : ""});
+           left->is(Kind::Parameter) ? std::format("{} can be any type", left->name)
+           : left->is(Kind::Enum)    ? "use match to look inside"
+                                     : ""});
     return failed;
   }
   return isComparison(op) ? types_.boolType : left;
@@ -246,7 +250,8 @@ ExprPtr Checker::infer(const syntax::Slice& n, const syntax::Expr& e, const Type
   return makeExpr(e, type, std::move(slice));
 }
 
-ExprPtr Checker::infer(const syntax::Field& n, const syntax::Expr& e, const Type*) {
+ExprPtr Checker::infer(const syntax::Field& n, const syntax::Expr& e, const Type* expected) {
+  if (std::optional<Callee> callee = calleeOf(e, expected)) return valueOf(*callee, e, expected);
   ExprPtr object = infer(*n.object);
   const Type* type = object->type;
   if (type->hasError) return makeExpr(e, types_.errorType, NilLit{});

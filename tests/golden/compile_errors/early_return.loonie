@@ -1,0 +1,6 @@
+fn a(x: int?) -> int { return x?; }
+fn b(x: int) -> int? { return Some(x?); }
+fn c(x: Result<int, string>) -> Result<int, int> { return Ok(x?); }
+fn d(x: int?) -> Result<int, string> { return Ok(x?); }
+let e = Some(5)?;
+fn f(x: int?) -> string? { return Some(x?); }

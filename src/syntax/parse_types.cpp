@@ -80,6 +80,7 @@ bool Parser::atTypeArguments() const {
       case Tok::LeftBracket:
       case Tok::RightBracket:
       case Tok::Fn:
+      case Tok::Question:
       case Tok::Arrow: break;
       default: return false;
     }
@@ -114,9 +115,26 @@ void Parser::closeAngle() {
 
 // --- Types ---
 
+// `T?` is short for Option<T>.
 Type Parser::type() {
   Nesting nesting(*this);
+  Type result = plainType();
+  while (at(Tok::Question)) {
+    nesting.deeper();
+    Type option{.loc = advance().loc, .name = "Option"};
+    option.args.push_back(std::move(result));
+    result = std::move(option);
+  }
+  return result;
+}
+
+Type Parser::plainType() {
   Loc loc = peek().loc;
+  if (accept(Tok::LeftParen)) {
+    Type inner = type();
+    expect(Tok::RightParen, "after the type");
+    return inner;
+  }
   if (accept(Tok::LeftBracket)) {
     Type array{.loc = loc, .kind = Type::Kind::Array};
     array.args.push_back(type());

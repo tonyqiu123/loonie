@@ -1,0 +1,5 @@
+enum Color { Red, green, Blue }
+enum Empty {}
+enum Shape { Circle(float, }
+fn f() { enum Inner { A } }
+let x: (int = 5;

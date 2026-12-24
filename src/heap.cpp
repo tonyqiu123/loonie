@@ -72,6 +72,42 @@ void appendText(std::string& out, std::string_view text, char quote) {
   out += quote;
 }
 
+void append(std::string& out, Value value, const Type* type, bool quoted, int depth);
+
+void appendVariant(std::string& out, Value value, const Type* type, int depth) {
+  const std::vector<Variant>& variants = type->variants;
+  // The values start at `payload`, except in a Nullable enum, where `value` is the payload.
+  const Value* payload = &value;
+  size_t number = 0;
+  switch (type->form) {
+    case EnumForm::Index: number = static_cast<size_t>(value.asInt()); break;
+    case EnumForm::Nullable: {
+      size_t empty = variants[0].payload.empty() ? 0 : 1;
+      number = value.asRef() ? 1 - empty : empty;
+      break;
+    }
+    case EnumForm::Object: {
+      const Value* fields = value.as<StructObject>()->fields();
+      number = static_cast<size_t>(fields[0].asInt());
+      payload = fields + 1;
+      break;
+    }
+  }
+  const Variant& variant = variants[number];
+  out += variant.name;
+  if (variant.payload.empty()) return;
+  if (depth == kMaxPrintDepth) {
+    out += "(...)";
+    return;
+  }
+  out += "(";
+  for (size_t i = 0; i < variant.payload.size(); ++i) {
+    if (i) out += ", ";
+    append(out, payload[i], variant.payload[i], true, depth + 1);
+  }
+  out += ")";
+}
+
 void append(std::string& out, Value value, const Type* type, bool quoted, int depth) {
   switch (type->kind) {
     case Type::Kind::Error:
@@ -82,6 +118,7 @@ void append(std::string& out, Value value, const Type* type, bool quoted, int de
     case Type::Kind::Float: out += floatToString(value.asFloat()); break;
     case Type::Kind::Bool: out += value.asBool() ? "true" : "false"; break;
     case Type::Kind::Function: out += "<" + type->name + ">"; break;
+    case Type::Kind::Enum: appendVariant(out, value, type, depth); break;
     case Type::Kind::Char: {
       char byte = static_cast<char>(value.bits());
       appendText(out, {&byte, 1}, quoted ? '\'' : '\0');

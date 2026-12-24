@@ -1,0 +1,131 @@
+error[E303]: 'Circle' has 1 value, but this pattern takes 0
+ --> match_types.loonie:4:13
+  |
+4 |   match s { Circle => {}, Rect(a) => {}, Empty(x) => {}, Dot => {}, Figure.Empty => {}, _ => {} }
+  |             ^~~~~~
+  = help: write Circle(_) to skip it
+
+error[E303]: 'Rect' has 2 values, but this pattern takes 1
+ --> match_types.loonie:4:27
+  |
+4 |   match s { Circle => {}, Rect(a) => {}, Empty(x) => {}, Dot => {}, Figure.Empty => {}, _ => {} }
+  |                           ^~~~
+  = help: write Rect(_, _) to skip them
+
+error[E303]: 'Empty' has 0 values, but this pattern takes 1
+ --> match_types.loonie:4:42
+  |
+4 |   match s { Circle => {}, Rect(a) => {}, Empty(x) => {}, Dot => {}, Figure.Empty => {}, _ => {} }
+  |                                          ^~~~~
+  = help: write Empty
+
+error[E207]: enum 'Shape' has no variant 'Dot'
+ --> match_types.loonie:4:58
+  |
+4 |   match s { Circle => {}, Rect(a) => {}, Empty(x) => {}, Dot => {}, Figure.Empty => {}, _ => {} }
+  |                                                          ^~~
+
+error[E301]: this pattern is Empty, but the value is Shape
+ --> match_types.loonie:4:76
+  |
+4 |   match s { Circle => {}, Rect(a) => {}, Empty(x) => {}, Dot => {}, Figure.Empty => {}, _ => {} }
+  |                                                                            ^~~~~
+
+error[E301]: this pattern is int, but the value is float
+ --> match_types.loonie:5:20
+  |
+5 |   match s { Circle(1) => {}, Circl(x) => {}, 5 => {}, _ => {} }
+  |                    ^
+
+error[E207]: enum 'Shape' has no variant 'Circl'
+ --> match_types.loonie:5:30
+  |
+5 |   match s { Circle(1) => {}, Circl(x) => {}, 5 => {}, _ => {} }
+  |                              ^~~~~
+  = help: did you mean 'Circle'?
+
+error[E301]: this pattern is int, but the value is Shape
+ --> match_types.loonie:5:46
+  |
+5 |   match s { Circle(1) => {}, Circl(x) => {}, 5 => {}, _ => {} }
+  |                                              ^
+
+error[E301]: this pattern is string, but the value is int
+ --> match_types.loonie:6:13
+  |
+6 |   match n { "a" => {}, 'b' => {}, Big => {}, Small => {}, Some(x) => print(x), _ => {} }
+  |             ^~~
+
+error[E301]: this pattern is char, but the value is int
+ --> match_types.loonie:6:24
+  |
+6 |   match n { "a" => {}, 'b' => {}, Big => {}, Small => {}, Some(x) => print(x), _ => {} }
+  |                        ^~~
+
+error[E301]: this pattern is Small, but the value is int
+ --> match_types.loonie:6:46
+  |
+6 |   match n { "a" => {}, 'b' => {}, Big => {}, Small => {}, Some(x) => print(x), _ => {} }
+  |                                              ^~~~~
+
+error[E301]: this pattern is Some, but the value is int
+ --> match_types.loonie:6:59
+  |
+6 |   match n { "a" => {}, 'b' => {}, Big => {}, Small => {}, Some(x) => print(x), _ => {} }
+  |                                                           ^~~~
+
+error[E112]: 'x' would have a value in only one of the alternatives
+ --> match_types.loonie:7:17
+  |
+7 |   match n { 1 | x => {}, _ => {} }
+  |                 ^
+  = help: use _ here, or write an arm for each alternative
+
+error[E202]: 'a' is already declared in this scope
+ --> match_types.loonie:8:21
+  |
+8 |   match s { Rect(a, a) => {}, _ if n => {}, _ => {} }
+  |                     ^
+  |                  - first declared here
+
+error[E301]: the condition of an arm must be bool, but this is int
+ --> match_types.loonie:8:36
+  |
+8 |   match s { Rect(a, a) => {}, _ if n => {}, _ => {} }
+  |                                    ^
+
+error[E201]: undefined name 'missing'
+ --> match_types.loonie:9:9
+  |
+9 |   match missing { Some(x) => print(x), None => {} }
+  |         ^~~~~~~
+
+error[E301]: the value of this arm must be float, but this is int
+  --> match_types.loonie:10:51
+   |
+10 |   let x = match s { Circle(r) => r, Rect(_, _) => 1, Empty => { print(1); } };
+   |                                                   ^
+   = help: use float(...) to convert an int
+
+error[E406]: this arm can end without giving a value
+  --> match_types.loonie:10:54
+   |
+10 |   let x = match s { Circle(r) => r, Rect(_, _) => 1, Empty => { print(1); } };
+   |                                                      ^~~~~
+   = help: write => with a float behind it, or leave with return, break or continue
+
+error[E307]: this match does not give a value
+  --> match_types.loonie:11:11
+   |
+11 |   let y = match s { _ => { return; } };
+   |           ^~~~~
+
+error[E301]: the value of this arm must be string, but this is int
+  --> match_types.loonie:12:47
+   |
+12 |   let z: string = match n { 0 => "zero", _ => n };
+   |                                               ^
+   = help: use str(...) to turn a value into a string
+
+and 1 more errors
+exit code 65

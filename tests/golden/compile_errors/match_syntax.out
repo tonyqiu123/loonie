@@ -1,0 +1,44 @@
+error[E105]: expected '=>' after the pattern, found '+'
+ --> match_syntax.loonie:1:13
+  |
+1 | match 5 { x + 1 => {} }
+  |             ^
+
+error[E105]: expected '}' after the arms, found a number
+ --> match_syntax.loonie:2:18
+  |
+2 | match 5 { 1 => 2 3 => 4 }
+  |                  ^
+
+error[E112]: expected a pattern, found a number
+ --> match_syntax.loonie:3:11
+  |
+3 | match 5 { 1.5 => {} }
+  |           ^~~
+  = help: a pattern is a literal, a name, a variant such as Some(x), or _ for anything
+
+error[E105]: expected '=>' after the pattern, found '{'
+ --> match_syntax.loonie:4:13
+  |
+4 | match 5 { 1 { } }
+  |             ^
+
+error[E105]: expected '=' after the pattern, found '{'
+ --> match_syntax.loonie:5:16
+  |
+5 | if let Some(x) { }
+  |                ^
+
+error[E105]: expected 'else' after the value, because the pattern may not fit, found ';'
+ --> match_syntax.loonie:6:19
+  |
+6 | let Some(x) = None;
+  |                   ^
+
+error[E112]: expected a pattern, found '=>'
+ --> match_syntax.loonie:7:17
+  |
+7 | match 5 { Some( => {} }
+  |                 ^~
+  = help: a pattern is a literal, a name, a variant such as Some(x), or _ for anything
+exit code 65

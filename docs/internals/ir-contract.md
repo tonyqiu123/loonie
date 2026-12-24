@@ -48,6 +48,7 @@ or by a pass right after it. Then both back ends support it at once.
 | `const` | nothing: the checker puts the literal in place of every use |
 | `~x` | `x ^ -1` |
 | `int(c)` of a char | the same expression with the type int |
+| `match` on literals and structs, guards, `if let`, `while let`, `let ... else`, `e?` | `IfStmt`, `MatchStmt`, `BlockExpr` and variables, see below |
 | Map, set, heap, sort | ordinary generic Loonie code in `std/` on arrays and structs, plus a `hash` builtin |
 
 Features that need nodes of their own, with the shape the native back end expects:
@@ -55,11 +56,39 @@ Features that need nodes of their own, with the shape the native back end expect
 | Feature | Nodes |
 |---|---|
 | `break`, `continue` | `BreakStmt`, `ContinueStmt`, always inside a loop of the same function |
-| Enums | `Type::Kind::Enum` with a list of variants, each with payload types; `EnumLit { variant, args }` |
-| `match` | `MatchStmt { subject, arms }`; an arm has a variant index (or none, for the default), one `Symbol` per payload value, and a body. The checker has proved that the arms cover everything |
+| Enums | `Type::Kind::Enum` and `EnumLit { variant, args }` |
+| `match` | `MatchStmt { subject, arms, otherwise }`, only on the variants of one enum |
+| A match as a value | `BlockExpr { stmts, value }`: the statements run first, then `value` is the result. `value` is null if the type is void |
 
-An enum with no payload anywhere is an int, the index of the variant. Any other enum is a
-reference to an object whose first word is the index of the variant.
+### Enums
+
+`Type::form` says how the values of an enum are stored:
+
+| Form | When | Value |
+|---|---|---|
+| `Index` | no variant has a payload | an int, the number of the variant |
+| `Nullable` | two variants, one empty, the other with one reference that is never nil | nil for the empty variant, otherwise the payload itself |
+| `Object` | all others | a struct object of the type `Variant::layout`: field 0 is the number, the payload starts at field 1. An empty variant is one constant object outside the heap |
+
+An enum object never changes after it was made: nothing writes to its number or its payload,
+and the payload symbols of a match are copies. `==` only works on the form `Index`.
+
+### match
+
+An arm of a `MatchStmt` has the numbers of the variants it is for, a symbol for each payload
+value (or null if nobody uses it), and a body. An arm for several variants has no payload.
+`otherwise` runs for the variants without an arm. The checker has proved that they are all
+covered, so if every variant has an arm, `otherwise` is empty and nothing can reach it.
+
+The checker turns nested patterns, literals, guards and structs into `MatchStmt`, `IfStmt` and
+variables (`src/check/lower_match.cpp`). Three consequences:
+
+- A `LetStmt` can have no `init`. The variable gets its value from assignments, and always has
+  one before it is read. A reference starts as nil, for the collector.
+- `return`, `break` and `continue` can stand inside a `BlockExpr`, in the middle of an
+  expression. The rest of that expression is then never evaluated.
+- Control never reaches the end of a function that returns a value, but the statements alone
+  do not always show it. The end can be treated as unreachable.
 
 ## Adding a node or a type
 
@@ -110,5 +139,5 @@ Things that a pass has to respect:
 
 ## State
 
-Both back ends run the whole language. The native one writes code for arm64 and x86-64, on
-macOS and Linux.
+Both back ends run the whole language, except that the native one has no enums and no `match`
+yet. It writes code for arm64 and x86-64, on macOS and Linux.

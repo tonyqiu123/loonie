@@ -106,6 +106,33 @@ void Compiler::compile(const NilLit&, const Expr& e, Reg dst) {
   emit(Instr::abx(Op::LOAD_INT, dst, 0), e.loc);
 }
 
+void Compiler::compile(const EnumLit& n, const Expr& e, Reg dst) {
+  if (e.type->form != EnumForm::Object) {
+    if (n.args.empty()) {
+      bool isNull = e.type->form == EnumForm::Nullable;
+      emit(Instr::abx(Op::LOAD_INT, dst, isNull ? 0 : n.variant), e.loc);
+    } else {
+      valueInto(*n.args[0], dst);
+    }
+    return;
+  }
+  const Type* layout = e.type->variants[n.variant].layout;
+  if (n.args.empty()) {
+    StructObject*& constant = emptyVariants_[layout];
+    if (!constant) {
+      Value number = Value::ofInt(n.variant);
+      constant = &program_.emptyVariants.emplace_back(StructObject(layout), number).object;
+      constant->place = Object::Place::Constant;  // as for a string constant
+    }
+    return loadConstant(dst, Value::ofRef(constant), e.type, e.loc);
+  }
+  std::vector<Reg> fields{takeTemporary(types_.intType)};
+  emit(Instr::abx(Op::LOAD_INT, fields[0], n.variant), e.loc);
+  for (const auto& arg : n.args) fields.push_back(value(*arg));
+  emit(Instr::abx(Op::NEW_STRUCT, dst, typeIndex(layout, 1 << 16, e.loc)), e.loc);
+  emitArgs(fields, e.loc);
+}
+
 void Compiler::compile(const Name& n, const Expr& e, Reg dst) {
   const Symbol& symbol = *n.symbol;
   if (symbol.isTopLevelFunction()) {
@@ -234,6 +261,12 @@ void Compiler::compile(const ArrayFill& n, const Expr& e, Reg dst) {
 
 void Compiler::compile(const Lambda& n, const Expr& e, Reg dst) {
   closure(*n.function, dst, e.loc);
+}
+
+void Compiler::compile(const BlockExpr& n, const Expr&, Reg dst) {
+  RegisterScope variables(*fn_, fn_->variables);
+  statements(n.stmts);
+  if (n.value) valueInto(*n.value, dst);
 }
 
 }  // namespace loonie

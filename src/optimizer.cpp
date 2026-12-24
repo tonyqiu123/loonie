@@ -57,7 +57,7 @@ class Folder {
       std::visit([&](auto& node) { fold(node); }, stmt->node);
       const auto* let = std::get_if<LetStmt>(&stmt->node);
       bool isDeclaration = std::holds_alternative<FnStmt>(stmt->node) ||
-                           (let && isLiteral(*let->init));
+                           (let && let->init && isLiteral(*let->init));
       if (!isDeclaration) onlyDeclarationsSoFar_ = false;
     }
   }
@@ -77,6 +77,9 @@ class Folder {
   void fold(BoolLit&, Expr&) {}
   void fold(StringLit&, Expr&) {}
   void fold(NilLit&, Expr&) {}
+  void fold(EnumLit& n, Expr&) {
+    for (auto& arg : n.args) fold(*arg);
+  }
 
   void fold(Name& n, Expr& e) {
     std::visit(
@@ -147,8 +150,13 @@ class Folder {
     fold(*n.count);
   }
   void fold(Lambda& n, Expr&) { block(n.function->body); }
+  void fold(BlockExpr& n, Expr&) {
+    block(n.stmts);
+    if (n.value) fold(*n.value);
+  }
 
   void fold(LetStmt& n) {
+    if (!n.init) return;
     fold(*n.init);
     Symbol& symbol = *n.symbol;
     if (symbol.assigned || !isLiteral(*n.init)) return;
@@ -175,6 +183,11 @@ class Folder {
     fold(*n.condition);
     block(n.thenBlock);
     block(n.elseBlock);
+  }
+  void fold(MatchStmt& n) {
+    fold(*n.subject);
+    for (auto& arm : n.arms) block(arm.body);
+    block(n.otherwise);
   }
   void fold(WhileStmt& n) {
     fold(*n.condition);
@@ -215,6 +228,9 @@ bool isNeeded(Stmt& stmt) {
       if (taken.empty()) return false;
       stmt.node = BlockStmt{std::move(taken)};
     }
+  } else if (auto* match = std::get_if<MatchStmt>(&stmt.node)) {
+    for (auto& arm : match->arms) removeDeadCode(arm.body);
+    removeDeadCode(match->otherwise);
   } else if (auto* loop = std::get_if<WhileStmt>(&stmt.node)) {
     removeDeadCode(loop->body);
     const bool* condition = literalCondition(loop->condition);

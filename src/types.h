@@ -2,6 +2,7 @@
 // when their pointers are equal.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -21,13 +22,29 @@ struct FieldInfo {
   Loc loc = {};  // where it is declared
 };
 
+// One case of an enum.
+struct Variant {
+  std::string name;
+  std::vector<const Type*> payload;
+  Loc loc = {};
+  // A struct with the number of the variant and then the payload. See EnumForm::Object.
+  const Type* layout = nullptr;
+};
+
+// How the values of an enum are stored.
+enum class EnumForm {
+  Index,     // no variant has a payload: the number of the variant
+  Nullable,  // like an Option of a string: null, or else the payload itself
+  Object,    // a reference to a struct, see Variant::layout
+};
+
 struct Type {
   // The first three never leave the checker. Error is the type of an expression that
   // has already been reported. It fits everywhere, so one mistake gives one error.
   // Parameter is the T of a generic declaration. Unknown is a part of an expected type
   // that is still to be inferred.
   enum class Kind {
-    Error, Parameter, Unknown, Void, Int, Float, Bool, Char, String, Array, Function, Struct
+    Error, Parameter, Unknown, Void, Int, Float, Bool, Char, String, Array, Function, Struct, Enum
   };
 
   Kind kind;
@@ -37,9 +54,13 @@ struct Type {
   const Type* returnType = nullptr;   // Function
   std::vector<FieldInfo> fields;      // Struct
   std::vector<uint8_t> refFields;     // Struct: which fields the collector must follow
-  Loc loc = {};                       // Struct: where it is declared
-  int generic = -1;                   // Struct: the number of the declaration it is a copy of
-  std::vector<const Type*> args = {};  // Struct: the type arguments of that copy
+  std::vector<Variant> variants = {};  // Enum
+  EnumForm form = EnumForm::Object;    // Enum
+  // Struct and Enum: where it is declared, the number of the declaration in the checker,
+  // and the type arguments of this copy of it.
+  Loc loc = {};
+  int declaration = -1;
+  std::vector<const Type*> args = {};
 
   // Whether this type or a part of it is one of the first three kinds.
   bool hasError = false;
@@ -51,7 +72,10 @@ struct Type {
 
   // True when values of this type are pointers to heap objects. Values carry no
   // tags at run time, so this is how the garbage collector finds the pointers.
-  bool isRef() const { return kind >= Kind::String; }
+  // The answer for an enum is right only after TypeTable::finish().
+  bool isRef() const {
+    return kind >= Kind::String && !(kind == Kind::Enum && form == EnumForm::Index);
+  }
 };
 
 class TypeTable {
@@ -72,16 +96,24 @@ class TypeTable {
   const Type* array(const Type* element);
   const Type* function(std::vector<const Type*> params, const Type* returnType);
 
-  // Structs are equal by declaration, not by shape, so this always adds a new
-  // type. The caller fills in the fields once all struct names are known.
-  Type* newStruct(std::string name, Loc loc = {});
-  // A copy of a generic struct for these type arguments.
-  Type* newStruct(std::string name, Loc loc, int generic, std::vector<const Type*> args);
+  // Structs and enums are equal by declaration, not by shape, so this always adds a new
+  // type. The caller fills in the fields or variants once all the names are known.
+  Type* declared(Type::Kind kind, std::string name, Loc loc, int declaration,
+                 std::vector<const Type*> args);
+  // Decides how the new types are stored. That has to wait until every field and
+  // variant is known, because types can contain each other.
+  void finish();
   // Each type parameter is a type of its own, even if another one has the same name.
   const Type* newParameter(std::string name);
 
  private:
   Type* add(Type type);
+  EnumForm formOf(const Type& type);
+  EnumForm decideForm(const Type& type);
+  bool isNeverNull(const Type* type);
+
+  size_t finished_ = 0;  // how many of types_ finish() has seen
+  std::unordered_map<const Type*, EnumForm> forms_;
 
   std::unordered_map<const Type*, const Type*> arrays_;  // by element
   std::map<std::vector<const Type*>, const Type*> functions_;  // by parameters and result

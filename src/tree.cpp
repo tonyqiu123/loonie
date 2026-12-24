@@ -22,13 +22,15 @@ class Dumper {
   void block(const Block& stmts) {
     for (const auto& stmt : stmts) {
       loc_ = stmt->loc;
-      type_.clear();
+      type_ = nullptr;
       std::visit([&](const auto& node) { dump(node); }, stmt->node);
     }
   }
 
  private:
-  void line(const std::string& text) { lines_.push_back({depth_, text, type_, loc_}); }
+  void line(const std::string& text) {
+    lines_.push_back({depth_, text, type_ ? type_->name : "", loc_});
+  }
 
   // Adds a node's own line, then its children one level deeper.
   template <typename Children>
@@ -41,13 +43,13 @@ class Dumper {
 
   // A line that only groups the children after it, such as "Then".
   void group(const std::string& text, const Block& stmts, Loc loc) {
-    type_.clear();
+    type_ = nullptr;
     loc_ = loc;
     nest(text, [&] { block(stmts); });
   }
 
   void expr(const Expr& e) {
-    type_ = e.type->name;
+    type_ = e.type;
     loc_ = e.loc;
     std::visit([&](const auto& node) { dump(node); }, e.node);
   }
@@ -65,12 +67,13 @@ class Dumper {
   }
 
   void dump(const IntLit& n) {
-    line(std::format("{} {}", type_ == "char" ? "Char" : "Int", n.value));
+    line(std::format("{} {}", type_->is(Type::Kind::Char) ? "Char" : "Int", n.value));
   }
   void dump(const FloatLit& n) { line(std::format("Float {}", n.value)); }
   void dump(const BoolLit& n) { line(std::format("Bool {}", n.value)); }
   void dump(const StringLit& n) { line(std::format("String \"{}\"", n.value)); }
   void dump(const NilLit&) { line("Nil"); }
+  void dump(const EnumLit& n) { list("Variant " + type_->variants[n.variant].name, n.args); }
   void dump(const Name& n) { line("Name " + n.symbol->name); }
   void dump(const Unary& n) { tree(std::format("Unary {}", spelling(n.op)), {n.operand.get()}); }
   void dump(const Binary& n) {
@@ -81,12 +84,18 @@ class Dumper {
   void dump(const ArrayLit& n) { list("Array", n.items); }
   void dump(const ArrayFill& n) { tree("ArrayFill", {n.value.get(), n.count.get()}); }
   void dump(const Lambda& n) { function("Lambda", *n.function); }
+  void dump(const BlockExpr& n) {
+    nest("BlockExpr", [&] {
+      block(n.stmts);
+      if (n.value) expr(*n.value);
+    });
+  }
   void dump(const Call& n) {
     const Name* name = n.callee ? std::get_if<Name>(&n.callee->node) : nullptr;
     if (n.target == Call::Target::Builtin) {
       list(std::format("Call {}", spelling(n.builtin)), n.args);
     } else if (n.target == Call::Target::Struct) {
-      list("New " + type_, n.args);
+      list("New " + type_->name, n.args);
     } else if (name) {
       list("Call " + name->symbol->name, n.args);
     } else {
@@ -104,7 +113,9 @@ class Dumper {
   }
 
   void dump(const LetStmt& n) {
-    nest("Let " + n.symbol->name, [&] { expr(*n.init); });
+    nest("Let " + n.symbol->name, [&] {
+      if (n.init) expr(*n.init);
+    });
   }
   void dump(const AssignStmt& n) {
     nest(n.compound ? std::format("Assign {}=", spelling(n.compound->op)) : "Assign", [&] {
@@ -119,6 +130,25 @@ class Dumper {
       expr(*n.condition);
       group("Then", n.thenBlock, loc);
       if (!n.elseBlock.empty()) group("Else", n.elseBlock, loc);
+    });
+  }
+  void dump(const MatchStmt& n) {
+    Loc loc = loc_;
+    nest("Match", [&] {
+      expr(*n.subject);
+      const std::vector<Variant>& variants = n.subject->type->variants;
+      for (const MatchStmt::Arm& arm : n.arms) {
+        std::string label;
+        for (int variant : arm.variants) {
+          label += (label.empty() ? "" : " | ") + variants[variant].name;
+        }
+        std::string payload;
+        for (const Symbol* symbol : arm.payload) {
+          payload += (payload.empty() ? "" : ", ") + (symbol ? symbol->name : "_");
+        }
+        group(payload.empty() ? label : std::format("{}({})", label, payload), arm.body, loc);
+      }
+      if (!n.otherwise.empty()) group("Otherwise", n.otherwise, loc);
     });
   }
   void dump(const WhileStmt& n) {
@@ -151,7 +181,7 @@ class Dumper {
   std::vector<TreeLine> lines_;
   int depth_ = 0;
   // Of the node being printed.
-  std::string type_;
+  const Type* type_ = nullptr;  // of the expression on the current line, if it is one
   Loc loc_;
 };
 

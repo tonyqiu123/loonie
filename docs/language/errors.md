@@ -174,6 +174,59 @@ error[E111]: this is not a number in base 2
   |             ^~~~~
 ```
 
+## E112: a pattern that does not work
+
+A pattern is a literal, a name, a variant or a struct with patterns inside, or `_`.
+Calculations belong into a condition, as in `n if n > 1 + 1 => ...`. A float is no pattern
+either, because comparing floats for equality rarely does what one expects.
+
+```loonie
+let size = 1.5;
+match size { 1.5 => print("medium"), _ => {} }
+```
+
+```output
+error[E112]: expected a pattern, found a number
+ --> example.loonie:2:14
+  |
+2 | match size { 1.5 => print("medium"), _ => {} }
+  |              ^~~
+  = help: a pattern is a literal, a name, a variant such as Some(x), or _ for anything
+```
+
+The alternatives of `|` cannot have variables, because only one of them fits:
+
+```loonie
+enum Shape { Circle(float), Square(float) }
+let shape = Circle(1.0);
+match shape { Circle(size) | Square(size) => print(size) }
+```
+
+```output
+error[E112]: 'size' would have a value in only one of the alternatives
+ --> example.loonie:3:22
+  |
+3 | match shape { Circle(size) | Square(size) => print(size) }
+  |                      ^~~~
+  = help: use _ here, or write an arm for each alternative
+```
+
+## E113: a variant with a small letter
+
+In a pattern, a name with a capital letter is a variant and any other name is a new variable.
+
+```loonie
+enum Color { red, Green }
+```
+
+```output
+error[E113]: the name of a variant starts with a capital letter
+ --> example.loonie:1:14
+  |
+1 | enum Color { red, Green }
+  |              ^~~
+```
+
 ## E201: an undefined name
 
 The name was never declared, or only in a block that has ended. If a similar name exists,
@@ -270,6 +323,39 @@ error[E206]: builtin 'len' can only be called
   |
 1 | let f = len;
   |         ^~~
+```
+
+## E207: an unknown variant
+
+```loonie
+enum Shape { Circle(float), Square(float) }
+let shape = Shape.Cirle(1.0);
+```
+
+```output
+error[E207]: enum 'Shape' has no variant 'Cirle'
+ --> example.loonie:2:19
+  |
+2 | let shape = Shape.Cirle(1.0);
+  |                   ^~~~~
+  = help: did you mean 'Circle'?
+```
+
+## E208: a variant of more than one enum
+
+```loonie
+enum Light { Red, Green }
+enum Wine { Red, White }
+let red = Red;
+```
+
+```output
+error[E208]: both 'Light' and 'Wine' have a variant 'Red'
+ --> example.loonie:3:11
+  |
+3 | let red = Red;
+  |           ^~~
+  = help: write Light.Red or Wine.Red
 ```
 
 ## E301: the wrong type
@@ -447,7 +533,7 @@ error[E311]: the type arguments of 'nest' never stop growing
   |
 2 |   if depth > 0 { nest([x], depth - 1); }
   |                  ^~~~
-  = help: a generic function or struct uses itself with a larger type each time
+  = help: a generic function or type uses itself with a larger type each time
 ```
 
 ## E312: the wrong type arguments
@@ -464,6 +550,34 @@ error[E312]: 'Pair' takes 2 type arguments, but got 1
 2 | let both: Pair<int> = Pair(1, 2);
   |           ^~~~
   = help: it is declared as Pair<A, B>
+```
+
+## E313: a `?` that cannot return
+
+`?` leaves the function with a None or an Err, so the function has to return the same kind.
+
+```loonie
+fn half(n: int) -> int? {
+  if n % 2 == 1 { return None; }
+  return Some(n / 2);
+}
+fn quarter(n: int) -> int {
+  return half(half(n)?)?;
+}
+```
+
+```output
+error[E313]: '?' can return early, so it needs a function that returns an Option
+ --> example.loonie:6:22
+  |
+6 |   return half(half(n)?)?;
+  |                      ^
+
+error[E313]: '?' can return early, so it needs a function that returns an Option
+ --> example.loonie:6:24
+  |
+6 |   return half(half(n)?)?;
+  |                        ^
 ```
 
 ## E401: a path without a return
@@ -513,6 +627,88 @@ error[E403]: 'break' outside of a loop
   |
 2 |   let stop = fn() { break; };
   |                     ^~~~~
+```
+
+## E404: a match that forgets something
+
+```loonie
+enum Shape { Circle(float), Rect(float, float), Empty }
+fn area(shape: Shape?) -> float {
+  return match shape {
+    Some(Circle(r)) if r < 0.0 => 0.0,
+    Some(Rect(w, h)) => w * h,
+    None => 0.0,
+  };
+}
+```
+
+```output
+error[E404]: this match does not cover Some(Circle(_)), Some(Empty)
+ --> example.loonie:3:10
+  |
+3 |   return match shape {
+  |          ^~~~~
+  = help: add what is missing, or `_ => ...` for everything else
+```
+
+## E405: an arm that never runs
+
+```loonie
+fn name(n: int) -> string {
+  return match n { 1 => "one", x => "many", 2 => "two" };
+}
+if let x = 5 { print(x); }
+```
+
+```output
+error[E405]: this can never match, because the patterns above cover it
+ --> example.loonie:2:45
+  |
+2 |   return match n { 1 => "one", x => "many", 2 => "two" };
+  |                                             ^
+
+error[E405]: this pattern always matches
+ --> example.loonie:4:8
+  |
+4 | if let x = 5 { print(x); }
+  |        ^
+  = help: use a plain let, which needs no other way
+```
+
+## E406: a way out without a value
+
+A match that is used as a value needs one from every arm that reaches its end.
+
+```loonie
+let word = match 5 {
+  5 => { print("five"); }
+  _ => "other",
+};
+```
+
+```output
+error[E406]: this arm can end without giving a value
+ --> example.loonie:2:3
+  |
+2 |   5 => { print("five"); }
+  |   ^
+  = help: write => with a string behind it, or leave with return, break or continue
+```
+
+The block of `let ... else` has to leave, or the variable would have no value:
+
+```loonie
+let position: int? = None;
+let Some(p) = position else { print("missing"); };
+```
+
+```output
+error[E406]: the block after else has to leave
+ --> example.loonie:2:1
+  |
+2 | let Some(p) = position else { print("missing"); };
+  | ^~~
+  = help: end it with return, break or continue
 ```
 
 ## E501: too many variables in one function

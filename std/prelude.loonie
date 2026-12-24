@@ -1,0 +1,7 @@
+// Every program starts with these declarations.
+
+// A value that may be missing. `T?` is short for Option<T>.
+enum Option<T> { Some(T), None }
+
+// What an operation gives that can fail: a value, or an error that says why not.
+enum Result<T, E> { Ok(T), Err(E) }

@@ -1,0 +1,16 @@
+enum Shape { Circle(float), Rect(float, float), Empty }
+const Big = 100;
+fn f(s: Shape, n: int) {
+  match s { Circle => {}, Rect(a) => {}, Empty(x) => {}, Dot => {}, Figure.Empty => {}, _ => {} }
+  match s { Circle(1) => {}, Circl(x) => {}, 5 => {}, _ => {} }
+  match n { "a" => {}, 'b' => {}, Big => {}, Small => {}, Some(x) => print(x), _ => {} }
+  match n { 1 | x => {}, _ => {} }
+  match s { Rect(a, a) => {}, _ if n => {}, _ => {} }
+  match missing { Some(x) => print(x), None => {} }
+  let x = match s { Circle(r) => r, Rect(_, _) => 1, Empty => { print(1); } };
+  let y = match s { _ => { return; } };
+  let z: string = match n { 0 => "zero", _ => n };
+  let Circle(r) = s else { print(1); };
+  match s { Circle(r) => {}, _ => print(r) }
+}
+let short = fn(x: int?) => match x { Some(y) => y, None => return 0 };

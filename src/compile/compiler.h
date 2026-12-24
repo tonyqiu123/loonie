@@ -89,10 +89,14 @@ class Compiler {
   void block(const Block& stmts);
   void statements(const Block& stmts);
   void compile(const LetStmt& n, Loc loc);
+  template <typename Load>
+  void newVariable(Symbol& symbol, Loc loc, Load load);
   void compile(const AssignStmt& n, Loc loc);
   Reg assignedValue(const AssignStmt& n, Instr load);
   void compile(const ExprStmt& n, Loc loc, bool echo = false);
   void compile(const IfStmt& n, Loc loc);
+  void compile(const MatchStmt& n, Loc loc);
+  void jumpToArm(const MatchStmt& n, Reg subject, std::vector<Label>& arms, Loc loc);
   void compile(const WhileStmt& n, Loc loc);
   void compile(const ForStmt& n, Loc loc);
   void compile(const ReturnStmt& n, Loc loc);
@@ -113,6 +117,7 @@ class Compiler {
   void compile(const BoolLit& n, const Expr& e, Reg dst);
   void compile(const StringLit& n, const Expr& e, Reg dst);
   void compile(const NilLit& n, const Expr& e, Reg dst);
+  void compile(const EnumLit& n, const Expr& e, Reg dst);
   void compile(const Name& n, const Expr& e, Reg dst);
   void compile(const Unary& n, const Expr& e, Reg dst);
   void compile(const Binary& n, const Expr& e, Reg dst);
@@ -122,6 +127,7 @@ class Compiler {
   void compile(const ArrayLit& n, const Expr& e, Reg dst);
   void compile(const ArrayFill& n, const Expr& e, Reg dst);
   void compile(const Lambda& n, const Expr& e, Reg dst);
+  void compile(const BlockExpr& n, const Expr& e, Reg dst);
   void builtinCall(const Call& n, const Expr& e, Reg dst);
   void slice(const Type* type, std::vector<Reg> args, Reg dst, Loc loc);
   void print(Reg value, const Type* type, char end, Loc loc);
@@ -131,6 +137,7 @@ class Compiler {
   CompilerOptions options_;
   FunctionState* fn_ = nullptr;
   std::unordered_map<std::string, StringObject*> strings_;
+  std::unordered_map<const Type*, StructObject*> emptyVariants_;  // by layout
 };
 
 }  // namespace loonie

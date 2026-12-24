@@ -25,12 +25,16 @@ namespace loonie {
   X(NotAtTopLevel, "E109")        \
   X(BadCharLiteral, "E110")       \
   X(BadNumber, "E111")            \
+  X(ExpectedPattern, "E112")      \
+  X(VariantName, "E113")          \
   X(UndefinedName, "E201")        \
   X(AlreadyDeclared, "E202")      \
   X(BuiltinName, "E203")          \
   X(UnknownType, "E204")          \
   X(UnknownField, "E205")         \
   X(NotAValue, "E206")            \
+  X(UnknownVariant, "E207")       \
+  X(AmbiguousVariant, "E208")     \
   X(WrongType, "E301")            \
   X(OperatorType, "E302")         \
   X(WrongArgumentCount, "E303")   \
@@ -43,9 +47,13 @@ namespace loonie {
   X(NotConstant, "E310")          \
   X(EndlessTypes, "E311")         \
   X(TypeArguments, "E312")        \
+  X(CannotPropagate, "E313")      \
   X(MissingReturn, "E401")        \
   X(MisplacedReturn, "E402")      \
   X(NotInALoop, "E403")           \
+  X(NotExhaustive, "E404")        \
+  X(UnreachableArm, "E405")       \
+  X(ArmWithoutValue, "E406")      \
   X(TooManyRegisters, "E501")     \
   X(ProgramTooLarge, "E502")      \
   X(NestedTooDeeply, "E503")      \

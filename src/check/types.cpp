@@ -1,0 +1,160 @@
+// Types: what a written type means, and the copies of structs and enums.
+#include <format>
+#include <utility>
+
+#include "check/checker.h"
+#include "check/suggest.h"
+
+namespace loonie {
+namespace {
+
+using Kind = Type::Kind;
+
+// A field is an 8-bit operand in the bytecode, and an enum needs one for its variant.
+constexpr size_t kMostFields = 255;
+constexpr size_t kMostValues = kMostFields - 1;
+constexpr size_t kMostVariants = 255;
+
+}  // namespace
+
+std::string withArguments(const std::string& name, const std::vector<const Type*>& args) {
+  if (args.empty()) return name;
+  std::string text;
+  for (const Type* arg : args) text += (text.empty() ? "" : ", ") + arg->name;
+  return name + "<" + text + ">";
+}
+
+// The struct or enum with this name, or null if there is none.
+const Checker::Declaration* Checker::typeNamed(const std::string& name) const {
+  auto found = visible_->types.find(name);
+  return found == visible_->types.end() ? nullptr : &declarations_[found->second];
+}
+
+const Type* Checker::resolve(const syntax::Type& syntax) {
+  switch (syntax.kind) {
+    case syntax::Type::Kind::Array: return types_.array(resolve(syntax.args[0]));
+    case syntax::Type::Kind::Function:
+      return types_.function(resolve(syntax.args), syntax.returns.empty()
+                                                       ? types_.voidType
+                                                       : resolve(syntax.returns[0]));
+    case syntax::Type::Kind::Named: return resolveNamed(syntax);
+  }
+  return types_.errorType;
+}
+
+Checker::Types Checker::resolve(const std::vector<syntax::Type>& types) {
+  Types result;
+  for (const syntax::Type& type : types) result.push_back(resolve(type));
+  return result;
+}
+
+const Type* Checker::resolveNamed(const syntax::Type& syntax) {
+  const std::string& name = syntax.name;
+  const Type* simple = nullptr;
+  for (const Type* builtin : {types_.intType, types_.floatType, types_.boolType, types_.charType,
+                              types_.stringType}) {
+    if (builtin->name == name) simple = builtin;
+  }
+  for (size_t i = 0; i < typeNames_.types.size(); ++i) {
+    if ((*typeNames_.names)[i].text == name) simple = typeNames_.types[i];
+  }
+  if (simple && syntax.args.empty()) return simple;
+
+  auto found = visible_->types.find(name);
+  if (simple || found == visible_->types.end()) {
+    if (simple) {
+      error({Code::TypeArguments, syntax.loc, std::format("'{}' takes no type arguments", name)});
+      return types_.errorType;
+    }
+    std::set<std::string> known = {"int", "float", "bool", "char", "string"};
+    for (const auto& [typeName, number] : visible_->types) known.insert(typeName);
+    error({Code::UnknownType, syntax.loc, std::format("unknown type '{}'", name),
+           suggest(name, known)});
+    return types_.errorType;
+  }
+  const Declaration& decl = declarations_[found->second];
+  Types args = resolve(syntax.args);
+  if (args.size() == decl.params.size()) return typeCopy(found->second, args, syntax.loc);
+  if (decl.params.empty()) {
+    error({Code::TypeArguments, syntax.loc, std::format("'{}' takes no type arguments", name)});
+  } else {
+    error({Code::TypeArguments, syntax.loc,
+           std::format("'{}' takes {}, but got {}", name,
+                       count(decl.params.size(), "type argument"), args.size()),
+           std::format("it is declared as {}", withArguments(name, decl.params))});
+  }
+  return types_.errorType;
+}
+
+const Type* Checker::signature(const syntax::Function& fn) {
+  Types params;
+  for (const syntax::Param& param : fn.params) params.push_back(resolve(*param.type));
+  return types_.function(std::move(params),
+                         fn.returnType ? resolve(*fn.returnType) : types_.voidType);
+}
+
+// --- Structs and enums ---
+
+const Type* Checker::typeCopy(int number, const Types& args, Loc loc) {
+  Declaration& decl = declarations_[number];
+  if (auto found = decl.types.find(args); found != decl.types.end()) return found->second;
+  if (!acceptsTypeArguments(decl, args, loc)) return types_.errorType;
+  Type* copy = types_.declared(decl.structure ? Kind::Struct : Kind::Enum,
+                               withArguments(decl.name, args), decl.loc, number, args);
+  decl.types[args] = copy;  // before what is inside, which can use the type itself
+
+  // The first copy is the declaration itself, with its own parameters as arguments.
+  // Only that one reports what is wrong with the types inside.
+  const auto& typeParams = decl.structure ? decl.structure->typeParams
+                                          : decl.enumeration->typeParams;
+  bool outerQuiet = std::exchange(isQuiet_, args != decl.params);
+  TypeNames outerNames = std::exchange(typeNames_, TypeNames{&typeParams, args});
+  const Names* outerVisible = std::exchange(visible_, decl.names.get());
+  if (decl.structure) {
+    declareFields(decl.structure->fields, *copy);
+  } else {
+    declareVariants(decl.enumeration->variants, *copy);
+  }
+  visible_ = outerVisible;
+  typeNames_ = std::move(outerNames);
+  isQuiet_ = outerQuiet;
+  return copy;
+}
+
+void Checker::declareFields(const std::vector<syntax::Param>& fields, Type& type) {
+  for (const auto& [name, typeSyntax] : fields) {
+    auto other = std::ranges::find(type.fields, name.text, &FieldInfo::name);
+    if (other != type.fields.end()) {
+      error({Code::AlreadyDeclared, name.loc,
+             std::format("field '{}' is already declared", name.text), "",
+             {{other->loc, "first declared here"}}});
+      continue;
+    }
+    if (type.fields.size() == kMostFields) {
+      error({Code::ProgramTooLarge, name.loc,
+             std::format("a struct can have at most {} fields", kMostFields)});
+      return;
+    }
+    type.fields.push_back({name.text, resolve(*typeSyntax), name.loc});
+  }
+}
+
+void Checker::declareVariants(const std::vector<syntax::EnumStmt::Variant>& variants, Type& type) {
+  for (const auto& [name, payload] : variants) {
+    auto other = std::ranges::find(type.variants, name.text, &Variant::name);
+    if (other != type.variants.end()) {
+      error({Code::AlreadyDeclared, name.loc,
+             std::format("variant '{}' is already declared", name.text), "",
+             {{other->loc, "first declared here"}}});
+    }
+    if (type.variants.size() == kMostVariants || payload.size() > kMostValues) {
+      error({Code::ProgramTooLarge, name.loc,
+             std::format("an enum can have at most {} variants with {} values each", kMostVariants,
+                         kMostValues)});
+      return;
+    }
+    type.variants.push_back({name.text, resolve(payload), name.loc});
+  }
+}
+
+}  // namespace loonie

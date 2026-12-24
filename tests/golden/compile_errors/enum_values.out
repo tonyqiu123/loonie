@@ -1,0 +1,93 @@
+error[E208]: both 'Shape' and 'Figure' have a variant 'Circle'
+ --> enum_values.loonie:3:9
+  |
+3 | let a = Circle(1.0);
+  |         ^~~~~~
+  = help: write Shape.Circle or Figure.Circle
+
+error[E301]: argument 1 of 'Circle' must be float, but this is int
+ --> enum_values.loonie:4:23
+  |
+4 | let b: Shape = Circle(1);
+  |                       ^
+  = help: use float(...) to convert an int
+
+error[E207]: enum 'Figure' has no variant 'Circl'
+ --> enum_values.loonie:5:16
+  |
+5 | let c = Figure.Circl(1);
+  |                ^~~~~
+  = help: did you mean 'Circle'?
+
+error[E206]: 'Rect' is not complete without its values
+ --> enum_values.loonie:6:9
+  |
+6 | let d = Rect;
+  |         ^~~~
+  = help: write Rect(...)
+
+error[E303]: 'Rect' takes 2 arguments, but got 1
+ --> enum_values.loonie:7:9
+  |
+7 | let e = Rect(1.0);
+  |         ^~~~
+
+error[E303]: 'Empty' has no values inside
+ --> enum_values.loonie:8:9
+  |
+8 | let f = Empty(1);
+  |         ^~~~~
+  = help: write Empty without parentheses
+
+error[E306]: cannot tell what 'T' is for this use of 'None'
+ --> enum_values.loonie:9:9
+  |
+9 | let g = None;
+  |         ^~~~
+  = help: write it out, as in Option<...>.None
+
+error[E302]: operator '==' does not work on Shape
+  --> enum_values.loonie:10:21
+   |
+10 | let h = Shape.Empty == Shape.Empty;
+   |                     ^~
+   = help: use match to look inside
+
+error[E301]: the value of 'i' must be Figure, but this is Shape
+  --> enum_values.loonie:11:23
+   |
+11 | let i: Figure = Shape.Empty;
+   |                       ^~~~~
+
+error[E201]: undefined name 'Dott'
+  --> enum_values.loonie:12:9
+   |
+12 | let j = Dott;
+   |         ^~~~
+   = help: did you mean 'Dot'?
+
+error[E306]: cannot tell what 'E' is for this use of 'Ok'
+  --> enum_values.loonie:13:9
+   |
+13 | let k = Ok(1);
+   |         ^~
+   = help: write it out, as in Result<int, ...>.Ok
+
+error[E301]: every array item must be Option<int>, but this is Option<string>
+  --> enum_values.loonie:14:19
+   |
+14 | let l = [Some(1), Some("a"), None];
+   |                   ^~~~
+
+error[E312]: 'Option' takes 1 type argument, but got 2
+  --> enum_values.loonie:15:26
+   |
+15 | let m = Option<int, int>.None;
+   |                          ^~~~
+
+error[E301]: the value of 'n' must be Option<Option<int>>, but this is Option<int>
+  --> enum_values.loonie:16:16
+   |
+16 | let n: int?? = Some(5);
+   |                ^~~~
+exit code 65

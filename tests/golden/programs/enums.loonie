@@ -1,0 +1,64 @@
+enum Shape { Circle(float), Rect(float, float), Empty }
+enum Color { Red, Green, Blue }
+
+// An enum without values inside is stored as a number.
+let colors = [Red, Color.Blue, Green];
+print(colors, Red == Red, Red != Blue, colors[1] == Blue);
+
+fn area(shape: Shape) -> float {
+  return match shape {
+    Circle(r) => 3.0 * r * r,
+    Rect(width, height) => width * height,
+    Empty => 0.0,
+  };
+}
+print(area(Circle(2.0)), area(Shape.Rect(2.0, 3.0)), area(Empty));
+print([Circle(1.5), Rect(1.0, 2.0), Empty]);
+
+// It can contain itself, structs, arrays and functions.
+struct Point { x: int, y: int }
+enum Tree { Leaf, Node(Tree, Point, Tree), Many([Tree]), Later(fn() -> Tree) }
+fn size(tree: Tree) -> int {
+  return match tree {
+    Leaf => 0,
+    Node(left, _, right) => size(left) + 1 + size(right),
+    Many(trees) => {
+      let total = 0;
+      for t in trees { total += size(t); }
+      return total;
+    }
+    Later(make) => size(make()),
+  };
+}
+let tree = Node(Node(Leaf, Point(1, 2), Leaf), Point(3, 4), Leaf);
+print(tree, size(tree), size(Many([tree, Leaf, tree])), size(Later(fn() => tree)));
+
+// Generic, with the same variant name in two enums.
+enum Either<A, B> { Left(A), Right(B) }
+enum Side { Left, Right }
+let e: Either<int, string> = Left(1);
+let side: Side = Left;
+print(e, side, Either<int, bool>.Right(true), Side.Right);
+fn flip<A, B>(either: Either<A, B>) -> Either<B, A> {
+  return match either { Left(a) => Either<B, A>.Right(a), Right(b) => Either<B, A>.Left(b) };
+}
+print(flip(e), flip(flip(e)));
+
+// Two enums that contain each other and could both use null for a variant.
+enum Outer { X(Inner), Y }
+enum Inner { P(Outer), Q }
+for outer in [X(Q), Y, X(P(Y)), X(P(X(Q)))] {
+  let text = match outer { X(Q) => "x q", Y => "y", X(P(Y)) => "x p y", X(P(X(_))) => "x p x" };
+  print(outer, text);
+}
+
+// A long list, for the garbage collector.
+enum List { Cons(int, List), Nil }
+let list = Nil;
+for i in 0..500 { list = Cons(i, list); }
+let sum = 0;
+while let Cons(head, tail) = list {
+  sum += head;
+  list = tail;
+}
+print(sum, list);

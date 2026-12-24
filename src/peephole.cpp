@@ -79,6 +79,11 @@ void dropUnreachable(const std::vector<Instr>& code, const std::vector<bool>& is
     if (isTarget[i]) reachable = true;
     if (!reachable) drop[i] = true;
     Op op = code[i].op();
+    if (reachable && op == Op::SWITCH) {  // it can run any of the jumps behind it
+      i += code[i].b();
+      reachable = false;
+      continue;
+    }
     bool leaves = op == Op::RETURN || op == Op::RETURN_VOID ||
                   (op == Op::JUMP && !(i > 0 && controlsNextJump(code[i - 1].op())));
     if (leaves) reachable = false;

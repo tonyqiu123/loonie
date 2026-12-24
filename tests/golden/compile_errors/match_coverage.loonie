@@ -1,0 +1,15 @@
+enum Shape { Circle(float), Rect(float, float), Empty }
+struct Point { x: int, y: int }
+fn f(s: Shape, c: Shape?) {
+  match s { Circle(r) => print(r), Rect(w, _) => print(w), }
+  match s { Circle(r) if r > 1.0 => print(r), Rect(_, _) | Empty => {} }
+  match c { Some(Circle(_)) => {}, None => {} }
+  match c { Some(Circle(_)) => {}, None => {}, Some(x) => {}, Some(Empty) => {} }
+  match 5 { 1 | 2 => {}, 3 => {}, 2 => {}, _ => {} }
+  match 'a' { 'a' => {} }
+  match true { true => {} }
+  match Point(1, 2) { Point(1, y) => print(y), Point(x, 2) => print(x) }
+  match s { x => {}, Empty | Circle(_) => {} }
+  match s {}
+  if let q = s { print(q); }
+}

@@ -15,6 +15,7 @@
 // which fits everywhere, so nobody hears about the same mistake twice.
 #pragma once
 
+#include <algorithm>
 #include <deque>
 #include <format>
 #include <map>
@@ -24,6 +25,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "check/decision.h"
 #include "diagnostics.h"
 #include "syntax/syntax.h"
 #include "tree.h"
@@ -40,36 +42,47 @@ class Checker {
   Block check(syntax::Block program, Diagnostics& diagnostics);
 
   using Scope = std::unordered_map<std::string, Symbol*>;
-  using Structs = std::unordered_map<std::string, const Type*>;
-  using Generics = std::unordered_map<std::string, int>;  // numbers in generics_
+  // What a call can name: a generic function, a struct, or a variant of an enum.
+  struct Callee {
+    int declaration;  // its number in declarations_
+    int variant = 0;
+  };
 
   // The names known at the top level. Saving and restoring them undoes a
   // program that failed to compile.
   struct Names {
-    Scope variables;
-    Structs structs;
-    Generics generics;
+    Scope variables;  // and functions
+    std::unordered_map<std::string, int> types;      // the numbers of structs and enums
+    std::unordered_map<std::string, int> functions;  // the numbers of generic functions
+    std::unordered_map<std::string, std::vector<Callee>> variants;
   };
   const Names& names() const { return names_; }
   void restore(Names names) { names_ = std::move(names); }
 
+  // Checks declarations that every program can use, and that it can replace.
+  void addPrelude(syntax::Block program, Diagnostics& diagnostics);
+
  private:
   using Types = std::vector<const Type*>;
 
-  // A generic function or struct. A call takes values of the types `takes` and gives
-  // a value of the type `gives`, both written with the type parameters.
-  struct Generic {
+  // A struct, an enum or a generic function. Without type parameters it has one copy,
+  // for the empty list of type arguments.
+  struct Declaration {
     std::string name;
     Loc loc;
-    Types params;                                  // Kind::Parameter
-    const syntax::Function* function = nullptr;    // either this
-    const syntax::StructStmt* structure = nullptr;  // or this
-    Types takes = {};
+    Types params;  // Kind::Parameter
+    // It is one of these.
+    const syntax::Function* function = nullptr;
+    const syntax::StructStmt* structure = nullptr;
+    const syntax::EnumStmt* enumeration = nullptr;
+    // What a call takes and gives, written with the type parameters. An enum has a list
+    // for each variant, the others have one.
+    std::vector<Types> takes = {};
     const Type* gives = nullptr;
     // What was declared at that point. A later copy must not see anything newer.
     std::shared_ptr<const Names> names = {};
-    std::map<Types, Symbol*> functions = {};       // the copies, by type arguments
-    std::map<Types, const Type*> structs = {};
+    std::map<Types, Symbol*> functions = {};  // the copies, by type arguments
+    std::map<Types, const Type*> types = {};
     bool isEndless = false;  // needs copies without end, which has been reported
   };
 
@@ -87,8 +100,7 @@ class Checker {
   ExprPtr fail(const syntax::Expr& e, Diagnostic diagnostic);
 
   // Declarations (declarations.cpp)
-  void declareStructs(const syntax::Block& program);
-  void declareFields(const std::vector<syntax::Param>& fields, Type& type);
+  void declareTypes(const syntax::Block& program);
   void declareConstants(const syntax::Block& program);
   void declareConstant(const syntax::ConstStmt& decl);
   void declareFunctions(const syntax::Block& program);
@@ -98,28 +110,38 @@ class Checker {
   Symbol* lookup(const std::string& name);
   std::shared_ptr<const Names> namesSoFar();
   ExprPtr undefined(const syntax::Expr& e, const std::string& name);
-  const Loc* placeOfType(const std::string& name) const;
+
+  // Types (types.cpp)
+  const Declaration* typeNamed(const std::string& name) const;
+  void declareFields(const std::vector<syntax::Param>& fields, Type& type);
+  void declareVariants(const std::vector<syntax::EnumStmt::Variant>& variants, Type& type);
+  const Type* typeCopy(int number, const Types& args, Loc loc);
   const Type* resolve(const syntax::Type& syntax);
   const Type* resolveNamed(const syntax::Type& syntax);
   Types resolve(const std::vector<syntax::Type>& types);
   const Type* signature(const syntax::Function& fn);
 
-  // Generic declarations and their copies (generics.cpp)
-  int declareGeneric(const syntax::Ident& name, const std::vector<syntax::Ident>& typeParams);
+  // Declarations with type parameters and their copies (generics.cpp)
+  int newDeclaration(const syntax::Ident& name, const std::vector<syntax::Ident>& typeParams);
   void declareGenericFunction(const syntax::Function& fn);
   Block copies();
-  bool acceptsTypeArguments(Generic& generic, const Types& args, Loc loc);
-  const Type* structCopy(int number, const Types& args, Loc loc);
+  bool acceptsTypeArguments(Declaration& decl, const Types& args, Loc loc);
   Symbol* functionCopy(int number, const Types& args, Loc loc);
-  const Type* substitute(const Type* type, const Generic& generic, const Types& args);
-  bool match(const Type* pattern, const Type* type, const Generic& generic, Types& args);
-  std::optional<Types> writtenArguments(const Generic& generic, const syntax::Name& n, Loc loc);
-  bool needsExpectedType(const syntax::Expr& e) const;
-  ExprPtr unclear(const Generic& generic, const Types& args, const syntax::Expr& e);
-  ExprPtr genericCall(int number, const syntax::Call& call, const syntax::Expr& e,
-                      const Type* expected);
-  ExprPtr genericValue(int number, const syntax::Name& n, const syntax::Expr& e,
-                       const Type* expected);
+  const Type* substitute(const Type* type, const Declaration& decl, const Types& args);
+  bool match(const Type* pattern, const Type* type, const Declaration& decl, Types& args);
+
+  // Calls of declarations, and which copy they need (inference.cpp)
+  std::optional<Callee> calleeOf(const syntax::Expr& e, const Type* expected);
+  std::optional<Callee> variantNamed(const syntax::Expr& e, const std::string& name,
+                                     const Type* expected);
+  std::optional<Callee> variantOf(int number, const syntax::Ident& name);
+  const std::string& nameOf(Callee callee) const;
+  bool needsExpectedType(const syntax::Expr& e);
+  std::optional<Types> writtenArguments(const Declaration& decl, const syntax::Expr& e);
+  ExprPtr unclear(Callee callee, const Types& args, const syntax::Expr& e);
+  ExprPtr callOf(Callee callee, const syntax::Expr& name, const std::vector<syntax::ExprPtr>& args,
+                 const syntax::Expr& e, const Type* expected);
+  ExprPtr valueOf(Callee callee, const syntax::Expr& e, const Type* expected);
 
   // Statements (statements.cpp)
   // `returnType` is null in a lambda whose result says what it is.
@@ -144,7 +166,32 @@ class Checker {
   StmtNode check(const syntax::ContinueStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::FnStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::StructStmt& n, const syntax::Stmt& s);
+  StmtNode check(const syntax::EnumStmt& n, const syntax::Stmt& s);
+  StmtNode check(const syntax::IfLetStmt& n, const syntax::Stmt& s);
+  StmtNode check(const syntax::WhileLetStmt& n, const syntax::Stmt& s);
+  StmtNode check(const syntax::LetElseStmt& n, const syntax::Stmt& s);
   bool canAssign(const Expr& target, Loc loc);
+
+  // Match and patterns (match.cpp, patterns.cpp, lower_match.cpp)
+  struct Arm {
+    Pattern pattern;
+    const syntax::Expr* guardSyntax = nullptr;
+    Scope variables = {};  // of the pattern
+    ExprPtr guard = {};
+    Block body = {};
+    bool canComplete = false;  // whether the body can reach its end
+    bool isDeclared = false;   // the variables exist before the match, as in let ... else
+  };
+  Arm startArm(const syntax::Pattern& pattern, const Type* type);
+  Pattern check(const syntax::Pattern& p, const Type* type, bool canDeclare = true);
+  Pattern checkVariant(const syntax::Pattern& p, const Type* type, bool canDeclare);
+  Pattern checkLiteral(const syntax::Expr& e, const Type* type, Loc loc);
+  ExprPtr matchValue(const syntax::Match& n, const syntax::Expr& e, const Type* expected,
+                     bool isStatement);
+  Block matchPattern(const syntax::Pattern& pattern, const syntax::Expr& value,
+                     const syntax::Block& body, Block otherwise);
+  Block lower(ExprPtr subject, std::vector<Arm> arms, Loc loc, bool isMatch);
+  void reportCoverage(const DecisionBuilder& builder, Loc loc, bool isMatch);
 
   // Expressions (expressions.cpp). `expected` is the type that the surroundings
   // ask for, or null. It is a hint: the caller compares the types.
@@ -167,6 +214,8 @@ class Checker {
   ExprPtr infer(const syntax::ArrayLit& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::ArrayFill& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::Lambda& n, const syntax::Expr& e, const Type* expected);
+  ExprPtr infer(const syntax::Match& n, const syntax::Expr& e, const Type* expected);
+  ExprPtr infer(const syntax::Try& n, const syntax::Expr& e, const Type* expected);
   const Type* binaryType(BinaryOp op, const Type* left, const Type* right, Loc loc);
 
   // Calls (calls.cpp)
@@ -190,7 +239,10 @@ class Checker {
   std::unordered_map<const syntax::Function*, Symbol*> functions_;
 
   std::deque<syntax::Block> programs_;
-  std::deque<Generic> generics_;
+  std::deque<Declaration> declarations_;
+  int preludeFile_ = -1;
+  // Option and Result from the prelude, or -1.
+  int option_ = -1, result_ = -1;
   TypeNames typeNames_;
   // The copies of functions whose bodies are still to be checked.
   struct Copy { int number; Types args; Symbol* symbol; };
@@ -213,12 +265,18 @@ inline bool fits(const Type* got, const Type* want) {
   return got == want || got->hasError || want->hasError;
 }
 
+inline bool contains(const std::vector<const Type*>& types, const Type* type) {
+  return std::ranges::find(types, type) != types.end();
+}
+
 inline ExprPtr makeExpr(const syntax::Expr& e, const Type* type, ExprNode node) {
   return std::make_unique<Expr>(Expr{e.loc, e.range, type, std::move(node)});
 }
 
 // The help line for a value of type `got` where `want` is needed, or "".
 std::string conversionHelp(const Type* want, const Type* got);
+// "Pair<int, bool>", or just the name if there are no arguments
+std::string withArguments(const std::string& name, const std::vector<const Type*>& args);
 // "1 argument", "2 arguments"
 inline std::string count(size_t number, std::string_view what) {
   return std::format("{} {}{}", number, what, number == 1 ? "" : "s");
