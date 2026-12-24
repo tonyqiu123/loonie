@@ -1,0 +1,6 @@
+fn half(n: int) -> int {
+  assert(n % 2 == 0);
+  return n / 2;
+}
+print(half(4));
+print(half(half(6)));

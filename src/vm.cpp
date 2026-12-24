@@ -11,7 +11,8 @@ VM::VM(const Program& program, std::ostream& out, Heap::Options heapOptions)
       out_(out),
       stack_(std::make_unique<Value[]>(kStackSize)),
       frames_(kMaxFrames),
-      heap_([this] { markRoots(); }, heapOptions) {}
+      heap_([this] { markRoots(); }, heapOptions),
+      library_{heap_} {}
 
 void VM::run(const Proto& script) {
   globals_.resize(program_.globals.size());
@@ -259,6 +260,13 @@ next:
     *frame = {callee, calleeClosure, callee->code.data(), registers, in.a()};
     pc = frame->pc;
     r = registers;
+    NEXT;
+  }
+  OP(CALL_LIBRARY) : {
+    SAVE_PC();
+    Value args[kMaxLibraryArguments];
+    pc = copyArgs(pc, in.c(), r, args);
+    A = libraryFunctions()[in.b()].run(library_, args);
     NEXT;
   }
   OP(RETURN) : {

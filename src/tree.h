@@ -61,7 +61,7 @@ struct EnumLit { int variant; std::vector<ExprPtr> args; };
 // A declared variable or function. The checker owns the symbols and links every
 // Name to one; later passes never look names up again.
 struct Symbol {
-  enum class Kind { Variable, LoopVariable, Constant, Function, Generic };
+  enum class Kind { Variable, LoopVariable, Constant, Function, Generic, Library };
 
   std::string name;
   const Type* type = nullptr;
@@ -75,6 +75,7 @@ struct Symbol {
   // The value of a `const`, set by the checker, which also puts it in place of every
   // use. The optimizer sets it for a variable that always holds this literal.
   std::variant<std::monostate, IntLit, FloatLit, BoolLit, StringLit> constant;
+  int library = -1;  // for Kind::Library, the place in libraryFunctions()
 
   // Set by the compiler: where the value lives.
   bool global = false;
@@ -101,12 +102,14 @@ struct BlockExpr { Block stmts; ExprPtr value; };
 struct Call {
   // Value calls a closure. TopLevelFunction needs none, and its callee is a Name.
   // Struct makes an instance of the expression's type; the arguments are the fields.
-  enum class Target { Value, TopLevelFunction, Builtin, Struct };
+  // Library is a function in libraryFunctions().
+  enum class Target { Value, TopLevelFunction, Builtin, Struct, Library };
 
   Target target;
-  ExprPtr callee;  // null for Builtin and Struct
+  ExprPtr callee;  // null for the last three
   std::vector<ExprPtr> args;
   Builtin builtin = Builtin::Print;
+  int library = -1;
 };
 
 using ExprNode = std::variant<IntLit, FloatLit, BoolLit, StringLit, NilLit, EnumLit, Name, Unary,

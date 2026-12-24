@@ -2,6 +2,8 @@
 
 #include <format>
 
+#include "library.h"
+
 namespace loonie {
 
 std::string_view opName(Op op) {
@@ -59,6 +61,10 @@ InstrText describe(const Proto& proto, size_t index, const Program& program) {
       case 'F':
         text = std::format("f{}", in.bx());
         note = program.functions[in.bx()]->name;
+        break;
+      case 'l':
+        text = std::to_string(value);
+        note = libraryFunctions()[value].name;
         break;
       case 'L':
       case 'J': text = std::format("-> {}", static_cast<int>(index) + 1 + in.distance()); break;

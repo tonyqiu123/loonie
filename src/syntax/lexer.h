@@ -28,6 +28,7 @@ namespace loonie {
   X(Let, "let")                  \
   X(Const, "const")              \
   X(Fn, "fn")                    \
+  X(Extern, "extern")            \
   X(Struct, "struct")            \
   X(Enum, "enum")                \
   X(Impl, "impl")                \

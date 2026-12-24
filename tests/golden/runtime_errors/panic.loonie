@@ -1,0 +1,19 @@
+enum Shape { Circle(float), Square(float), Line }
+// An arm that ends in panic needs no value.
+fn area(shape: Shape) -> float {
+  return match shape {
+    Line => panic("a line has no area"),
+    Square(side) => side * side,
+    Circle(r) => 3.0 * r * r,
+  };
+}
+// Nothing comes after a panic, so no return is missing.
+fn first(items: [int]) -> int {
+  for x in items { return x; }
+  panic("no items in " + str(items));
+}
+assert(first([4, 5]) == 4);
+assert(len("") == 0);
+print(area(Square(2.0)));
+let shapes = [Circle(1.0), Line];
+for shape in shapes { print(area(shape)); }

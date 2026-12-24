@@ -26,6 +26,7 @@ namespace loonie {
 //   K  constant index (16 bits)           I  signed integer (16 bits)
 //   G  global index (16 bits)             F  function index (16 bits)
 //   L  jump distance (16 bits)            J  jump distance (24 bits)
+//   l  library function (8 bits)
 //
 // The disassembler and the peephole pass both read these strings.
 #define LOONIE_OPCODES(X)                                                      \
@@ -86,6 +87,7 @@ namespace loonie {
   X(FOR_LOOP, "rr") /* add 1 to a; if a < b run the JUMP in the next word */   \
   X(CALL, "wr") /* call the closure in b; the arguments follow in ARGS words */\
   X(CALL_FN, "wF") /* call a top-level function without a closure */           \
+  X(CALL_LIBRARY, "wlu") /* call b with c arguments, in ARGS words as well */ \
   X(ARGS, "rrr") /* up to three argument registers of the call before it */    \
   X(RETURN, "r")                                                               \
   X(RETURN_VOID, "")                                                           \

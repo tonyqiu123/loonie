@@ -76,6 +76,7 @@ class Parser {
   StmtPtr whileStatement();
   StmtPtr forStatement();
   StmtPtr functionStatement();
+  StmtPtr externStatement();
   StmtPtr structStatement();
   StmtPtr enumStatement();
   StmtPtr implStatement();
@@ -93,7 +94,7 @@ class Parser {
 
   // Functions and types
   std::vector<Param> parameters(Tok close, bool typesOptional = false);
-  enum class FunctionKind { Plain, Lambda, InImpl, InInterface };
+  enum class FunctionKind { Plain, Lambda, InImpl, InInterface, Extern };
   std::unique_ptr<Function> function(Ident name, FunctionKind kind);
   std::vector<TypeParam> typeParameters();
   bool atTypeArguments() const;

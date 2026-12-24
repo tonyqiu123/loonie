@@ -149,6 +149,8 @@ class Generator:
         def value():
             if self.can_break and self.rng.random() < 0.1:
                 return self.rng.choice(["break", "continue"])
+            if self.rng.random() < 0.02:
+                return f"panic({self.expr('string', 1)})"
             return self.expr(type_, depth)
         # The last value says what the type is, even if all others leave.
         arms = self.arms(subject, value)
@@ -302,7 +304,7 @@ class Generator:
         r = self.rng
         kind = r.choice(["let", "let", "assign", "assign", "compound", "if", "for", "while", "each", "print",
                          "const", "push", "item", "field", "block", "local", "leave", "match", "match",
-                         "if let", "while let", "let else", "early"])
+                         "if let", "while let", "let else", "early", "assert"])
         depth = r.randint(1, 3)
         if kind in ("for", "while", "each", "while let") and self.loops >= 2:
             kind = "print"
@@ -334,6 +336,8 @@ class Generator:
             body = self.block(1, 3, loop=True)
             self.scopes.pop()
             return f"for {', '.join(n for n, _, _ in names)} in {items} {{ {body} }}"
+        if kind == "assert":  # fails now and then
+            return f"assert({' || '.join(self.expr('bool', 1) for _ in range(4))});"
         if kind == "const":
             type_ = r.choice(["int", "float", "bool", "char", "string"])
             name = self.fresh("C")

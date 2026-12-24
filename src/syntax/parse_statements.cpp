@@ -28,6 +28,7 @@ bool startsStatement(Tok kind) {
     case Tok::Let:
     case Tok::Const:
     case Tok::Fn:
+    case Tok::Extern:
     case Tok::Struct:
     case Tok::Enum:
     case Tok::Impl:
@@ -215,6 +216,9 @@ StmtPtr Parser::statement(bool topLevel) {
     case Tok::Interface:
       if (!topLevel) failBelowTopLevel("an interface");
       return interfaceStatement();
+    case Tok::Extern:
+      if (!topLevel) failBelowTopLevel("an external function");
+      return externStatement();
     case Tok::Fn:
       if (peek(1).kind != Tok::Identifier) return expressionStatement();
       if (!topLevel && peek(2).kind == Tok::Less) {

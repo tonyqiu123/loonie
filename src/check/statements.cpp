@@ -73,7 +73,7 @@ Block Checker::statements(const syntax::Block& stmts) {
     if (std::holds_alternative<syntax::InterfaceStmt>(stmt->node)) continue;
     if (std::holds_alternative<syntax::ConstStmt>(stmt->node)) continue;
     const auto* fn = std::get_if<syntax::FnStmt>(&stmt->node);
-    if (fn && !fn->function->typeParams.empty()) continue;
+    if (fn && (fn->function->isExtern || !fn->function->typeParams.empty())) continue;
     result.push_back(std::make_unique<Stmt>(Stmt{stmt->loc, stmt->range, std::move(node)}));
   }
   return result;
@@ -307,6 +307,7 @@ StmtNode Checker::check(const syntax::ContinueStmt&, const syntax::Stmt& s) {
 
 StmtNode Checker::check(const syntax::FnStmt& n, const syntax::Stmt&) {
   const syntax::Function& fn = *n.function;
+  if (fn.isExtern) return BlockStmt{};
   if (!fn.typeParams.empty()) {
     checkBody(declarations_[declared_.at(&fn)]);
     return BlockStmt{};
