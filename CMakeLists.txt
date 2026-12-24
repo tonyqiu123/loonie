@@ -32,8 +32,9 @@ add_library(loonie_core STATIC
   src/heap.cpp src/vm.cpp src/session.cpp
   src/ir/dominators.cpp src/ir/ir.cpp src/ir/loops.cpp src/ir/lower.cpp src/ir/print.cpp
   src/ir/verify.cpp
-  src/native/arm64.cpp src/native/build.cpp src/native/emit.cpp src/native/intervals.cpp
-  src/native/layout.cpp src/native/mir.cpp src/native/regalloc.cpp src/native/select.cpp
+  src/native/arm64.cpp src/native/build.cpp src/native/emit.cpp src/native/emitter.cpp
+  src/native/intervals.cpp src/native/layout.cpp src/native/mir.cpp src/native/regalloc.cpp
+  src/native/select.cpp src/native/x64.cpp
   src/opt/cfg.cpp src/opt/checks.cpp src/opt/dce.cpp src/opt/evaluate.cpp src/opt/facts.cpp
   src/opt/gvn.cpp src/opt/inline.cpp src/opt/licm.cpp src/opt/mem2reg.cpp
   src/opt/memory.cpp src/opt/pipeline.cpp src/opt/rewrite.cpp src/opt/sccp.cpp
@@ -103,9 +104,9 @@ function(add_golden_test program)
   endforeach()
 endfunction()
 
-# The native back end writes arm64 code. few-registers leaves the register allocator
+# Compiled programs. few-registers leaves the register allocator
 # so little that it has to move values to the stack all the time.
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64|x86_64|AMD64")
   set(native_modes native native-no-opt native-gc-stress native-few-registers)
 endif()
 

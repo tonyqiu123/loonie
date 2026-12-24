@@ -52,7 +52,10 @@ class Allocator {
         for (Reg arg : phi.args) link(phi.def, arg);
       }
       for (const MInstr& instr : block.instrs) {
-        if (instr.op == MOp::Move) link(instr.def, instr.a);
+        bool same = instr.op == MOp::Move ||
+                    (target_.resultIsFirstOperand && instr.def != kNoReg && instr.a != kNoReg &&
+                     function_.floatRegister(instr.def) == function_.floatRegister(instr.a));
+        if (same) link(instr.def, instr.a);
       }
     }
   }

@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 #include "native/emit.h"
+#include "native/emitter.h"
 
 namespace loonie::native {
 namespace {
@@ -63,65 +64,14 @@ std::string name(Reg reg) {
   return reg >= kFirstFloat ? std::format("d{}", reg - kFirstFloat) : std::format("x{}", reg);
 }
 
-class Emitter {
+class Arm64Emitter : public Emitter {
  public:
-  Emitter(const MFunction& function, const Target& target)
-      : function_(function), target_(target) {}
-
-  std::vector<ir::Line> run() {
-    layOutFrame();
-    findJumpTargets();
-    label(target_.symbolPrefix() + function_.symbol);
-    prologue();
-    for (size_t b = 0; b < function_.blocks.size(); ++b) {
-      if (isSkipped(static_cast<int>(b))) continue;
-      label(blockLabel(static_cast<int>(b)));
-      next_ = static_cast<int>(b) + 1;
-      while (next_ < static_cast<int>(function_.blocks.size()) && isSkipped(next_)) ++next_;
-      for (const MInstr& instr : function_.blocks[b].instrs) {
-        if (instr.position >= 0) loc_ = function_.positions[instr.position].loc;
-        emit(instr);
-        loc_ = {};
-      }
-    }
-    for (const MInstr* guard : guards_) failure(*guard);
-    return std::move(lines_);
-  }
+  using Emitter::Emitter;
 
  private:
-  template <typename... Args>
-  void line(std::format_string<Args...> text, Args&&... args) {
-    lines_.push_back({"  " + std::format(text, std::forward<Args>(args)...), loc_});
-  }
-  void label(const std::string& name) { lines_.push_back({name + ":", {}}); }
-
-  std::string local(std::string_view kind, int number) const {
-    return std::format("{}{}_{}_{}", target_.system == Target::System::MacOS ? "L" : ".L", kind,
-                       function_.source->index, number);
-  }
-  std::string blockLabel(int block) const { return local("block", block); }
-
   // --- Frame ---
 
-  // From high to low addresses:
-  //
-  //   arguments that did not fit in registers (in the caller's frame)
-  //   return address, caller's frame pointer   <- x29
-  //   saved registers
-  //   stack slots
-  //   arguments for calls                      <- sp
-  void layOutFrame() {
-    for (Reg reg : target_.allocatable) {
-      if (function_.savedRegisters & maskOf(reg)) saved_.push_back(reg);
-    }
-    int words = function_.outgoingWords + function_.slotCount + static_cast<int>(saved_.size());
-    frameBytes_ = (words * 8 + 15) & ~15;  // sp stays a multiple of 16
-  }
-
-  int64_t slotOffset(int64_t slot) const { return (function_.outgoingWords + slot) * 8; }
-  int64_t savedOffset(size_t i) const { return slotOffset(function_.slotCount) + 8 * i; }
-
-  void prologue() {
+  void prologue() override {
     line("stp x29, x30, [sp, #-16]!");
     line("mov x29, sp");
     // Touch every page on the way down, so that a large frame cannot jump over the
@@ -147,34 +97,6 @@ class Emitter {
     if (offset <= 32760) return line("{} {}, [sp, #{}]", op, name(reg), offset);
     immediate(kHelper, offset);
     line("{} {}, [sp, x{}]", op, name(reg), kHelper);
-  }
-
-  // --- Blocks ---
-
-  bool isOnlyJump(int block) const {
-    const auto& instrs = function_.blocks[block].instrs;
-    return instrs.size() == 1 && instrs[0].op == MOp::Jump;
-  }
-
-  // Jumps to a block that only jumps on go straight to its target.
-  void findJumpTargets() {
-    int count = static_cast<int>(function_.blocks.size());
-    finalTarget_.resize(count);
-    for (int b = 0; b < count; ++b) {
-      int target = b;
-      // The limit is for `while true {}`, which jumps in circles.
-      for (int steps = 0; steps < count && isOnlyJump(target); ++steps) {
-        target = function_.blocks[target].instrs[0].target;
-      }
-      finalTarget_[b] = target;
-    }
-  }
-
-  bool isSkipped(int block) const { return block != 0 && finalTarget_[block] != block; }
-
-  void jump(int block) {
-    block = finalTarget_[block];
-    if (block != next_) line("b {}", blockLabel(block));
   }
 
   // --- Instructions ---
@@ -234,17 +156,18 @@ class Emitter {
     }
   }
 
-  // Compares and jumps if `cond` holds.
-  void branchIf(Cond cond, const MInstr& instr, const std::string& target) {
+  void jumpTo(const std::string& label) override { line("b {}", label); }
+
+  void branchIf(Cond cond, const MInstr& instr, const std::string& label) override {
     bool zeroTest = instr.b == kNoReg && instr.imm == 0;
     if (zeroTest && (cond == Cond::Equal || cond == Cond::NotEqual)) {
-      return line("{} {}, {}", cond == Cond::Equal ? "cbz" : "cbnz", name(instr.a), target);
+      return line("{} {}, {}", cond == Cond::Equal ? "cbz" : "cbnz", name(instr.a), label);
     }
     compare(instr);
-    line("b.{} {}", condition(cond), target);
+    line("b.{} {}", condition(cond), label);
   }
 
-  void emit(const MInstr& instr) {
+  void emit(const MInstr& instr) override {
     switch (instr.op) {
       case MOp::Move: return two(instr.def >= kFirstFloat ? "fmov" : "mov", instr);
       case MOp::MoveImm: return moveImmediate(instr);
@@ -294,26 +217,13 @@ class Emitter {
         return line("ldr {}, [x29, #{}]", name(instr.def), 16 + 8 * instr.imm);
       case MOp::StoreOutgoing: return memory("str", instr.a, 8 * instr.imm);
       case MOp::Call:
-        if (instr.a != kNoReg) {
-          line("blr {}", name(instr.a));
-        } else {
-          line("bl {}{}", target_.symbolPrefix(), instr.symbol);
-        }
-        return label(siteLabel(function_, instr.position, target_));
-      case MOp::Guard:
-        guards_.push_back(&instr);
-        return branchIf(negate(instr.cond), instr, local("fail", instr.position));
-      case MOp::Jump: return jump(instr.target);
-      case MOp::Branch: {
-        int yes = finalTarget_[instr.target];
-        int no = finalTarget_[instr.otherwise];
-        if (yes == no) return jump(yes);
-        if (yes == next_) return branchIf(negate(instr.cond), instr, blockLabel(no));
-        branchIf(instr.cond, instr, blockLabel(yes));
-        return jump(no);
-      }
+        if (instr.a != kNoReg) return line("blr {}", name(instr.a));
+        return line("bl {}{}", target_.symbolPrefix(), instr.symbol);
       case MOp::Return: return epilogue();
       case MOp::Trap: return line("brk #1");
+      case MOp::Guard:
+      case MOp::Jump:
+      case MOp::Branch: return;  // see Emitter
     }
   }
 
@@ -340,10 +250,7 @@ class Emitter {
     }
   }
 
-  // The cold end of a guard, behind the function: report the error.
-  void failure(const MInstr& guard) {
-    loc_ = function_.positions[guard.position].loc;
-    label(local("fail", guard.position));
+  void fail(const MInstr& guard) override {
     const runtime::FnInfo& fn = runtime::info(guard.fail);
     if (fn.params == "f") {
       line("fmov d0, {}", name(guard.a));
@@ -358,18 +265,7 @@ class Emitter {
       line("mov x0, x{}", kHelper);
     }
     line("bl {}{}", target_.symbolPrefix(), fn.symbol);
-    label(siteLabel(function_, guard.position, target_));
   }
-
-  const MFunction& function_;
-  const Target& target_;
-  std::vector<ir::Line> lines_;
-  Loc loc_;
-  std::vector<Reg> saved_;
-  int64_t frameBytes_ = 0;
-  std::vector<int> finalTarget_;
-  int next_ = 0;  // the block that comes right behind the current one
-  std::vector<const MInstr*> guards_;
 };
 
 }  // namespace
@@ -381,7 +277,7 @@ const Target& arm64(Target::System system) {
 }
 
 std::vector<ir::Line> emitArm64(const MFunction& function, const Target& target) {
-  return Emitter(function, target).run();
+  return Arm64Emitter(function, target).run();
 }
 
 }  // namespace loonie::native

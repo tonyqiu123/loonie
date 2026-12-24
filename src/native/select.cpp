@@ -252,12 +252,32 @@ class Selector {
     emit(std::move(out));
   }
 
+  void divide(MOp op, const Instr& instr) {
+    const Instr* divisor = instr.args[1];
+    MInstr out{.op = op, .divisorIsNotMinusOne = divisor->isConst() && divisor->imm != -1};
+    out.b = reg(divisor);
+    const auto& [dividend, remainder] = target_.division;
+    if (dividend == kNoReg) {
+      out.a = reg(instr.args[0]);
+      out.def = define(&instr);
+      emit(std::move(out));
+      return;
+    }
+    moveTo(dividend, instr.args[0]);
+    out.uses = maskOf(dividend);
+    out.clobbers = maskOf(dividend) | maskOf(remainder);
+    emit(std::move(out));
+    emit({.op = MOp::Move, .def = define(&instr), .a = op == MOp::Div ? dividend : remainder});
+  }
+
   // Both processors use only the low 6 bits of a count in a register.
   void shift(MOp op, const Instr& instr) {
     const Instr* count = instr.args[1];
     MInstr out{.op = op, .def = define(&instr), .a = reg(instr.args[0])};
     if (count->isConst()) {
       out.imm = count->imm & 63;
+    } else if (target_.shiftCount != kNoReg) {
+      moveTo(out.b = target_.shiftCount, count);
     } else {
       out.b = reg(count);
     }
@@ -306,8 +326,8 @@ class Selector {
       case Op::Add: return binary(MOp::Add, instr);
       case Op::Sub: return binary(MOp::Sub, instr);
       case Op::Mul: return binary(MOp::Mul, instr);
-      case Op::Div: return binary(MOp::Div, instr);
-      case Op::Mod: return binary(MOp::Mod, instr);
+      case Op::Div: return divide(MOp::Div, instr);
+      case Op::Mod: return divide(MOp::Mod, instr);
       case Op::And: return binary(MOp::And, instr);
       case Op::Or: return binary(MOp::Or, instr);
       case Op::Xor: return binary(MOp::Xor, instr);

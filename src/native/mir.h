@@ -38,7 +38,7 @@ enum class MOp : uint8_t {
   Move,         // def = a. Both general or both float
   MoveImm,      // def = imm. A float register gets the bits of a double
   Address,      // def = address of `symbol`
-  Add, Sub, Mul, Div, Mod,        // def = a op (b or imm)
+  Add, Sub, Mul, Div, Mod,        // def = a op (b or imm). See Target::division
   And, Or, Xor, Shl, Sar, Shr,
   Neg, Not,                       // Not is for bools: def = a ^ 1
   FAdd, FSub, FMul, FDiv, FNeg, FSqrt,
@@ -86,6 +86,8 @@ struct MInstr {
   RegMask uses = 0;      // real registers that hold the arguments
   RegMask clobbers = 0;  // real registers that lose their value
   bool collects = false;  // needs a stack map
+
+  bool divisorIsNotMinusOne = false;  // Div and Mod only
 
   int position = -1;     // index into MFunction::positions, for calls and guards
   int stackMap = -1;     // index into MFunction::stackMaps, set by the register allocator
@@ -151,6 +153,13 @@ struct Target {
   std::array<Reg, 3> scratch;
   std::array<Reg, 2> floatScratch;
 
+  // Some processors want certain operands in certain registers. kNoReg: any will do.
+  // A division leaves its two results in `dividend` and `remainder`.
+  struct { Reg dividend = kNoReg, remainder = kNoReg; } division;
+  Reg shiftCount = kNoReg;
+  // Instructions overwrite their first operand, so the two should share a register.
+  bool resultIsFirstOperand = false;
+
   // Can `imm` be the second operand of this instruction?
   bool fitsImmediate(MOp op, int64_t imm) const;
   // The same processor with only two registers of each kind that a call destroys and
@@ -160,5 +169,6 @@ struct Target {
 };
 
 const Target& arm64(Target::System system);
+const Target& x64(Target::System system);
 
 }  // namespace loonie::native

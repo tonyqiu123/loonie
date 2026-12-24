@@ -1,6 +1,24 @@
 #include "native/mir.h"
 
+#include <bit>
+
 namespace loonie::native {
+namespace {
+
+// What arm64 can encode as the operand of and, orr and eor: a pattern of 2, 4, ... 64
+// bits that is repeated to fill the register, and that is a single run of ones when
+// seen as a circle.
+bool isRepeatedRunOfOnes(int64_t value) {
+  auto bits = static_cast<uint64_t>(value);
+  if (bits == 0 || ~bits == 0) return false;
+  int size = 64;
+  while (size > 2 && bits == std::rotr(bits, size / 2)) size /= 2;
+  // The number of places where a one follows a zero, in all copies of the pattern.
+  return std::popcount(bits & ~std::rotl(bits, 1)) == 64 / size;
+}
+
+}  // namespace
+
 
 Cond negate(Cond cond) {
   switch (cond) {
@@ -23,15 +41,18 @@ Cond negate(Cond cond) {
 }
 
 bool Target::fitsImmediate(MOp op, int64_t imm) const {
+  bool isX64 = arch == Arch::X64;
+  bool fits32 = imm > INT32_MIN && imm <= INT32_MAX;
   switch (op) {
     case MOp::Add:
     case MOp::Sub:
-    case MOp::Set: return imm > -4096 && imm < 4096;
+    case MOp::Set: return isX64 ? fits32 : imm > -4096 && imm < 4096;
+    case MOp::Mul: return isX64 && fits32;
+    case MOp::And:
+    case MOp::Or:
+    case MOp::Xor: return isX64 ? fits32 : isRepeatedRunOfOnes(imm);
     case MOp::Load:
-    case MOp::Store: return imm >= 0 && imm <= 32760 && imm % 8 == 0;
-    case MOp::Shl:
-    case MOp::Sar:
-    case MOp::Shr: return imm >= 0 && imm < 64;
+    case MOp::Store: return isX64 ? fits32 : imm >= 0 && imm <= 32760 && imm % 8 == 0;
     default: return false;
   }
 }

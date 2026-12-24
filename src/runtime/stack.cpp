@@ -36,37 +36,48 @@ char* region = nullptr;  // red zone, yellow zone, stack
 
 // The registers at the moment of the signal.
 struct State {
-  uintptr_t pc, frame, link;
-  bool atFirstInstruction;  // of a compiled function, which has not made its frame yet
+  uintptr_t pc, frame;
+  // The place that called a function which has not made its frame yet, or 0.
+  uintptr_t caller = 0;
 };
 
+#if defined(__x86_64__)
 State stateOf(const ucontext_t& context) {
-  State state = {};
-#if defined(__x86_64__)
-  const auto& registers = context.uc_mcontext.gregs;
-  state.pc = registers[REG_RIP];
-  state.frame = registers[REG_RBP];
-  state.link = *reinterpret_cast<const uintptr_t*>(registers[REG_RSP]);
-#elif defined(__APPLE__)
+#if defined(__APPLE__)
   const auto& registers = context.uc_mcontext->__ss;
-  state.pc = registers.__pc;
-  state.frame = registers.__fp;
-  state.link = registers.__lr;
+  State state = {registers.__rip, registers.__rbp};
+  uintptr_t top = registers.__rsp;
 #else
-  const auto& registers = context.uc_mcontext;
-  state.pc = registers.pc;
-  state.frame = registers.regs[29];
-  state.link = registers.regs[30];
+  const auto& registers = context.uc_mcontext.gregs;
+  State state = {static_cast<uintptr_t>(registers[REG_RIP]),
+                 static_cast<uintptr_t>(registers[REG_RBP])};
+  uintptr_t top = registers[REG_RSP];
 #endif
-#if defined(__x86_64__)
-  // push rbp
-  state.atFirstInstruction = *reinterpret_cast<const uint8_t*>(state.pc) == 0x55;
-#else
-  // stp x29, x30, [sp, #-16]!
-  state.atFirstInstruction = *reinterpret_cast<const uint32_t*>(state.pc) == 0xa9bf7bfd;
-#endif
+  const auto* code = reinterpret_cast<const uint8_t*>(state.pc);
+  // Either the call itself fails, when it pushes the return address, or the first
+  // instruction of the callee, `push rbp`.
+  if (code[0] == 0x55) state.caller = *reinterpret_cast<const uintptr_t*>(top);
+  if (code[0] == 0xe8) state.caller = state.pc + 5;                     // call function
+  if (code[0] == 0xff) state.caller = state.pc + 2;                     // call register
+  if (code[0] == 0x41 && code[1] == 0xff) state.caller = state.pc + 3;  // the same, r8 to r15
   return state;
 }
+#else
+State stateOf(const ucontext_t& context) {
+#if defined(__APPLE__)
+  const auto& registers = context.uc_mcontext->__ss;
+  State state = {registers.__pc, registers.__fp};
+  uintptr_t link = registers.__lr;
+#else
+  const auto& registers = context.uc_mcontext;
+  State state = {registers.pc, registers.regs[29]};
+  uintptr_t link = registers.regs[30];
+#endif
+  // The first instruction of a function: stp x29, x30, [sp, #-16]!
+  if (*reinterpret_cast<const uint32_t*>(state.pc) == 0xa9bf7bfd) state.caller = link;
+  return state;
+}
+#endif
 
 bool isCompiled(uintptr_t pc) {
   auto start = reinterpret_cast<uintptr_t>(loonie_text);
@@ -92,7 +103,7 @@ void onFault(int signal, siginfo_t* info, void* context) {
     std::_Exit(70);
   }
   auto* frame = reinterpret_cast<const void*>(state.frame);
-  if (state.atFirstInstruction) fail(message::kStackOverflow, frame, state.link);
+  if (state.caller) fail(message::kStackOverflow, frame, state.caller);
   fail(message::kStackOverflow, frame);
 }
 

@@ -243,21 +243,29 @@ Listing generate(const ir::Module& module, const Target& target) {
   for (const auto& function : module.functions) {
     MFunction& out = functions.emplace_back(select(*function, target));
     allocateRegisters(out, target);
-    listing.functions.push_back({function->name, emitArm64(out, target)});
+    bool isX64 = target.arch == Target::Arch::X64;
+    listing.functions.push_back(
+        {function->name, isX64 ? emitX64(out, target) : emitArm64(out, target)});
   }
   std::string prefix = target.symbolPrefix();
   listing.data = std::format("  .globl {0}loonie_text_end\n{0}loonie_text_end:\n"
-                             "  .globl {0}loonie_main\n{0}loonie_main:\n  b {0}{1}\n", prefix,
-                             symbolOf(*module.functions[module.entry]));
+                             "  .globl {0}loonie_main\n{0}loonie_main:\n  {2} {0}{1}\n", prefix,
+                             symbolOf(*module.functions[module.entry]),
+                             target.arch == Target::Arch::X64 ? "jmp" : "b");
   listing.data += DataWriter(module, target).run(functions);
   if (target.system == Target::System::Linux) {
     listing.data += "  .section .note.GNU-stack,\"\",%progbits\n";
   }
   // The code starts with the label that all offsets in the tables count from.
-  listing.functions.front().lines.insert(
-      listing.functions.front().lines.begin(),
-      {{"  .text", {}}, {"  .p2align 2", {}}, {std::format("  .globl {}loonie_text", prefix), {}},
-       {prefix + "loonie_text:", {}}});
+  std::vector<ir::Line> start = {{"  .text", {}},
+                                 {"  .p2align 4", {}},
+                                 {std::format("  .globl {}loonie_text", prefix), {}},
+                                 {prefix + "loonie_text:", {}}};
+  if (target.arch == Target::Arch::X64) {
+    start.insert(start.begin(), {"  .intel_syntax noprefix", {}});
+  }
+  auto& first = listing.functions.front().lines;
+  first.insert(first.begin(), start.begin(), start.end());
   return listing;
 }
 

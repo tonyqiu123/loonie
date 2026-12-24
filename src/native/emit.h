@@ -11,6 +11,7 @@ namespace loonie::native {
 
 // The assembly of one function, with the source position each line came from.
 std::vector<ir::Line> emitArm64(const MFunction& function, const Target& target);
+std::vector<ir::Line> emitX64(const MFunction& function, const Target& target);
 
 struct Listing {
   struct Part {

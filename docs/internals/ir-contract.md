@@ -74,4 +74,5 @@ listed program that starts to work fails the test too, so the list can only shri
 
 ## State
 
-Both back ends run the whole language. The native one writes arm64 code only, so far.
+Both back ends run the whole language. The native one writes code for arm64 and x86-64, on
+macOS and Linux.

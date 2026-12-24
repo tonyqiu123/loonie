@@ -51,6 +51,8 @@ void assembleAndLink(const std::string& assembly, const fs::path& output) {
   std::vector<std::string> command = {LOONIE_CXX, file, runtimeLibrary(), "-o", output};
 #if !defined(__APPLE__)
   command.push_back("-pthread");
+#elif defined(__x86_64__)
+  command.insert(command.end(), {"-arch", "x86_64"});  // on an arm64 Mac, for tests
 #endif
 #ifdef LOONIE_SANITIZED
   command.push_back("-fsanitize=address,undefined");

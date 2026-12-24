@@ -1,0 +1,361 @@
+// The x86-64 back end: registers, calling convention and instructions, in the syntax
+// that names the destination first.
+#include <algorithm>
+#include <array>
+#include <format>
+
+#include "native/emit.h"
+#include "native/emitter.h"
+
+namespace loonie::native {
+namespace {
+
+enum : Reg { rax, rcx, rdx, rbx, rsp, rbp, rsi, rdi, r8, r9, r10, r11, r12, r13, r14, r15 };
+
+// The last scratch register is needed only by a store with three operands in stack
+// slots. Everywhere else, this file can use it. The same goes for the second float one:
+// it is free unless both operands are in slots.
+constexpr Reg kHelper = r9;
+constexpr Reg kFloatHelper = kFirstFloat + 15;
+
+Target makeX64(Target::System system) {
+  Target target{.arch = Target::Arch::X64, .system = system};
+  target.allocatable = {rax, rcx, rdx, rsi, rdi, r8, rbx, r12, r13, r14, r15};
+  for (Reg reg = 0; reg <= 13; ++reg) target.allocatable.push_back(kFirstFloat + reg);
+  // The System V convention passes a sixth argument in r9. No function of the runtime
+  // has that many, and compiled functions only have to agree with each other.
+  target.intArgs = {rdi, rsi, rdx, rcx, r8};
+  for (Reg reg = 0; reg <= 7; ++reg) target.floatArgs.push_back(kFirstFloat + reg);
+  target.intResult = rax;
+  target.floatResult = kFirstFloat;
+  for (Reg reg : target.allocatable) {
+    bool saved = reg == rbx || (reg >= r12 && reg <= r15);
+    if (!saved) target.callerSaved |= maskOf(reg);
+  }
+  target.closure = rax;
+  target.scratch = {r10, r11, kHelper};
+  target.floatScratch = {kFirstFloat + 14, kFloatHelper};
+  target.division = {.dividend = rax, .remainder = rdx};
+  target.shiftCount = rcx;
+  target.resultIsFirstOperand = true;
+  return target;
+}
+
+std::string name(Reg reg) {
+  constexpr const char* names[] = {"rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi"};
+  if (reg >= kFirstFloat) return std::format("xmm{}", reg - kFirstFloat);
+  return reg < r8 ? names[reg] : std::format("r{}", reg);
+}
+
+// The low 32 bits. Writing them clears the high ones, and the code is shorter.
+std::string name32(Reg reg) {
+  return reg < r8 ? "e" + name(reg).substr(1) : name(reg) + "d";
+}
+
+std::string name8(Reg reg) {
+  if (reg >= r8) return name(reg) + "b";
+  if (reg <= rbx) return std::string{name(reg)[1], 'l'};
+  return name(reg).substr(1) + "l";
+}
+
+bool fits32(int64_t value) { return value == static_cast<int32_t>(value); }
+
+// How to test a condition after a compare. A float comparison with a NaN sets the flags
+// for "below" and "equal", so the comparisons that must be false for it ask for
+// "above", with the operands turned around.
+struct Test {
+  const char* code;
+  bool swap = false;
+};
+
+Test testFor(Cond cond) {
+  switch (cond) {
+    case Cond::Equal: return {"e"};
+    case Cond::NotEqual: return {"ne"};
+    case Cond::Less: return {"l"};
+    case Cond::LessEqual: return {"le"};
+    case Cond::Greater: return {"g"};
+    case Cond::GreaterEqual: return {"ge"};
+    case Cond::Below: return {"b"};
+    case Cond::AboveEqual: return {"ae"};
+    case Cond::FLess: return {"a", true};
+    case Cond::FNotLess: return {"be", true};
+    case Cond::FLessEqual: return {"ae", true};
+    case Cond::FNotLessEqual: return {"b", true};
+    case Cond::FEqual:  // these two also have to look at the parity flag, which marks a NaN
+    case Cond::FNotEqual: break;
+  }
+  return {"e"};
+}
+
+class X64Emitter : public Emitter {
+ public:
+  using Emitter::Emitter;
+
+ private:
+  // --- Frame ---
+
+  void prologue() override {
+    line("push rbp");
+    line("mov rbp, rsp");
+    // Touch every page on the way down, so that a large frame cannot jump over the
+    // guard page at the end of the stack.
+    int64_t left = frameBytes_;
+    for (; left > 4096; left -= 4096) {
+      line("sub rsp, 4096");
+      line("mov qword ptr [rsp], 0");
+    }
+    if (left > 0) line("sub rsp, {}", left);
+    for (size_t i = 0; i < saved_.size(); ++i) {
+      line("mov qword ptr [rsp + {}], {}", savedOffset(i), name(saved_[i]));
+    }
+  }
+
+  void epilogue() {
+    for (size_t i = 0; i < saved_.size(); ++i) {
+      line("mov {}, qword ptr [rsp + {}]", name(saved_[i]), savedOffset(i));
+    }
+    line("{}", frameBytes_ > 0 ? "leave" : "pop rbp");
+    line("ret");
+  }
+
+  // --- Moves ---
+
+  static bool isFloat(Reg reg) { return reg >= kFirstFloat; }
+
+  void move(Reg to, Reg from) {
+    if (to != from) line("{} {}, {}", isFloat(to) ? "movapd" : "mov", name(to), name(from));
+  }
+
+  void load(Reg to, const std::string& place) {
+    line("{} {}, qword ptr {}", isFloat(to) ? "movsd" : "mov", name(to), place);
+  }
+  void store(const std::string& place, Reg from) {
+    line("{} qword ptr {}, {}", isFloat(from) ? "movsd" : "mov", place, name(from));
+  }
+
+  void immediate(Reg to, int64_t value) {
+    if (value == 0) {
+      line("xor {0}, {0}", name32(to));
+    } else if (value == static_cast<uint32_t>(value)) {
+      line("mov {}, {}", name32(to), value);
+    } else {
+      line("{} {}, {}", fits32(value) ? "mov" : "movabs", name(to), value);
+    }
+  }
+
+  void moveImmediate(Reg to, int64_t value) {
+    if (!isFloat(to)) return immediate(to, value);
+    if (value == 0) return line("xorpd {0}, {0}", name(to));
+    immediate(kHelper, value);
+    line("movq {}, {}", name(to), name(kHelper));
+  }
+
+  static std::string plus(int64_t offset) {
+    return offset < 0 ? std::format(" - {}", -offset) : std::format(" + {}", offset);
+  }
+  // The operand of a load or store. `scale` is the size of the items that b counts.
+  std::string place(const MInstr& instr, int scale) const {
+    if (instr.b == kNoReg) return std::format("[{}{}]", name(instr.a), plus(instr.imm));
+    return std::format("[{} + {}*{}]", name(instr.a), name(instr.b), scale);
+  }
+  std::string onStack(int64_t offset) const { return std::format("[rsp + {}]", offset); }
+  std::string staticPlace(const MInstr& instr) const {
+    return std::format("[rip + {}{}{}]", target_.symbolPrefix(), instr.symbol, plus(instr.imm));
+  }
+
+  // --- Arithmetic ---
+
+  std::string second(const MInstr& instr) const {
+    return instr.b == kNoReg ? std::to_string(instr.imm) : name(instr.b);
+  }
+
+  // These instructions overwrite their first operand.
+  void two(std::string_view op, const MInstr& instr, bool operandsSwap) {
+    if (instr.def != instr.b || instr.def == instr.a) {
+      move(instr.def, instr.a);
+      return line("{} {}, {}", op, name(instr.def), second(instr));
+    }
+    if (operandsSwap) return line("{} {}, {}", op, name(instr.def), name(instr.a));
+    Reg helper = isFloat(instr.def) ? kFloatHelper : kHelper;
+    move(helper, instr.a);
+    line("{} {}, {}", op, name(helper), name(instr.b));
+    move(instr.def, helper);
+  }
+
+  void add(const MInstr& instr) {
+    if (instr.def == instr.a || instr.def == instr.b) return two("add", instr, true);
+    if (instr.b != kNoReg) {
+      return line("lea {}, [{} + {}]", name(instr.def), name(instr.a), name(instr.b));
+    }
+    line("lea {}, [{}{}]", name(instr.def), name(instr.a), plus(instr.imm));
+  }
+
+  void multiply(const MInstr& instr) {
+    if (instr.b != kNoReg) return two("imul", instr, true);
+    line("imul {}, {}, {}", name(instr.def), name(instr.a), instr.imm);
+  }
+
+  // The dividend is in rax. Dividing the smallest int by -1 traps, so -1 is special
+  // unless the divisor is known to be something else.
+  void divide(const MInstr& instr) {
+    Reg divisor = instr.b;
+    if (divisor == rdx) move(divisor = kHelper, rdx);
+    std::string end;
+    if (!instr.divisorIsNotMinusOne) {
+      std::string normal = newLabel();
+      end = newLabel();
+      line("cmp {}, -1", name(divisor));
+      line("jne {}", normal);
+      line("neg rax");
+      line("xor edx, edx");
+      line("jmp {}", end);
+      label(normal);
+    }
+    line("cqo");
+    line("idiv {}", name(divisor));
+    if (!end.empty()) label(end);
+  }
+
+  void shift(std::string_view op, const MInstr& instr) {
+    if (instr.b == kNoReg) return two(op, instr, false);
+    // The count is in rcx, which can also be where the result goes.
+    Reg to = instr.def == rcx ? kHelper : instr.def;
+    move(to, instr.a);
+    line("{} {}, cl", op, name(to));
+    move(instr.def, to);
+  }
+
+  void negateFloat(const MInstr& instr) {
+    move(instr.def, instr.a);
+    moveImmediate(kFloatHelper, std::bit_cast<int64_t>(-0.0));
+    line("xorpd {}, {}", name(instr.def), name(kFloatHelper));
+  }
+
+  // --- Comparisons ---
+
+  void compare(const MInstr& instr, bool swap = false) {
+    if (isFloat(instr.a)) {
+      return line("ucomisd {}, {}", name(swap ? instr.b : instr.a), name(swap ? instr.a : instr.b));
+    }
+    if (instr.b == kNoReg && instr.imm == 0) return line("test {0}, {0}", name(instr.a));
+    line("cmp {}, {}", name(instr.a), second(instr));
+  }
+
+  void branchIf(Cond cond, const MInstr& instr, const std::string& target) override {
+    Test test = testFor(cond);
+    compare(instr, test.swap);
+    if (cond == Cond::FEqual) {
+      std::string unequal = newLabel();
+      line("jp {}", unequal);
+      line("je {}", target);
+      return label(unequal);
+    }
+    if (cond == Cond::FNotEqual) {
+      line("jp {}", target);
+      return line("jne {}", target);
+    }
+    line("j{} {}", test.code, target);
+  }
+
+  void set(const MInstr& instr) {
+    Test test = testFor(instr.cond);
+    compare(instr, test.swap);
+    line("set{} {}", instr.cond == Cond::FNotEqual ? "ne" : test.code, name8(instr.def));
+    if (instr.cond == Cond::FEqual || instr.cond == Cond::FNotEqual) {
+      bool equal = instr.cond == Cond::FEqual;
+      line("set{} {}", equal ? "np" : "p", name8(kHelper));
+      line("{} {}, {}", equal ? "and" : "or", name8(instr.def), name8(kHelper));
+    }
+    line("movzx {}, {}", name32(instr.def), name8(instr.def));
+  }
+
+  void jumpTo(const std::string& label) override { line("jmp {}", label); }
+
+  // --- Instructions ---
+
+  void emit(const MInstr& instr) override {
+    switch (instr.op) {
+      case MOp::Move: return move(instr.def, instr.a);
+      case MOp::MoveImm: return moveImmediate(instr.def, instr.imm);
+      case MOp::Address: return line("lea {}, {}", name(instr.def), staticPlace(instr));
+      case MOp::Add: return add(instr);
+      case MOp::Sub: return two("sub", instr, false);
+      case MOp::Mul: return multiply(instr);
+      case MOp::Div:
+      case MOp::Mod: return divide(instr);
+      case MOp::And: return two("and", instr, true);
+      case MOp::Or: return two("or", instr, true);
+      case MOp::Xor: return two("xor", instr, true);
+      case MOp::Shl: return shift("shl", instr);
+      case MOp::Sar: return shift("sar", instr);
+      case MOp::Shr: return shift("shr", instr);
+      case MOp::Neg: move(instr.def, instr.a); return line("neg {}", name(instr.def));
+      case MOp::Not: move(instr.def, instr.a); return line("xor {}, 1", name32(instr.def));
+      case MOp::FAdd: return two("addsd", instr, true);
+      case MOp::FSub: return two("subsd", instr, false);
+      case MOp::FMul: return two("mulsd", instr, true);
+      case MOp::FDiv: return two("divsd", instr, false);
+      case MOp::FNeg: return negateFloat(instr);
+      case MOp::FSqrt: return line("sqrtsd {}, {}", name(instr.def), name(instr.a));
+      case MOp::IntToFloat:
+        // It writes only half of the register, so clear it first. Otherwise the
+        // processor waits for whatever was there before.
+        line("xorpd {0}, {0}", name(instr.def));
+        return line("cvtsi2sd {}, {}", name(instr.def), name(instr.a));
+      case MOp::FloatToInt: return line("cvttsd2si {}, {}", name(instr.def), name(instr.a));
+      case MOp::FloatBits: return line("movq {}, {}", name(instr.def), name(instr.a));
+      case MOp::Load: return load(instr.def, place(instr, 8));
+      case MOp::LoadByte:
+        return line("movzx {}, byte ptr {}", name32(instr.def), place(instr, 1));
+      case MOp::Store: return store(place(instr, 8), instr.c);
+      case MOp::LoadStatic: return load(instr.def, staticPlace(instr));
+      case MOp::StoreStatic: return store(staticPlace(instr), instr.a);
+      case MOp::Set: return set(instr);
+      case MOp::LoadSlot: return load(instr.def, onStack(slotOffset(instr.imm)));
+      case MOp::StoreSlot: return store(onStack(slotOffset(instr.imm)), instr.a);
+      case MOp::LoadIncoming:
+        return load(instr.def, std::format("[rbp + {}]", 16 + 8 * instr.imm));
+      case MOp::StoreOutgoing: return store(onStack(8 * instr.imm), instr.a);
+      case MOp::Call:
+        if (instr.a != kNoReg) return line("call {}", name(instr.a));
+        return line("call {}{}", target_.symbolPrefix(), instr.symbol);
+      case MOp::Return: return epilogue();
+      case MOp::Trap: return line("ud2");
+      case MOp::Guard:
+      case MOp::Jump:
+      case MOp::Branch: return;  // see Emitter
+    }
+  }
+
+  void fail(const MInstr& guard) override {
+    const runtime::FnInfo& fn = runtime::info(guard.fail);
+    if (fn.params == "f") {
+      move(kFirstFloat, guard.a);
+    } else if (fn.params == "c") {
+      immediate(rdi, guard.failArgument);
+    } else if (fn.params == "i") {
+      move(rdi, guard.a);
+    } else if (fn.params == "ii") {
+      // The second value could be in the register where the first one has to go.
+      move(kHelper, guard.a);
+      move(rsi, guard.b);
+      move(rdi, kHelper);
+    }
+    line("call {}{}", target_.symbolPrefix(), fn.symbol);
+  }
+};
+
+}  // namespace
+
+const Target& x64(Target::System system) {
+  static const Target macos = makeX64(Target::System::MacOS);
+  static const Target linux_ = makeX64(Target::System::Linux);
+  return system == Target::System::MacOS ? macos : linux_;
+}
+
+std::vector<ir::Line> emitX64(const MFunction& function, const Target& target) {
+  return X64Emitter(function, target).run();
+}
+
+}  // namespace loonie::native

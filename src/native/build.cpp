@@ -8,12 +8,15 @@
 namespace loonie::native {
 
 const Target& hostTarget() {
-#if defined(__x86_64__)
-  throw std::runtime_error("the native back end has no code generator for x86-64 yet");
-#elif defined(__APPLE__)
-  return arm64(Target::System::MacOS);
+#if defined(__APPLE__)
+  constexpr auto kSystem = Target::System::MacOS;
 #else
-  return arm64(Target::System::Linux);
+  constexpr auto kSystem = Target::System::Linux;
+#endif
+#if defined(__x86_64__)
+  return x64(kSystem);
+#else
+  return arm64(kSystem);
 #endif
 }
 
