@@ -2,6 +2,7 @@
 #include <cstdlib>
 #include <format>
 #include <iostream>
+#include <optional>
 #include <utility>
 
 #include "bytecode_file.h"
@@ -196,7 +197,12 @@ int start(int argc, char** argv) {
     } else if (arg == "--gc-stats") {
       gcStats = true;
     } else if (arg == "--max-heap" && i + 1 < argc) {
-      options.heap.maxBytes = std::strtoull(argv[++i], nullptr, 10) << 20;
+      std::optional<size_t> limit = Heap::parseLimit(argv[++i]);
+      if (!limit) {
+        std::cerr << "--max-heap needs a number of MB, and this is none: " << argv[i] << "\n";
+        return kUsageError;
+      }
+      options.heap.maxBytes = *limit;
     } else if (arg == "--help") {
       std::cout << kUsage << "\nCommands:\n" << describeCommands();
       return kOk;

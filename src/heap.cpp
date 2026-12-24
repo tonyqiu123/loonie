@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstdlib>
 #include <cstring>
 #include <format>
+#include <limits>
 #include <new>
 #include <utility>
 
@@ -222,6 +224,15 @@ void Heap::makeRoom(uint64_t bytes) {
   if (used_.bytes + bytes > options_.maxBytes) {
     throw OutOfMemory(std::format("out of memory (the limit is {} MB)", options_.maxBytes >> 20));
   }
+}
+
+std::optional<size_t> Heap::parseLimit(std::string_view megabytes) {
+  size_t number = 0;
+  const char* end = megabytes.data() + megabytes.size();
+  auto [rest, error] = std::from_chars(megabytes.data(), end, number);
+  bool fits = number > 0 && number <= std::numeric_limits<size_t>::max() >> 20;
+  if (error != std::errc() || rest != end || !fits) return std::nullopt;
+  return number << 20;
 }
 
 // How much may be in use before the next collection, if `live` is in use now.

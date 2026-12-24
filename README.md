@@ -148,6 +148,7 @@ build/loonie build examples/tour.loonie -o tour   # compile to a program
 `loonie --help` lists the options, such as `--dump-ir`, `--dump-asm`, `--no-opt` and `--gc-stress`.
 The heap may grow to 1024 MB. `--max-heap MB` changes that, and for a compiled program the
 environment variable `LOONIE_MAX_HEAP` does. With a small limit the collector runs more often.
+A value that is no number is an error.
 
 The [extension for VS Code](editors/vscode/README.md) shows errors while you type, says what a
 name is, completes it, and renames it in every file of the program. It asks the compiler for all

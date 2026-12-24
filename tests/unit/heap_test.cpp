@@ -294,6 +294,14 @@ TEST(heap_uses_freed_cells_again) {
   CHECK(f.heap.stats().peakBytes <= 2 << 20);
 }
 
+TEST(heap_reads_its_limit) {
+  CHECK_EQ(Heap::parseLimit("16").value_or(0), size_t{16} << 20);
+  for (const char* wrong : {"", "0", "-1", "abc", "16MB", " 16", "1.5", "99999999999999999999",
+                            "17592186044416"}) {
+    CHECK(!Heap::parseLimit(wrong));
+  }
+}
+
 TEST(heap_collects_less_often_with_more_alive) {
   auto collectionsWith = [](int alive) {
     Fixture f;

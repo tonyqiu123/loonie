@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Tests that a compiled program ends together with the `loonie --native` that runs it, and
-that nothing of it stays behind.
+"""Tests how compiled programs and `loonie --native` go together: they stop at the same time, and
+nothing stays behind. Both also read the limit of the heap in the same way.
 
   native_command.py LOONIE
 """
@@ -50,8 +50,29 @@ def test(loonie, stop):
     return None
 
 
+def test_limit(loonie):
+    """Returns what is wrong, or None."""
+    with tempfile.TemporaryDirectory() as folder:
+        program = str(pathlib.Path(folder) / "one")
+        source = program + ".loonie"
+        pathlib.Path(source).write_text("print(1);\n")
+        subprocess.run([loonie, "build", source, "-o", program], check=True)
+        for limit, code in ("16", 0), ("many", 64), ("0", 64):
+            for command, more in (([program], {"LOONIE_MAX_HEAP": limit}),
+                                  ([loonie, "--max-heap", limit, source], {}),
+                                  ([loonie, "--native", "--max-heap", limit, source], {})):
+                ran = subprocess.run(command, capture_output=True, text=True, timeout=60,
+                                     env={**os.environ, **more})
+                if ran.returncode != code or (code and "number of MB" not in ran.stderr):
+                    return f"{command} with {limit}: exit code {ran.returncode}, {ran.stderr}"
+    return None
+
+
 loonie = str(pathlib.Path(sys.argv[1]).resolve())
 failed = False
+if problem := test_limit(loonie):
+    print(f"limit of the heap: {problem}")
+    failed = True
 for stop in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
     if problem := test(loonie, stop):
         print(f"{stop.name}: {problem}")

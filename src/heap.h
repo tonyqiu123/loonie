@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -165,6 +166,9 @@ class Heap {
     // a table that they can reach themselves. Null: the heap makes its own.
     Run* runs = nullptr;
   };
+
+  // Options::maxBytes from what a user has written: a number of MB. Nothing if it is none.
+  static std::optional<size_t> parseLimit(std::string_view megabytes);
 
   // `markRoots` must call mark() on every root.
   Heap(std::function<void()> markRoots, Options options);

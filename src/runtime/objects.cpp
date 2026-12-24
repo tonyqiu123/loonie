@@ -2,6 +2,7 @@
 // heap itself is the one that the VM uses.
 #include "runtime/objects.h"
 
+#include <cstdio>
 #include <cstdlib>
 #include <deque>
 #include <format>
@@ -79,7 +80,13 @@ void startHeap() {
   Heap::Options options{.runs = loonie_runs};
   options.stress = std::getenv("LOONIE_GC_STRESS") != nullptr;
   if (const char* megabytes = std::getenv("LOONIE_MAX_HEAP")) {
-    options.maxBytes = std::strtoull(megabytes, nullptr, 10) << 20;
+    std::optional<size_t> limit = Heap::parseLimit(megabytes);
+    if (!limit) {
+      std::fprintf(stderr, "LOONIE_MAX_HEAP needs a number of MB, and this is none: %s\n",
+                   megabytes);
+      std::_Exit(64);  // like a wrong option of loonie
+    }
+    options.maxBytes = *limit;
   }
   heap.emplace(markRoots, options);
 }
