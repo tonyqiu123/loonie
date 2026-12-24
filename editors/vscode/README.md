@@ -1,7 +1,10 @@
 # Loonie for VS Code
 
-Errors while you type, types on hover, go to definition, find references, rename,
-completion, outline and formatting for [Loonie](https://github.com/tonyqiu123/loonie).
+Errors while you type, an outline of the file, formatting and colors for
+[Loonie](https://github.com/tonyqiu123/loonie).
+
+Types on hover, go to definition, find references, rename and completion are not in v0.2.0.
+They are planned for v0.3.0.
 
 1. Build Loonie, or download a release.
 2. Set `loonie.path` to the program, unless it is in your `PATH`.
