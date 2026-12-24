@@ -95,6 +95,11 @@ tests. Three programs of 100 to 350 lines show how it is to write in it:
 - [lisp.loonie](examples/lisp.loonie) runs a small Lisp with closures and tail calls.
 - [raytracer.loonie](examples/raytracer.loonie) draws mirrors and shadows with characters.
 
+The largest program is a part of the compiler itself. [selfhost](selfhost/main.loonie) has the
+lexer and the parser, in more than 2,000 lines of Loonie. For every program in this repository,
+and for 200 more with random damage, it has to print the same tree and the same errors as the
+version in C++.
+
 One run reports every mistake, each with its place and, where possible, a way out:
 
 ```
