@@ -1,0 +1,77 @@
+// Lexer: turns source text into a flat list of tokens.
+#pragma once
+
+#include <string_view>
+#include <vector>
+
+#include "source.h"
+
+namespace loonie {
+
+// Every token kind and how it is written. Keywords are the entries whose text
+// starts with a letter, so adding a keyword means adding one line here.
+#define LOONIE_TOKENS(X) \
+  X(End, "")             \
+  X(Identifier, "")      \
+  X(Int, "")             \
+  X(Float, "")           \
+  X(String, "")          \
+  X(Let, "let")          \
+  X(Fn, "fn")            \
+  X(Struct, "struct")    \
+  X(If, "if")            \
+  X(Else, "else")        \
+  X(While, "while")      \
+  X(For, "for")          \
+  X(In, "in")            \
+  X(Return, "return")    \
+  X(True, "true")        \
+  X(False, "false")      \
+  X(Nil, "nil")          \
+  X(LeftParen, "(")      \
+  X(RightParen, ")")     \
+  X(LeftBracket, "[")    \
+  X(RightBracket, "]")   \
+  X(LeftBrace, "{")      \
+  X(RightBrace, "}")     \
+  X(Comma, ",")          \
+  X(Colon, ":")          \
+  X(Semicolon, ";")      \
+  X(DotDot, "..")        \
+  X(Dot, ".")            \
+  X(Arrow, "->")         \
+  X(Plus, "+")           \
+  X(Minus, "-")          \
+  X(Star, "*")           \
+  X(Slash, "/")          \
+  X(Percent, "%")        \
+  X(AndAnd, "&&")        \
+  X(OrOr, "||")          \
+  X(EqualEqual, "==")    \
+  X(BangEqual, "!=")     \
+  X(LessEqual, "<=")     \
+  X(GreaterEqual, ">=")  \
+  X(Less, "<")           \
+  X(Greater, ">")        \
+  X(Equal, "=")          \
+  X(Bang, "!")
+
+enum class Tok {
+#define X(name, text) name,
+  LOONIE_TOKENS(X)
+#undef X
+};
+
+struct Token {
+  Tok kind;
+  std::string_view text;  // points into Source::text
+  Loc loc;
+};
+
+// The name of a token kind for error messages, such as "';'" or "a number".
+std::string describe(Tok kind);
+
+// Always ends with a Tok::End token. Throws CompileError on bad input.
+std::vector<Token> tokenize(const Source& source);
+
+}  // namespace loonie
