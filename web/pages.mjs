@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { loadPasses, renderPassTable } from "../bench/passes.mjs";
 import { kPanel, loadReports, machineOf, panelHeight, renderPanel, renderTable, verdict } from "../bench/report.mjs";
 import { renderMarkdown } from "./markdown.mjs";
 import { escapeHtml, highlight } from "./site/js/highlight.js";
@@ -139,6 +140,9 @@ function benchmarkPage() {
 <details class="numbers"><summary>All times in milliseconds</summary><div class="table" tabindex="0">${renderTable(report)}</div>
 <p>Median, then the fastest and the slowest of ${report.runs} runs. Measured on ${report.date} at commit <code>${report.commit}</code>. ${versions.join(". ")}. <a href="${kRepository}/bench/results/${report.file}">Every single time</a>.</p></details>`;
   });
+  const passes = loadPasses().map((report) => `<h3>${machineOf(report)}</h3>
+<div class="table passes" tabindex="0">${renderPassTable(report)}</div>
+<p class="reading">${report.runs} runs of each, at commit <code>${report.commit}</code>. <a href="${kRepository}/bench/results/passes/${report.file}">Every single time</a>.</p>`);
   const path = "benchmarks.html";
   return {
     path,
@@ -146,7 +150,7 @@ function benchmarkPage() {
       path,
       title: "Benchmarks - Loonie",
       description: "Loonie's native code and its virtual machine next to C, Go, LuaJIT, Node.js and CPython, with the losses and the method.",
-      main: fill(template("benchmarks"), { verdict: verdict(reports[0]), charts: charts.join("\n"), runs: reports[0].runs }),
+      main: fill(template("benchmarks"), { verdict: verdict(reports[0]), charts: charts.join("\n"), passes: passes.join("\n"), runs: reports[0].runs }),
     }),
   };
 }

@@ -13,6 +13,10 @@
   <div><dt>sieve</dt><dd>The inner loop has no checks left, and the items of a <code>[bool]</code> take one byte each, as in C. That is what decides here: up to v0.3.0 every item took 8 bytes, and the same program needed 2.5 to 3.9 times as long as C.</dd></div>
 </dl>
 
+<h2>What each optimization is worth</h2>
+<p>Every row builds the programs with one pass turned off, and says how much longer they run then. An empty cell means that the machine code is the same without the pass, and ~ that the difference is not larger than the noise. One pass often prepares the work of another, so the rows do not add up to the one without any pass. chess, lisp and raytracer are <a href="https://github.com/tonyqiu123/loonie/tree/main/examples">examples</a>, and compiler is the compiler written in Loonie, which compiles itself here. The last row turns off nothing: what it shows is the error of the measurement.</p>
+{{passes}}
+
 <h2>How it was measured</h2>
 <ul>
   <li>Every program has so much to do that the fastest version needs about 50 ms, because starting and ending a program alone takes one or two.</li>

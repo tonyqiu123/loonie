@@ -6,6 +6,7 @@ import { dirname, join, posix } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { change, quartiles } from "../../bench/passes.mjs";
 import { median } from "../../bench/report.mjs";
 import { renderMarkdown, slug } from "../../web/markdown.mjs";
 import { renderPages } from "../../web/pages.mjs";
@@ -70,4 +71,12 @@ test("the pictures of the benchmarks fit the results", () => {
   assert.equal(median([4, 1, 2, 3]), 2.5);
   const { status, stderr } = spawnSync(process.execPath, [join(root, "bench/report.mjs"), "--check"], { encoding: "utf8" });
   assert.equal(status, 0, stderr);
+});
+
+test("the table of passes counts like bench/passes.py", () => {
+  // What statistics.quantiles(times, n=4) gives in Python.
+  assert.deepEqual(quartiles([5, 1, 4, 2, 3, 9, 7, 8, 6, 11, 10]), [3, 6, 9]);
+  assert.deepEqual(quartiles([1, 2, 4, 8]), [1.25, 3, 7]);
+  assert.equal(change([10, 11, 12, 13], [12, 13, 14, 15]), null);
+  assert.equal(Math.round(change([10, 10, 10, 11], [20, 20, 20, 21])), 100);
 });
