@@ -71,7 +71,8 @@ find("#run").click();
 await until("an endless loop shows output and is stopped", () => /^Stopped after/.test(text("#run-state")));
 type("print(6 * 7);\n");
 find("#run").click();
-await until("programs run again after that", () => text("#output") === "42\n");
+// The output comes before the message that the program has ended. A click in between is on Stop.
+await until("programs run again after that", () => text("#output") === "42\n" && text("#run") === "Run");
 
 type("fn f(n: int) -> int { return f(n + 1); }\nprint(f(0));\n");
 find("#run").click();
