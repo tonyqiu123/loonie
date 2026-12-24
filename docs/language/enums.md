@@ -109,8 +109,8 @@ zero small negative large
 ## match as a value and as a statement
 
 As a value, every arm gives a value of the same type, or it leaves with `return`, `break` or
-`continue`. As a statement, an arm can also be an assignment or a block, and then it needs
-no comma. A single expression that gives nothing works in both.
+`continue`. A block gives the value of the expression at its end, if no `;` stands behind it.
+As a statement, an arm can also be an assignment. An arm with a block needs no comma.
 
 ```loonie
 let total = 0;
@@ -130,6 +130,22 @@ print(total);
 
 ```output
 6
+```
+
+```loonie
+enum Shape { Circle(float), Box(float, float) }
+let sides = match Shape.Box(3.0, 4.0) {
+  Circle(_) => 0.0,
+  Box(a, b) => {
+    let squares = a * a + b * b;
+    sqrt(squares)
+  }
+};
+print(sides);
+```
+
+```output
+5.0
 ```
 
 ## Option: a value that may be missing

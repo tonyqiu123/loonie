@@ -55,7 +55,7 @@ add_library(loonie_core STATIC
   src/check/generics.cpp src/check/suggest.cpp src/check/uses.cpp
   src/check/types.cpp src/check/methods.cpp src/check/inference.cpp src/check/patterns.cpp src/check/match.cpp
   src/check/decision.cpp src/check/lower_match.cpp src/check/interfaces.cpp
-  src/check/operators.cpp
+  src/check/operators.cpp src/check/branches.cpp
   src/check/imports.cpp src/modules.cpp ${CMAKE_CURRENT_BINARY_DIR}/standard_library.cpp
   src/types.cpp src/tree.cpp src/optimizer.cpp
   src/bytecode.cpp src/compile/functions.cpp src/compile/statements.cpp

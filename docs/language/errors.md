@@ -790,7 +790,8 @@ error[E405]: this pattern always matches
 
 ## E406: a way out without a value
 
-A match that is used as a value needs one from every arm that reaches its end.
+A `match` or an `if` that is used as a value needs one from every block that reaches its end.
+A `;` behind the last expression throws its value away.
 
 ```loonie
 let word = match 5 {
@@ -800,12 +801,12 @@ let word = match 5 {
 ```
 
 ```output
-error[E406]: this arm can end without giving a value
- --> example.loonie:2:3
+error[E406]: this block can end without giving a value
+ --> example.loonie:2:10
   |
 2 |   5 => { print("five"); }
-  |   ^
-  = help: write => with a string behind it, or leave with return, break or continue
+  |          ^~~~~
+  = help: end it with a value of the type string and no ';', or leave with return, break or continue
 ```
 
 The block of `let ... else` has to leave, or the variable would have no value:

@@ -112,10 +112,10 @@ void Parser::Nesting::deeper() {
 
 // Reads one statement. If it has an error, finds the place where the next one
 // starts.
-void Parser::statementInto(Block& stmts, bool topLevel) {
+void Parser::statementInto(Block& stmts, Where where) {
   size_t start = pos_;
   try {
-    stmts.push_back(statement(topLevel));
+    stmts.push_back(statement(where));
   } catch (const SyntaxError&) {
     skipToNextStatement(start);
   }
@@ -176,22 +176,23 @@ Block Parser::program() {
       advance();
       continue;
     }
-    statementInto(stmts, true);
+    statementInto(stmts, Where::TopLevel);
   }
   return stmts;
 }
 
-Block Parser::block() {
+Block Parser::block(Where where) {
   Loc open = expect(Tok::LeftBrace, "to start a block").loc;
   Block stmts;
-  while (!at(Tok::RightBrace) && !at(Tok::End)) statementInto(stmts, false);
+  while (!at(Tok::RightBrace) && !at(Tok::End)) statementInto(stmts, where);
   if (accept(Tok::RightBrace)) return stmts;
   fail({Code::UnexpectedToken, peek().loc, "expected '}' to close the block, found end of file", "",
         {{open, "the block starts here"}}});
 }
 
-StmtPtr Parser::statement(bool topLevel) {
+StmtPtr Parser::statement(Where where) {
   Nesting nesting(*this);
+  bool topLevel = where == Where::TopLevel;
   Position start = begin();
   Loc loc = peek().loc;
   if (at(Tok::Import)) {
@@ -204,7 +205,11 @@ StmtPtr Parser::statement(bool topLevel) {
   switch (peek().kind) {
     case Tok::Let: return atPatternLet() ? patternLetStatement() : letStatement();
     case Tok::Const: return constStatement();
-    case Tok::If: return ifStatement();
+    case Tok::If: {
+      ExprPtr choice = ifExpression(where);
+      if (!at(Tok::RightBrace)) rejectValues(*choice);
+      return makeStmt(start, loc, ExprStmt{std::move(choice)});
+    }
     case Tok::While: return whileStatement();
     case Tok::For: return forStatement();
     case Tok::Match: {
@@ -231,13 +236,13 @@ StmtPtr Parser::statement(bool topLevel) {
       if (!topLevel) failBelowTopLevel("an external function");
       return externStatement();
     case Tok::Fn:
-      if (peek(1).kind != Tok::Identifier) return expressionStatement();
+      if (peek(1).kind != Tok::Identifier) return expressionStatement(where);
       if (!topLevel && peek(2).kind == Tok::Less) {
         advance();
         failBelowTopLevel("a generic function");
       }
       return functionStatement();
-    default: return expressionStatement();
+    default: return expressionStatement(where);
   }
 }
 
@@ -289,28 +294,6 @@ StmtPtr Parser::constStatement() {
   return makeStmt(start, loc, std::move(constant));
 }
 
-StmtPtr Parser::ifStatement() {
-  Nesting nesting(*this);
-  Position start = begin();
-  Loc loc = advance().loc;
-  auto branches = [&](auto stmt) {
-    stmt.thenBlock = block();
-    if (accept(Tok::Else)) {
-      if (at(Tok::If)) {
-        stmt.elseBlock.push_back(ifStatement());
-      } else {
-        stmt.elseBlock = block();
-      }
-    }
-    return makeStmt(start, loc, std::move(stmt));
-  };
-  if (!accept(Tok::Let)) return branches(IfStmt{.condition = expression()});
-  IfLetStmt stmt{.pattern = pattern()};
-  expect(Tok::Equal, "after the pattern");
-  stmt.value = expression();
-  return branches(std::move(stmt));
-}
-
 StmtPtr Parser::whileStatement() {
   Position start = begin();
   Loc loc = advance().loc;
@@ -353,12 +336,14 @@ StmtPtr Parser::forStatement() {
   return makeStmt(start, loc, std::move(each));
 }
 
-StmtPtr Parser::expressionStatement() {
+StmtPtr Parser::expressionStatement(Where where) {
   std::string_view what = at(Tok::Return)     ? "the return statement"
                           : at(Tok::Break)    ? "'break'"
                           : at(Tok::Continue) ? "'continue'"
                                               : "";
   StmtPtr stmt = simpleStatement();
+  bool isValue = std::holds_alternative<ExprStmt>(stmt->node);
+  if (where == Where::ValueBlock && isValue && at(Tok::RightBrace)) return stmt;
   bool isAssignment = std::holds_alternative<AssignStmt>(stmt->node);
   semicolon(!what.empty() ? what : isAssignment ? "the assignment" : "the expression");
   stmt->range.end = end();

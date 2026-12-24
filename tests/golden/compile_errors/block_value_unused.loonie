@@ -1,0 +1,9 @@
+let a = match 1 {
+  1 => {
+    if true { 5 } else if false { 6 } else { 7; }
+    8
+  }
+  _ => 9,
+};
+if a == 8 { a }
+fn f() -> int { a }

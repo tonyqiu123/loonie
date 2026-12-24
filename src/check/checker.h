@@ -242,7 +242,9 @@ class Checker {
   std::unique_ptr<Function> function(const syntax::Function& fn, const Types& params,
                                      const Type* returnType);
   Block result(const syntax::Expr& e, const Type*& returnType);
-  Block statements(std::span<const syntax::StmtPtr> stmts);
+  // Adds something that comes behind the statements and can see their variables.
+  using Rest = std::function<Block()>;
+  Block statements(std::span<const syntax::StmtPtr> stmts, const Rest& last = {});
   Block block(const syntax::Block& stmts);
   // The body of a `for`, which may run zero times.
   Block loopBody(const syntax::Block& stmts);
@@ -251,7 +253,6 @@ class Checker {
   StmtNode check(const syntax::ConstStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::AssignStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::ExprStmt& n, const syntax::Stmt& s);
-  StmtNode check(const syntax::IfStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::WhileStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::ForStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::ForEachStmt& n, const syntax::Stmt& s);
@@ -264,7 +265,6 @@ class Checker {
   StmtNode check(const syntax::EnumStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::ImplStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::InterfaceStmt& n, const syntax::Stmt& s);
-  StmtNode check(const syntax::IfLetStmt& n, const syntax::Stmt& s);
   StmtNode check(const syntax::WhileLetStmt& n, const syntax::Stmt& s);
 
   // Assignments (assignment.cpp)
@@ -291,7 +291,24 @@ class Checker {
   ExprPtr callItem(ExprPtr object, ExprPtr index, const syntax::Expr& e);
   StmtNode loopOverCalls(const syntax::ForEachStmt& n, ExprPtr items);
 
-  // Match and patterns (match.cpp, patterns.cpp, lower_match.cpp)
+  // if and match (branches.cpp)
+  struct Branch {
+    Loc loc;
+    const syntax::ValueBlock* block;  // null for an `if` without an else
+    // Opens a scope with the variables of its pattern, if it has one.
+    std::function<void()> open = {};
+  };
+  using Combine = std::function<Block(std::vector<Block>)>;  // makes one statement of the bodies
+  ExprPtr choose(const syntax::Expr& e, std::span<const Branch> branches, const Type* expected,
+                 bool isStatement, const Combine& combine);
+  ExprPtr ifValue(const syntax::If& n, const syntax::Expr& e, const Type* expected,
+                  bool isStatement);
+  ExprPtr matchValue(const syntax::Match& n, const syntax::Expr& e, const Type* expected,
+                     bool isStatement);
+  bool neverReturns(const syntax::Expr& e);
+  StmtNode asStatement(const syntax::Expr& e);
+
+  // Patterns (match.cpp, patterns.cpp, lower_match.cpp)
   enum class MatchForm { Match, Condition, Let };
   struct Arm {
     Pattern pattern;
@@ -299,20 +316,15 @@ class Checker {
     Scope variables = {};  // of the pattern
     ExprPtr guard = {};
     Block body = {};
-    bool canComplete = false;  // whether the body can reach its end
-    bool isDeclared = false;   // the variables exist before the match
+    bool isDeclared = false;  // the variables exist before the match
   };
   Arm startArm(const syntax::Pattern& pattern, const Type* type);
   Pattern check(const syntax::Pattern& p, const Type* type, bool canDeclare = true);
   Pattern checkVariant(const syntax::Pattern& p, const Type* type, bool canDeclare);
   Pattern checkTuple(const syntax::Pattern& p, const Type* type, bool canDeclare);
   Pattern checkLiteral(const syntax::Expr& e, const Type* type, Loc loc);
-  ExprPtr matchValue(const syntax::Match& n, const syntax::Expr& e, const Type* expected,
-                     bool isStatement);
   // Declares the variables of the pattern in the current scope. Without `otherwise` the
   // pattern has to fit every value.
-  // Checks the statements that come after a `let` with a pattern and see its variables.
-  using Rest = std::function<Block()>;
   Block check(const syntax::LetPatternStmt& n, Loc loc, const Rest& rest);
   Block takeApart(const syntax::Pattern& pattern, ExprPtr value, std::optional<Block> otherwise,
                   Symbol::Kind kind, const Rest& rest);
@@ -341,10 +353,10 @@ class Checker {
   ExprPtr infer(const syntax::TupleLit& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::ArrayFill& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::Lambda& n, const syntax::Expr& e, const Type* expected);
+  ExprPtr infer(const syntax::If& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::Match& n, const syntax::Expr& e, const Type* expected);
   ExprPtr infer(const syntax::Try& n, const syntax::Expr& e, const Type* expected);
 
-  bool neverReturns(const syntax::Expr& e);
   ExprPtr libraryCall(const Symbol& symbol, const syntax::Call& call, const syntax::Expr& e);
 
   // A call of assert with a message or a comparison (assertions.cpp)

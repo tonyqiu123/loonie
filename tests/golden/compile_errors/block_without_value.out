@@ -1,0 +1,45 @@
+error[E406]: this 'if' gives no value without an else
+ --> block_without_value.loonie:1:9
+  |
+1 | let a = if true { 1 };
+  |         ^~
+
+error[E406]: this block can end without giving a value
+ --> block_without_value.loonie:2:30
+  |
+2 | let b = if true { 1 } else { 2; };
+  |                              ^
+  = help: end it with a value of the type int and no ';', or leave with return, break or continue
+
+error[E301]: the value of this branch must be int, but this is string
+ --> block_without_value.loonie:3:30
+  |
+3 | let c = if true { 1 } else { "two" };
+  |                              ^~~~~
+
+error[E307]: this 'if' does not give a value
+ --> block_without_value.loonie:4:9
+  |
+4 | let d = if true { print(1); } else { print(2); };
+  |         ^~
+
+error[E406]: this block can end without giving a value
+ --> block_without_value.loonie:6:21
+  |
+6 |   5 => { let x = 1; x; }
+  |                     ^
+  = help: end it with a value of the type int and no ';', or leave with return, break or continue
+
+error[E301]: the value of this branch must be string, but this is int
+ --> block_without_value.loonie:9:44
+  |
+9 | let f: string = if let Some(x) = Some(1) { x } else { "none" };
+  |                                            ^
+  = help: use str(...) to turn a value into a string
+
+error[E301]: the condition must be bool, but this is int
+  --> block_without_value.loonie:10:12
+   |
+10 | let g = if 1 { 2 } else { 3 };
+   |            ^
+exit code 65

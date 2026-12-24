@@ -64,7 +64,7 @@ Features that need nodes of their own, with the shape the native back end expect
 | Enums | `Type::Kind::Enum` and `EnumLit { variant, args }` |
 | `match` | `MatchStmt { subject, arms, otherwise }`, only on the variants of one enum |
 | Library functions | `Call` with the target `Library` |
-| A match as a value | `BlockExpr { stmts, value }`: the statements run first, then `value` is the result. `value` is null if the type is void |
+| An `if` or a match as a value | `BlockExpr { stmts, value }`: the statements run first, then `value` is the result. `value` is null if the type is void |
 
 ### Library functions
 

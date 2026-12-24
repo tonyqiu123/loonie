@@ -21,6 +21,7 @@ struct Stmt;
 struct Function;
 struct Type;
 struct Arm;
+struct Pattern;
 using ExprPtr = std::unique_ptr<Expr>;
 using StmtPtr = std::unique_ptr<Stmt>;
 using Block = std::vector<StmtPtr>;
@@ -68,12 +69,21 @@ struct ArrayLit { std::vector<ExprPtr> items; };
 struct TupleLit { std::vector<ExprPtr> items; };  // (a, b), at least two
 struct ArrayFill { ExprPtr value, count; };  // [value; count]
 struct Lambda { std::unique_ptr<Function> function; };
+// { stmts value }. There is a value if the block ends with an expression without a ';'.
+struct ValueBlock { Block stmts; ExprPtr value; };
+// if condition { ... } else { ... }, or `if let pattern = condition`. The pattern can be null.
+struct If {
+  std::unique_ptr<Pattern> pattern;
+  ExprPtr condition;
+  ValueBlock thenBlock;
+  std::optional<ValueBlock> elseBlock;
+};
 struct Match { ExprPtr subject; std::vector<Arm> arms; };
 struct Try { ExprPtr operand; };  // operand?
 
 using ExprNode = std::variant<IntLit, FloatLit, BoolLit, CharLit, StringLit, Interpolation,
                               Name, Unary, Binary, Call, Index, Slice, Field, ArrayLit, TupleLit,
-                              ArrayFill, Lambda, Match, Try>;
+                              ArrayFill, Lambda, If, Match, Try>;
 
 struct Expr {
   Loc loc;      // where errors point: the operator of a + b, the name in f(x)
@@ -108,12 +118,11 @@ struct Pattern {
   std::vector<Pattern> parts;  // Variant: one per payload value. Tuple: its items. OneOf: a | b
 };
 
-// `pattern if guard => value`, or `=> { body }`. The guard may be null.
+// `pattern if guard => value`, or `=> { ... }`. The guard may be null.
 struct Arm {
   Pattern pattern;
   ExprPtr guard;
-  ExprPtr value;  // null if there is a body
-  Block body;
+  ValueBlock body;
 };
 
 struct Param {
@@ -158,8 +167,6 @@ struct LetPatternStmt {
   ExprPtr init;
   std::optional<Block> elseBlock;
 };
-struct IfStmt { ExprPtr condition; Block thenBlock, elseBlock; };
-struct IfLetStmt { Pattern pattern; ExprPtr value; Block thenBlock, elseBlock; };
 struct WhileStmt { ExprPtr condition; Block body; };
 struct WhileLetStmt { Pattern pattern; ExprPtr value; Block body; };
 struct ForStmt { Ident name; ExprPtr from, to; Block body; };
@@ -187,9 +194,9 @@ struct ImplStmt {
 struct InterfaceStmt { Ident name; std::vector<std::unique_ptr<Function>> functions; };
 
 using StmtNode =
-    std::variant<ImportStmt, LetStmt, LetPatternStmt, ConstStmt, AssignStmt, ExprStmt, IfStmt,
-                 IfLetStmt, WhileStmt, WhileLetStmt, ForStmt, ForEachStmt, ReturnStmt, BlockStmt,
-                 BreakStmt, ContinueStmt, FnStmt, StructStmt, EnumStmt, ImplStmt, InterfaceStmt>;
+    std::variant<ImportStmt, LetStmt, LetPatternStmt, ConstStmt, AssignStmt, ExprStmt, WhileStmt,
+                 WhileLetStmt, ForStmt, ForEachStmt, ReturnStmt, BlockStmt, BreakStmt,
+                 ContinueStmt, FnStmt, StructStmt, EnumStmt, ImplStmt, InterfaceStmt>;
 
 struct Stmt {
   Loc loc;  // the declared name if there is one, or else the first token

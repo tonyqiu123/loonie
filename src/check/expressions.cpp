@@ -33,8 +33,10 @@ ExprPtr Checker::infer(const syntax::Expr& e, const Type* expected) {
   ExprPtr result = inferAllowVoid(e, expected);
   if (result->type->is(Kind::Void)) {
     bool isMatch = std::holds_alternative<syntax::Match>(e.node);
+    bool isIf = std::holds_alternative<syntax::If>(e.node);
     return fail(e, {Code::NoValue, e.loc,
                     isMatch ? "this match does not give a value"
+                    : isIf  ? "this 'if' does not give a value"
                             : "this call does not return a value"});
   }
   return result;

@@ -362,7 +362,7 @@ compiler reports an error when a function needs more.
 **4. Why two trees, and not one that the checker fills in?**
 They answer different questions. The syntax tree says what was written, and the formatter
 and the error messages want exactly that. The typed tree says what it means, so shorthand is
-gone (`x += 1` is `x = x + 1`), every type is set, and the back ends have less to handle.
+gone (`x += 1` is `x = x + 1`, and an `if` with a value fills a variable), every type is set, and the back ends have less to handle.
 The checker only reads the syntax tree, so it can check one function several times, with a
 different set of types each time.
 
@@ -384,7 +384,7 @@ them left associative.
 **7. How does type inference work, and where does it stop?**
 Types flow up: a literal has a type, an operator computes its type from its operands, and
 a `let` takes the type of its initializer
-([`Checker::check(const syntax::LetStmt` src/check/statements.cpp:100](../src/check/statements.cpp#L100)). It stops at
+([`Checker::check(const syntax::LetStmt` src/check/statements.cpp:101](../src/check/statements.cpp#L101)). It stops at
 functions, because parameters and return types must be written out. That keeps errors
 close to their cause and lets each body be checked alone, with no unification as in
 Hindley-Milner.
@@ -392,7 +392,7 @@ Hindley-Milner.
 **8. Then how do `[]` and `None` get a type?**
 They have none of their own, so the checker passes the expected type down to them: from a
 type annotation, a parameter, a field, a return type, or the other side of `==`
-([`Checker::infer(const syntax::ArrayLit` src/check/expressions.cpp:163](../src/check/expressions.cpp#L163)). If nothing is
+([`Checker::infer(const syntax::ArrayLit` src/check/expressions.cpp:165](../src/check/expressions.cpp#L165)). If nothing is
 expected, as in `let x = [];`, that is an error with a hint to add a type.
 
 **9. Why are there no implicit conversions?**
@@ -688,7 +688,7 @@ its breaks become new lines ([`bool fits` tools/doc.cpp:108](../tools/doc.cpp#L1
 **46. How do you know that the formatter never changes a program?**
 It checks itself on every run. It reads its own output again, and if the tokens or the
 comments are not the same as before, it stops and writes nothing ([`std::string essence`
-tools/format.cpp:590](../tools/format.cpp#L590)). The tests also format programs whose line
+tools/format.cpp:614](../tools/format.cpp#L614)). The tests also format programs whose line
 breaks and comments were scattered at random, and format the result again, which must not
 change it.
 

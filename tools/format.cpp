@@ -4,6 +4,7 @@
 #include <format>
 #include <limits>
 #include <map>
+#include <set>
 #include <stdexcept>
 
 #include "doc.h"
@@ -36,6 +37,7 @@ struct Piece {
   std::vector<Comment> comments;  // on lines of their own before it
   std::string lineComment;        // behind it, up to the end of its line
   int looseness = 0;              // of a binary operator: a line breaks at the largest first
+  bool isChoice = false;          // an `if` with blocks, and not the guard of a pattern
 };
 
 std::string trimmed(std::string_view text) {
@@ -118,15 +120,19 @@ int loosenessOf(BinaryOp op) {
   return 0;
 }
 
-// Finds the binary operators by their place. A minus in front of a value is not one.
-class OperatorFinder : public SyntaxVisitor {
+// Finds the binary operators and the choices by their place. A minus in front of a value is
+// not an operator of this kind.
+class Finder : public SyntaxVisitor {
  public:
   void enter(const syntax::Expr& e) override {
+    std::pair place{e.loc.line, e.loc.column};
     if (const auto* binary = std::get_if<syntax::Binary>(&e.node)) {
-      looseness[{e.loc.line, e.loc.column}] = loosenessOf(binary->op);
+      looseness[place] = loosenessOf(binary->op);
     }
+    if (std::holds_alternative<syntax::If>(e.node)) choices.insert(place);
   }
   std::map<std::pair<int, int>, int> looseness;
+  std::set<std::pair<int, int>> choices;
 };
 
 // Reads the program. Throws CompileError if it has a syntax error.
@@ -137,13 +143,15 @@ std::vector<Piece> piecesOf(const Source& source) {
   syntax::Block program = parse(tokens, diagnostics);
   diagnostics.throwIfAny();
 
-  OperatorFinder operators;
-  walk(program, operators);
+  Finder finder;
+  walk(program, finder);
   std::vector<Piece> read = addComments(source, tokens);
   std::vector<Piece> pieces;
   for (size_t i = 0; i < read.size(); ++i) {
-    auto found = operators.looseness.find({tokens[i].loc.line, tokens[i].loc.column});
-    if (found != operators.looseness.end()) read[i].looseness = found->second;
+    std::pair place{tokens[i].loc.line, tokens[i].loc.column};
+    auto found = finder.looseness.find(place);
+    if (found != finder.looseness.end()) read[i].looseness = found->second;
+    read[i].isChoice = finder.choices.contains(place);
     // Lists of types can end together, as in Map<string, List<int>>.
     bool closesLists = read[i].kind == Tok::ShiftRight || read[i].kind == Tok::ShiftRightZero;
     if (closesLists && read[i].looseness == 0) {
@@ -253,6 +261,7 @@ class Formatter {
   }
 
   void statement(Docs& out) {
+    size_t before = pos_;
     Docs parts;
     if (startsBlockStatement()) {
       blockStatement(parts);
@@ -268,6 +277,7 @@ class Formatter {
         token(parts);
       }
     }
+    if (pos_ == before) token(parts);  // nothing the formatter knows
     out.push_back(group(std::move(parts)));
   }
 
@@ -291,8 +301,12 @@ class Formatter {
     while (true) {
       if (!at(Tok::LeftBrace)) {
         Docs header;
-        if (kind == Tok::Match) {
-          token(header);  // or else the list would belong to the expression
+        if (at(Tok::Else)) {
+          token(header);
+          if (!at(Tok::LeftBrace)) gap(header, Gap::Space);
+        }
+        if (at(Tok::Match) || at(Tok::If)) {
+          token(header);  // or else the braces would belong to the expression
           gap(header, Gap::Space);
         }
         expression(header, lambdas);
@@ -320,7 +334,7 @@ class Formatter {
   // --- Blocks ---
 
   // A block may stay on one line if it was written that way and holds at most one
-  // simple statement.
+  // simple statement, and a value.
   bool blockFitsOneLine(size_t open) const {
     int depth = 0;
     int semicolons = 0;
@@ -333,9 +347,12 @@ class Formatter {
       if (depth != 1) continue;
       if (piece.kind == Tok::Semicolon) ++semicolons;
       Tok kind = piece.kind;
-      bool startsBlock = kind == Tok::If || kind == Tok::While || kind == Tok::For ||
-                         (kind == Tok::Fn && pieces_[i + 1].kind == Tok::Identifier && hasBody(i));
-      if (startsBlock) return false;
+      // An `if` inside of a statement is a value, as in return if a { 1 } else { 2 };
+      Tok before = pieces_[i - 1].kind;
+      bool startsStatement = i == open + 1 || before == Tok::Semicolon || before == Tok::RightBrace;
+      bool isFunction = kind == Tok::Fn && pieces_[i + 1].kind == Tok::Identifier && hasBody(i);
+      if (kind == Tok::If && startsStatement) return false;
+      if (kind == Tok::While || kind == Tok::For || isFunction) return false;
     }
     return false;
   }
@@ -366,8 +383,10 @@ class Formatter {
     }
     Docs body;
     if (oneLine) {
-      gap(body, Gap::Line);
-      statement(body);
+      while (!at(Tok::RightBrace)) {
+        gap(body, Gap::Line);
+        statement(body);
+      }
     } else {
       statements(body, Tok::RightBrace);
       closingComments(body);
@@ -506,7 +525,11 @@ class Formatter {
       if (kind == Tok::FatArrow && peek(1).kind == Tok::LeftBrace) lambda = true;
       beforeIsPrefix = kind == Tok::Bang || kind == Tok::Tilde ||
                        (kind == Tok::Minus && looseness == 0);
-      if (kind == Tok::LeftBrace && matches > 0) {
+      if (peek().isChoice) {
+        Docs choice;
+        blockStatement(choice);
+        target->push_back(group(std::move(choice)));
+      } else if (kind == Tok::LeftBrace && matches > 0) {
         --matches;
         list(*target);
       } else if (kind == Tok::LeftBrace) {
@@ -547,7 +570,8 @@ class Formatter {
     int loosest = 0;
     int depth = 0;
     for (size_t i = pos_; i < pieces_.size(); ++i) {
-      if (depth == 0 && endsExpression(pieces_[i])) break;
+      // What comes after an `if` is a part of it.
+      if (depth == 0 && (endsExpression(pieces_[i]) || pieces_[i].isChoice)) break;
       if (isOpen(pieces_[i])) ++depth;
       if (isClose(pieces_[i])) --depth;
       if (depth == 0) loosest = std::max(loosest, pieces_[i].looseness);
@@ -604,15 +628,23 @@ std::string essence(const std::vector<Piece>& pieces) {
 
 std::string format(const Source& source) {
   std::vector<Piece> pieces = piecesOf(source);
-  Source result{source.name, Formatter(pieces).run()};
   std::string before = essence(pieces);
-  std::string after;
-  try {
-    after = essence(piecesOf(result));
-  } catch (const CompileError& error) {
-    after = error.what();
-  }
-  if (before != after) {
+  Source result{source.name, ""};
+  // A block that did not fit on its line has lines of its own afterwards, and those lay out
+  // better around it. So the second round can still change something, and the third one
+  // makes sure that nothing is left to do.
+  for (int round = 0; round < 3; ++round) {
+    std::string text = Formatter(std::move(pieces)).run();
+    if (text == result.text) break;
+    result.text = std::move(text);
+    std::string after;
+    try {
+      pieces = piecesOf(result);
+      after = essence(pieces);
+    } catch (const CompileError& error) {
+      after = error.what();
+    }
+    if (before == after) continue;
     size_t at = std::ranges::mismatch(before, after).in1 - before.begin();
     throw std::logic_error(std::format("the formatter would have changed {} in front of: {}", source.name,
                                        before.substr(at, 40)));

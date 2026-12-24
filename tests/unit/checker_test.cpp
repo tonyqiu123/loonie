@@ -92,14 +92,13 @@ TEST(checker_lowers_match) {
   };
   // Variants with the same arm share a case, and the payload goes right into the variable.
   CHECK_EQ(tree("match A(1) { A(x) => print(x), B(_) | C => {} }"),
-           "Block\n"
-           "  Match\n"
-           "    Variant A : E\n"
-           "      Int 1 : int\n"
-           "    A(x)\n"
-           "      Call print : void\n"
-           "        Name x : int\n"
-           "    B | C\n");
+           "Match\n"
+           "  Variant A : E\n"
+           "    Int 1 : int\n"
+           "  A(x)\n"
+           "    Call print : void\n"
+           "      Name x : int\n"
+           "  B | C\n");
   // An arm that two places of the tree lead to is there once, behind the tree.
   std::string shared = tree("let e = C; match e { A(1) => {}, B(1) => {}, _ => print(7) }");
   CHECK_EQ(shared.find("Int 7"), shared.rfind("Int 7"));

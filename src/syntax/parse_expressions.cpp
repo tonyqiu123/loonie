@@ -119,6 +119,7 @@ ExprPtr Parser::prefix() {
       if (atTypeArguments()) name.typeArgs = typeArguments();
       return make(start, loc, std::move(name));
     }
+    case Tok::If: return ifExpression(Where::ValueBlock);
     case Tok::Match: return matchExpression();
     case Tok::Fn: {
       Loc loc = advance().loc;

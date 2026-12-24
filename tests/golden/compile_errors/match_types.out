@@ -100,19 +100,19 @@ error[E201]: undefined name 'missing'
 9 |   match missing { Some(x) => print(x), None => {} }
   |         ^~~~~~~
 
-error[E301]: the value of this arm must be float, but this is int
+error[E301]: the value of this branch must be float, but this is int
   --> match_types.loonie:10:51
    |
 10 |   let x = match s { Circle(r) => r, Rect(_, _) => 1, Empty => { print(1); } };
    |                                                   ^
    = help: use float(...) to convert an int
 
-error[E406]: this arm can end without giving a value
-  --> match_types.loonie:10:54
+error[E406]: this block can end without giving a value
+  --> match_types.loonie:10:65
    |
 10 |   let x = match s { Circle(r) => r, Rect(_, _) => 1, Empty => { print(1); } };
-   |                                                      ^~~~~
-   = help: write => with a float behind it, or leave with return, break or continue
+   |                                                                 ^~~~~
+   = help: end it with a value of the type float and no ';', or leave with return, break or continue
 
 error[E307]: this match does not give a value
   --> match_types.loonie:11:11
@@ -120,7 +120,7 @@ error[E307]: this match does not give a value
 11 |   let y = match s { _ => { return; } };
    |           ^~~~~
 
-error[E301]: the value of this arm must be string, but this is int
+error[E301]: the value of this branch must be string, but this is int
   --> match_types.loonie:12:47
    |
 12 |   let z: string = match n { 0 => "zero", _ => n };

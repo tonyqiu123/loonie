@@ -31,7 +31,8 @@ class Walker {
     visit(pattern.literal);
     for (const Pattern& part : pattern.parts) visit(part);
   }
-  void visit(const Arm& arm) { all(arm.pattern, arm.guard, arm.value, arm.body); }
+  void visit(const ValueBlock& block) { all(block.stmts, block.value); }
+  void visit(const Arm& arm) { all(arm.pattern, arm.guard, arm.body); }
   void visit(const std::unique_ptr<Function>& function) {
     visitor_.enter(*function);
     visit(function->body);
@@ -60,6 +61,11 @@ class Walker {
   void children(const TupleLit& n) { visit(n.items); }
   void children(const ArrayFill& n) { all(n.value, n.count); }
   void children(const Lambda& n) { visit(n.function); }
+  void children(const If& n) {
+    if (n.pattern) visit(*n.pattern);
+    all(n.condition, n.thenBlock);
+    if (n.elseBlock) visit(*n.elseBlock);
+  }
   void children(const Match& n) {
     visit(n.subject);
     for (const Arm& arm : n.arms) visit(arm);
@@ -74,8 +80,6 @@ class Walker {
   void children(const ConstStmt& n) { visit(n.init); }
   void children(const AssignStmt& n) { all(n.target, n.value); }
   void children(const ExprStmt& n) { visit(n.expr); }
-  void children(const IfStmt& n) { all(n.condition, n.thenBlock, n.elseBlock); }
-  void children(const IfLetStmt& n) { all(n.pattern, n.value, n.thenBlock, n.elseBlock); }
   void children(const WhileLetStmt& n) { all(n.pattern, n.value, n.body); }
   void children(const WhileStmt& n) { all(n.condition, n.body); }
   void children(const ForStmt& n) { all(n.from, n.to, n.body); }

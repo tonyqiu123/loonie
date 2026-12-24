@@ -214,9 +214,38 @@ class Generator:
             if self.rng.random() < 0.02:
                 return f"panic({self.expr('string', 1)})"
             return self.expr(type_, depth)
+        def body():
+            return self.value_block(value) if self.rng.random() < 0.2 else value()
         # The last value says what the type is, even if all others leave.
-        arms = self.arms(subject, value)
+        if self.rng.random() < 0.3:
+            return f"identity<{type_}>({self.choice(type_, depth, value)})"
+        arms = self.arms(subject, body)
         return f"identity<{type_}>(match {self.expr(subject, depth)} {{ {arms} }})"
+
+    def value_block(self, value):
+        """{ statements value }, or a way out in the place of the value"""
+        self.scopes.append([])
+        loops, self.loops = self.loops, 2  # an expression can stand anywhere, so no loops
+        can_break, self.can_break = self.can_break, False
+        body = self.statement() if self.rng.random() < 0.3 else ""
+        self.loops, self.can_break = loops, can_break
+        last = value()
+        self.scopes.pop()
+        return f"{{ {body} {last}{';' if last in ('break', 'continue') else ''} }}"
+
+    def choice(self, type_, depth, value):
+        """if ... else ..., with values"""
+        names, test = [], self.expr("bool", 1)
+        if self.rng.random() < 0.3:
+            matched = self.rng.choice([*ENUMS])
+            test = f"let {self.one_variant(matched, names)} = {self.expr(matched, 1)}"
+        self.scopes.append(names)
+        first = self.value_block(value)
+        self.scopes.pop()
+        other = lambda: self.expr(type_, depth)  # one branch has to say what the type is
+        rest = (self.choice(type_, depth, value) if self.rng.random() < 0.2
+                else self.value_block(other))
+        return f"if {test} {first} else {rest}"
 
     def lambda_(self):
         name = self.fresh("p")

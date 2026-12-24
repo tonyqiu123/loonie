@@ -1,37 +1,111 @@
-// match and patterns.
+// if, match and patterns.
+#include <algorithm>
+
 #include "syntax/parser_impl.h"
 
 namespace loonie::syntax {
+
+// A block that only gives a value if the last thing in it does. For `{ f(); if a { g(); } }`
+// that is not so.
+static bool hasValue(const Expr& e) {
+  if (const auto* choice = std::get_if<If>(&e.node)) {
+    return choice->thenBlock.value || (choice->elseBlock && choice->elseBlock->value);
+  }
+  if (const auto* match = std::get_if<Match>(&e.node)) {
+    return std::ranges::any_of(match->arms, [](const Arm& arm) { return !!arm.body.value; });
+  }
+  return true;
+}
+
+ValueBlock Parser::valueBlock() {
+  ValueBlock result{.stmts = block(Where::ValueBlock), .value = {}};
+  if (result.stmts.empty() || tokens_[pos_ - 2].kind == Tok::Semicolon) return result;
+  auto* last = std::get_if<ExprStmt>(&result.stmts.back()->node);
+  if (!last || !hasValue(*last->expr)) return result;
+  result.value = std::move(last->expr);
+  result.stmts.pop_back();
+  return result;
+}
+
+// In the middle of a block, nobody uses the value of an `if`. A ';' is missing there.
+void Parser::rejectValues(const Expr& e) {
+  const auto* choice = std::get_if<If>(&e.node);
+  if (!choice) return;
+  for (const ValueBlock* block : {&choice->thenBlock, choice->elseBlock ? &*choice->elseBlock : nullptr}) {
+    if (!block || !block->value) continue;
+    const Expr& value = *block->value;
+    if (std::holds_alternative<If>(value.node)) {
+      rejectValues(value);
+    } else if (!std::holds_alternative<Match>(value.node)) {
+      Position end = value.range.end;
+      report({Code::UnexpectedToken, {end.line, end.column, 1, e.loc.file},
+              "expected ';' after the expression, because nothing uses its value"});
+    }
+  }
+}
+
+// As a statement, the blocks cannot end with a value.
+ExprPtr Parser::ifExpression(Where where) {
+  Nesting nesting(*this);
+  Position start = begin();
+  Loc loc = advance().loc;
+  If result;
+  if (accept(Tok::Let)) {
+    result.pattern = std::make_unique<Pattern>(pattern());
+    expect(Tok::Equal, "after the pattern");
+  }
+  result.condition = expression();
+  auto branch = [&] {
+    return where == Where::ValueBlock ? valueBlock() : ValueBlock{.stmts = block(), .value = {}};
+  };
+  result.thenBlock = branch();
+  if (accept(Tok::Else)) {
+    if (at(Tok::If)) {
+      Position nextStart = begin();
+      Loc nextLoc = peek().loc;
+      ExprPtr next = ifExpression(where);
+      result.elseBlock.emplace();
+      if (hasValue(*next)) {
+        result.elseBlock->value = std::move(next);
+      } else {
+        result.elseBlock->stmts.push_back(
+            makeStmt(nextStart, nextLoc, ExprStmt{std::move(next)}));
+      }
+    } else {
+      result.elseBlock = branch();
+    }
+  }
+  return make(start, loc, std::move(result));
+}
 
 ExprPtr Parser::matchExpression() {
   Position start = begin();
   Loc loc = advance().loc;
   Match match{.subject = expression(), .arms = {}};
   expect(Tok::LeftBrace, "to start the arms");
-  while (!at(Tok::RightBrace)) {
-    match.arms.push_back(arm());
-    bool hasBlock = !match.arms.back().value && tokens_[pos_ - 1].kind == Tok::RightBrace;
-    if (!accept(Tok::Comma) && !hasBlock) break;
+  while (!at(Tok::RightBrace) && arm(match)) {
   }
   expect(Tok::RightBrace, "after the arms");
   return make(start, loc, std::move(match));
 }
 
-Arm Parser::arm() {
-  Arm arm{.pattern = pattern(), .guard = {}, .value = {}, .body = {}};
+// Returns whether another arm may follow.
+bool Parser::arm(Match& match) {
+  Arm& arm = match.arms.emplace_back(Arm{.pattern = pattern(), .guard = {}, .body = {}});
   if (accept(Tok::If)) arm.guard = expression();
   expect(Tok::FatArrow, "after the pattern");
   if (at(Tok::LeftBrace)) {
-    arm.body = block();
-    return arm;
+    arm.body = valueBlock();
+    accept(Tok::Comma);
+    return true;
   }
   StmtPtr stmt = simpleStatement();
   if (auto* expr = std::get_if<ExprStmt>(&stmt->node)) {
-    arm.value = std::move(expr->expr);
+    arm.body.value = std::move(expr->expr);
   } else {
-    arm.body.push_back(std::move(stmt));
+    arm.body.stmts.push_back(std::move(stmt));
   }
-  return arm;
+  return accept(Tok::Comma);
 }
 
 Pattern Parser::pattern() {

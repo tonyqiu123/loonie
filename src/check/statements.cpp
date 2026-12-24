@@ -58,15 +58,15 @@ Block Checker::result(const syntax::Expr& e, const Type*& returnType) {
   return body;
 }
 
-Block Checker::statements(std::span<const syntax::StmtPtr> stmts) {
+Block Checker::statements(std::span<const syntax::StmtPtr> stmts, const Rest& last) {
   Block result;
   for (size_t i = 0; i < stmts.size(); ++i) {
     const auto& stmt = stmts[i];
     if (const auto* let = std::get_if<syntax::LetPatternStmt>(&stmt->node)) {
       // The statements behind it become a part of what this returns.
-      Rest rest = [&] { return statements(stmts.subspan(i + 1)); };
+      Rest rest = [&] { return statements(stmts.subspan(i + 1), last); };
       std::ranges::move(check(*let, stmt->loc, rest), std::back_inserter(result));
-      break;
+      return result;
     }
     auto checkNode = [&]<typename Node>(const Node& n) -> StmtNode {
       if constexpr (std::is_same_v<Node, syntax::LetPatternStmt>) {
@@ -87,6 +87,7 @@ Block Checker::statements(std::span<const syntax::StmtPtr> stmts) {
     if (fn && (fn->function->isExtern || declared_.contains(fn->function.get()))) continue;
     result.push_back(std::make_unique<Stmt>(Stmt{stmt->loc, stmt->range, std::move(node)}));
   }
+  if (last) std::ranges::move(last(), std::back_inserter(result));
   return result;
 }
 
@@ -114,26 +115,6 @@ StmtNode Checker::check(const syntax::LetStmt& n, const syntax::Stmt&) {
 StmtNode Checker::check(const syntax::ConstStmt& n, const syntax::Stmt&) {
   if (!scopes_.empty()) declareConstant(n);  // the others exist already
   return BlockStmt{};
-}
-
-StmtNode Checker::check(const syntax::ExprStmt& n, const syntax::Stmt&) {
-  if (const auto* match = std::get_if<syntax::Match>(&n.expr->node)) {
-    ExprPtr block = matchValue(*match, *n.expr, nullptr, true);
-    return BlockStmt{std::move(std::get<BlockExpr>(block->node).stmts)};
-  }
-  return ExprStmt{inferAllowVoid(*n.expr, nullptr)};
-}
-
-StmtNode Checker::check(const syntax::IfStmt& n, const syntax::Stmt&) {
-  IfStmt result{.condition = expect(*n.condition, types_.boolType, "the condition"),
-                .thenBlock = {},
-                .elseBlock = {}};
-  bool before = reachable_;
-  result.thenBlock = block(n.thenBlock);
-  bool afterThen = std::exchange(reachable_, before);
-  result.elseBlock = block(n.elseBlock);
-  reachable_ |= afterThen;
-  return result;
 }
 
 StmtNode Checker::check(const syntax::WhileStmt& n, const syntax::Stmt&) {

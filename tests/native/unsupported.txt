@@ -3,9 +3,13 @@ assert
 assert_once
 assert_values
 basics
+block_values
+chess
 control-flow
+json
 let_else_too_early
 library
+lisp
 missing_key
 modules
 panic

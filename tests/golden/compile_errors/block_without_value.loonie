@@ -1,0 +1,11 @@
+let a = if true { 1 };
+let b = if true { 1 } else { 2; };
+let c = if true { 1 } else { "two" };
+let d = if true { print(1); } else { print(2); };
+let e = match 5 {
+  5 => { let x = 1; x; }
+  _ => 2,
+};
+let f: string = if let Some(x) = Some(1) { x } else { "none" };
+let g = if 1 { 2 } else { 3 };
+print(a, b, c, e, f, g);

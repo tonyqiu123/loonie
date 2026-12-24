@@ -57,11 +57,14 @@ class Parser {
   void semicolon(std::string_view after);
   std::string found() const;
 
+  // Where a statement stands. The last one in a ValueBlock can be a value without a ';'.
+  enum class Where { TopLevel, Block, ValueBlock };
+
   // Errors
   void report(Diagnostic diagnostic);
   [[noreturn]] void fail(Diagnostic diagnostic);
   [[noreturn]] void failBelowTopLevel(std::string_view what);
-  void statementInto(Block& stmts, bool topLevel);
+  void statementInto(Block& stmts, Where where);
   void skipToNextStatement(size_t start);
 
   // Building nodes. A node ends where the last token that was read ends.
@@ -71,14 +74,13 @@ class Parser {
   StmtPtr makeStmt(Position begin, Loc loc, StmtNode node) const;
 
   // Statements
-  Block block();
-  StmtPtr statement(bool topLevel);
+  Block block(Where where = Where::Block);
+  StmtPtr statement(Where where);
   StmtPtr importStatement();
   StmtPtr letStatement();
   StmtPtr patternLetStatement();
   StmtPtr patternLetRest(Position start, Loc loc, LetPatternStmt let);
   StmtPtr constStatement();
-  StmtPtr ifStatement();
   StmtPtr whileStatement();
   StmtPtr forStatement();
   StmtPtr functionStatement();
@@ -87,12 +89,15 @@ class Parser {
   StmtPtr enumStatement();
   StmtPtr implStatement();
   StmtPtr interfaceStatement();
-  StmtPtr expressionStatement();
+  StmtPtr expressionStatement(Where where);
   StmtPtr simpleStatement();
 
-  // Match and patterns
+  // If, match and patterns
+  ValueBlock valueBlock();
+  ExprPtr ifExpression(Where where);
+  void rejectValues(const Expr& e);
   ExprPtr matchExpression();
-  Arm arm();
+  bool arm(Match& match);
   Pattern pattern();
   Pattern onePattern();
   static Pattern namedPattern(const Ident& name);

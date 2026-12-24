@@ -33,110 +33,12 @@ std::vector<Symbol**> variablesOf(Pattern& pattern) {
   return result;
 }
 
-ExprPtr Checker::infer(const syntax::Match& n, const syntax::Expr& e, const Type* expected) {
-  return matchValue(n, e, expected, false);
-}
-
-// Whether this is a call of panic. As the value of an arm it fits every type.
-bool Checker::neverReturns(const syntax::Expr& e) {
-  const auto* call = std::get_if<syntax::Call>(&e.node);
-  const auto* name = call ? std::get_if<syntax::Name>(&call->callee->node) : nullptr;
-  const Symbol* symbol = name ? lookup(*name) : nullptr;
-  return symbol && symbol->kind == Symbol::Kind::Library &&
-         libraryFunctions()[symbol->library].neverReturns;
-}
-
 // Opens a scope with the variables of the pattern. The caller closes it.
 Checker::Arm Checker::startArm(const syntax::Pattern& pattern, const Type* type) {
   scopes_.emplace_back();
   Arm arm{.pattern = check(pattern, type)};
   arm.variables = scopes_.back();
   return arm;
-}
-
-// As a statement, a match needs no values. As an expression it becomes a block that puts
-// the value of the arm that runs into a variable.
-ExprPtr Checker::matchValue(const syntax::Match& n, const syntax::Expr& e, const Type* expected,
-                            bool isStatement) {
-  ExprPtr subject = infer(*n.subject);
-  const Type* type = subject->type;
-  const Type* result = expected && !expected->hasUnknown ? expected : nullptr;
-  if (isStatement) result = types_.voidType;
-  std::vector<bool> waits;
-  for (const syntax::Arm& arm : n.arms) {
-    waits.push_back(!result && arm.value && needsExpectedType(*arm.value));
-  }
-
-  auto statement = [](Loc loc, Range range, StmtNode node) {
-    return std::make_unique<Stmt>(Stmt{loc, range, std::move(node)});
-  };
-  bool before = reachable_;
-  bool after = n.arms.empty();
-  std::vector<Arm> arms(n.arms.size());
-  std::vector<ExprPtr> values(n.arms.size());
-  // The first value whose type is clear decides for the others.
-  for (bool isLate : {false, true}) {
-    for (size_t i = 0; i < arms.size(); ++i) {
-      if (waits[i] != isLate) continue;
-      const syntax::Arm& source = n.arms[i];
-      reachable_ = before;
-      arms[i] = startArm(source.pattern, type);
-      if (source.guard) {
-        arms[i].guardSyntax = source.guard.get();
-        arms[i].guard = expect(*source.guard, types_.boolType, "the condition of an arm");
-      }
-      if (!source.value) {
-        arms[i].body = block(source.body);
-      } else if (neverReturns(*source.value)) {
-        ExprPtr call = inferAllowVoid(*source.value, nullptr);
-        // Read first, because a compiler may move `call` before it evaluates the others.
-        Loc loc = call->loc;
-        Range range = call->range;
-        arms[i].body.push_back(statement(loc, range, ExprStmt{std::move(call)}));
-      } else if (result && !result->is(Kind::Void)) {
-        values[i] = expect(*source.value, result, "the value of this arm");
-      } else {
-        values[i] = inferAllowVoid(*source.value, expected);
-        if (!result) result = values[i]->type;
-      }
-      arms[i].canComplete = reachable_;
-      after |= reachable_;
-      scopes_.pop_back();
-    }
-  }
-  reachable_ = after;
-  if (!result) result = types_.voidType;
-
-  BlockExpr whole;
-  Symbol* value = nullptr;
-  if (!result->is(Kind::Void)) {
-    value = newSymbol("value", result, Symbol::Kind::Variable, e.loc);
-    whole.value = makeExpr(e, result, Name{value});
-    whole.stmts.push_back(statement(e.loc, e.range, LetStmt{nullptr, value}));
-  }
-  for (size_t i = 0; i < arms.size(); ++i) {
-    if (!values[i]) {
-      if (value && arms[i].canComplete && !result->hasError) {
-        error({Code::ArmWithoutValue, n.arms[i].pattern.loc,
-               "this arm can end without giving a value",
-               std::format("write => with a {} behind it, or leave with return, break or continue",
-                           result->name)});
-      }
-      continue;
-    }
-    Loc loc = values[i]->loc;
-    Range range = values[i]->range;
-    if (value) {
-      ExprPtr target = makeExpr(*n.arms[i].value, result, Name{value});
-      arms[i].body.push_back(
-          statement(loc, range, AssignStmt{std::move(target), std::move(values[i]), std::nullopt}));
-    } else {
-      arms[i].body.push_back(statement(loc, range, ExprStmt{std::move(values[i])}));
-    }
-  }
-  std::ranges::move(lower(std::move(subject), std::move(arms), e.loc, MatchForm::Match),
-                    std::back_inserter(whole.stmts));
-  return makeExpr(e, result, std::move(whole));
 }
 
 Block Checker::lower(ExprPtr subject, std::vector<Arm> arms, Loc loc, MatchForm form) {
@@ -198,20 +100,6 @@ void Checker::reportCoverage(const DecisionBuilder& builder, Loc loc, MatchForm 
 }
 
 // --- One pattern ---
-
-StmtNode Checker::check(const syntax::IfLetStmt& n, const syntax::Stmt&) {
-  ExprPtr value = infer(*n.value);
-  bool before = reachable_;
-  std::vector<Arm> arms(2);
-  arms[0] = startArm(n.pattern, value->type);
-  arms[0].body = block(n.thenBlock);
-  scopes_.pop_back();
-  bool afterThen = std::exchange(reachable_, before);
-  arms[1].body = block(n.elseBlock);
-  reachable_ |= afterThen;
-  return BlockStmt{
-      lower(std::move(value), std::move(arms), n.pattern.loc, MatchForm::Condition)};
-}
 
 // while true { match value { pattern => body, _ => break } }
 StmtNode Checker::check(const syntax::WhileLetStmt& n, const syntax::Stmt& s) {

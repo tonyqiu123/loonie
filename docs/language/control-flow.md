@@ -20,6 +20,25 @@ print(size(5), size(50), size(500));
 small medium large
 ```
 
+An `if` is also a value. Then every block ends with an expression that has no `;` behind it,
+and there has to be an `else`. Other statements can stand in front of the value.
+
+```loonie
+let price = 80;
+let label = if price > 100 { "expensive" } else { "fine" };
+let total = if price > 50 {
+  let discount = price / 10;
+  price - discount
+} else {
+  price
+};
+print(label, total);
+```
+
+```output
+fine 72
+```
+
 ## while
 
 ```loonie

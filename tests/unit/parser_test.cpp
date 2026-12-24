@@ -102,9 +102,21 @@ TEST(parser_chains_postfix) { CHECK_EQ(shape("a.b(1, 2)[3](4).c"), "a.b(1, 2)[3]
 
 TEST(parser_reads_else_if_chains) {
   Block program = parsed("if a { } else if b { } else { c; }");
-  const auto& outer = std::get<IfStmt>(program.at(0)->node);
-  const auto& inner = std::get<IfStmt>(outer.elseBlock.at(0)->node);
-  CHECK_EQ(inner.elseBlock.size(), 1u);
+  auto ifIn = [](const StmtPtr& stmt) -> const If& {
+    return std::get<If>(std::get<ExprStmt>(stmt->node).expr->node);
+  };
+  const If& inner = ifIn(ifIn(program.at(0)).elseBlock->stmts.at(0));
+  CHECK_EQ(inner.elseBlock->stmts.size(), 1u);
+}
+
+TEST(parser_finds_the_value_of_a_block) {
+  Block program = parsed("x = if a { f(); 1 } else if b { 2 } else { return; };");
+  const auto& outer = std::get<If>(std::get<AssignStmt>(program.at(0)->node).value->node);
+  CHECK_EQ(outer.thenBlock.stmts.size(), 1u);
+  CHECK(outer.thenBlock.value != nullptr);
+  CHECK(outer.elseBlock->stmts.empty());
+  const auto& inner = std::get<If>(outer.elseBlock->value->node);
+  CHECK(inner.elseBlock->value == nullptr);
 }
 
 TEST(parser_reads_function_types) {
