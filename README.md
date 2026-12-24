@@ -28,6 +28,21 @@ On x86-64, native code takes 1.02 to 7.2 times as long as C compiled with clang 
 The [benchmark page](https://tonyqiu123.github.io/loonie/benchmarks.html) explains
 the losses, and has the method and the numbers for arm64. `python3 bench/run.py` repeats it.
 
+## It compiles itself
+
+[selfhost](selfhost/main.loonie) has everything between the source text and the bytecode a
+second time, in 9,000 lines of Loonie. The compiler in C++ makes the first generation of it, the
+first generation makes the second out of the same source, and the second makes the third. All
+three are the same, byte for byte:
+
+```
+python3 tests/bootstrap.py build/loonie
+```
+
+For every program in this repository, and for copies of them with random damage, both compilers
+also have to give the same trees, the same bytecode and the same errors. The virtual machine, the
+garbage collector, the machine code and the tools exist only in C++.
+
 ## What it looks like
 
 ```loonie
@@ -94,11 +109,6 @@ tests. Three programs of 100 to 350 lines show how it is to write in it:
   with the known ones, and finds a mate in two.
 - [lisp.loonie](examples/lisp.loonie) runs a small Lisp with closures and tail calls.
 - [raytracer.loonie](examples/raytracer.loonie) draws mirrors and shadows with characters.
-
-The largest program is a part of the compiler itself. [selfhost](selfhost/main.loonie) has the
-lexer and the parser, in more than 2,000 lines of Loonie. For every program in this repository,
-and for 200 more with random damage, it has to print the same tree and the same errors as the
-version in C++.
 
 One run reports every mistake, each with its place and, where possible, a way out:
 

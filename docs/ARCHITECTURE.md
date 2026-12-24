@@ -149,6 +149,10 @@ them have to print the same, down to the position of a run-time error.
   plainest way there is, and compares that with the decision tree.
 - Every example in the [language guide](language/README.md) is a test, errors included.
 
+- `selfhost/` has the front end and the bytecode compiler once more, in Loonie. It compiles
+  itself, and its own output has to be the same as that of the compiler in C++, byte for byte
+  (`tests/bootstrap.py`). It is also the largest program that all the other checks run on.
+
 ## Decisions, and what they cost
 
 | Decision | Turned down | Why |
