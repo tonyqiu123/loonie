@@ -13,6 +13,7 @@
 #include "opt/scalars.h"
 #include "opt/sccp.h"
 #include "opt/strength.h"
+#include "opt/threading.h"
 
 namespace loonie::opt {
 namespace {
@@ -39,8 +40,10 @@ const std::vector<Pass> kPipeline = {
     {"sccp", propagateConstants},
     {"simplify-cfg", simplifyCfg},
     {"scalar-replacement", replaceObjects},
-    // Which variant an enum is may be a constant now.
+    // Which variant an enum is may be a constant now, or depend on the way taken only.
     {"sccp", propagateConstants},
+    {"simplify-cfg", simplifyCfg},
+    {"jump-threading", threadJumps},
     {"simplify-cfg", simplifyCfg},
     {"licm", hoistInvariants},
     {"gvn", numberValues},

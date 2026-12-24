@@ -176,6 +176,42 @@ TEST(scalars_object_that_escapes) {
                   " let c = choose(n > 2, a, b); c.x = 9; return a.x; }"));
 }
 
+namespace {
+size_t count(const std::string& text, std::string_view word) {
+  size_t n = 0;
+  for (size_t at = 0; (at = text.find(word, at)) != std::string::npos; ++at) ++n;
+  return n;
+}
+}  // namespace
+
+// `find` tells by its result which way it took, and the caller asks for it again.
+TEST(threading_result_of_an_inlined_function) {
+  std::string dump = dumpOf(
+      "fn find(n: int) -> Option<int> { if n > 9 { return Some(n * 3); } return None; }"
+      "fn f(n: int) -> int { return match find(n) { Some(x) => x, None => -n }; }",
+      "f");
+  CHECK_EQ(count(dump, "branch "), 1u);
+  CHECK_EQ(count(dump, "new."), 0u);
+}
+
+TEST(threading_flag) {
+  std::string dump = dumpOf(
+      "fn f(n: int) -> int { let found = false; if n % 7 == 3 { found = true; print(n); }"
+      " if found { return 1; } return 2; }",
+      "f");
+  CHECK_EQ(count(dump, "branch "), 1u);
+}
+
+// The outcome is known on the first round only, and a way around the test would enter the
+// loop in its middle.
+TEST(threading_leaves_loops_alone) {
+  std::string dump = dumpOf(
+      "fn f(n: int) -> int { let first = true; let sum = 0; for i in 0..n {"
+      " if first { first = false; sum += 5; } else { sum += i; } } return sum; }",
+      "f");
+  CHECK(count(dump, "branch ") >= 3u);
+}
+
 TEST(ir_inverse_replaces_a_division) {
   // Around every place where the quotient changes and at the ends of the range.
   for (int64_t divisor : {2, 3, 5, 6, 7, 9, 10, 11, 25, 60, 100, 125, 625, 641, 1000, 10007,

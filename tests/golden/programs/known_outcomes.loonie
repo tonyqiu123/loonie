@@ -1,0 +1,102 @@
+// Tests whose outcome depends only on the way control has taken. The native compiler skips
+// them, so every way through these functions has to give the same result as before.
+enum Step { Go(int), Wait, Stop }
+
+fn next(n: int) -> Step {
+  if n % 5 == 0 { return Wait; }
+  if n > 12 { return Stop; }
+  return Go(n * 2);
+}
+
+fn walk(from: int) -> string {
+  let trail = "";
+  let n = from;
+  while true {
+    match next(n) {
+      Go(by) => {
+        trail += f"{by} ";
+        n += 1;
+      }
+      Wait => {
+        trail += "wait ";
+        n += 2;
+      }
+      Stop => { return trail + f"stop at {n}"; }
+    }
+  }
+  return "never";
+}
+print(walk(0), walk(9), walk(14), walk(20));
+
+// Both are read behind the test, and each way brings other values along.
+fn swap(n: int) -> (int, int) {
+  let a = 1;
+  let b = 2;
+  let swapped = false;
+  if n > 3 {
+    let old = a;
+    a = b + n;
+    b = old;
+    swapped = true;
+  }
+  if swapped { a += 100; } else { b += 100; }
+  return (a, b);
+}
+print(swap(3), swap(4));
+
+// One side of the first test goes straight to the second one.
+fn both(a: bool, b: bool) -> int {
+  let result = 0;
+  let known = a;
+  if a {
+    if b {
+      known = false;
+      result = 1;
+    }
+  }
+  if known { result += 10; }
+  if !known { result += 20; }
+  return result;
+}
+print(both(true, true), both(true, false), both(false, true), both(false, false));
+
+fn sum(n: int) -> int {
+  let total = 0;
+  let isFirst = true;
+  for i in 0..n {
+    if isFirst {
+      isFirst = false;
+      total += 1000;
+    } else {
+      total += i;
+    }
+    if total % 2 == 1 { isFirst = i % 3 == 0; }
+  }
+  return total;
+}
+print(sum(0), sum(1), sum(2), sum(10), sum(57));
+
+// The search leaves its loop in two ways, and the test behind the loop tells them apart.
+fn firstOver(items: [int], limit: int) -> int? {
+  let found: int? = None;
+  for item in items {
+    if item > limit {
+      found = Some(item);
+      break;
+    }
+  }
+  return found;
+}
+let items = [3, 9, 4, 12];
+for limit in 0..14 {
+  if let Some(item) = firstOver(items, limit) { print(limit, item); } else { print(limit, "none"); }
+}
+
+// A float is compared by value: 0.0 and -0.0 are equal, and no number equals itself here.
+fn sign(x: float, flip: bool) -> string {
+  let y = 0.0;
+  if flip { y = -0.0; }
+  if y == x { return f"zero {1.0 / y}"; }
+  return "other";
+}
+print(sign(0.0, true), sign(0.0, false), sign(1.0, true), sign(0.0 / 0.0, false));
