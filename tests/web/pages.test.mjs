@@ -51,7 +51,7 @@ test("every link inside the website leads somewhere", () => {
       const [file, anchor] = target.split("#");
       const wanted = file ? posix.join(posix.dirname(path), file).replace(/^\.\/$|\/$|^$/, (end) => (end === "/" ? "/index.html" : "index.html")) : path;
       const isPage = pages.has(wanted);
-      assert.ok(isPage || wanted === "index.html" || existsSync(join(root, "web/site", wanted)), `${path} links to ${target}`);
+      assert.ok(isPage || wanted === "index.html" || existsSync(join(root, "web/site", wanted)) || existsSync(join(root, "docs", wanted)), `${path} links to ${target}`);
       if (isPage && anchor) assert.ok(pages.get(wanted).includes(`id="${anchor}"`), `${path} links to ${target}`);
       ++count;
     }

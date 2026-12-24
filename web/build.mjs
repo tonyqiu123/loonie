@@ -97,11 +97,14 @@ function snapshot(html, scheme) {
   // A picture has no reader whose settings could choose the colors.
   const colors = scheme === "dark" ? css.replace("prefers-color-scheme: dark", "min-width: 0")
     : css.replace("prefers-color-scheme: dark", "max-width: 0").replace("light dark", "light");
+  const pictures = (match, name) =>
+    `src="data:image/svg+xml;base64,${readFileSync(join(root, "docs/pictures", name)).toString("base64")}"`;
   const coin = `data:image/svg+xml;base64,${file("coin.svg").toString("base64")}`;
   return html
     .replace(/<link rel="(preload|icon)"[^>]*>\n/g, "")
     .replace(/<link rel="stylesheet"[^>]*>/, () => `<style>${colors}</style>`)
     .replace(/<script[\s\S]*?<\/script>/g, "")
+    .replace(/src="pictures\/([\w-]+\.svg)"/g, pictures)
     .replace(/(\.\.\/)?coin\.svg/g, coin);
 }
 
@@ -131,6 +134,7 @@ async function main() {
   const out = resolve(options.out);
   mkdirSync(out, { recursive: true });
   cpSync(join(web, "site"), out, { recursive: true });
+  cpSync(join(root, "docs/pictures"), join(out, "pictures"), { recursive: true });
   const playground = renderLayout({
     path: "index.html",
     title: "Loonie: a programming language you can look inside",

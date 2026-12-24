@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="350" viewBox="0 0 960 350" role="img" aria-label="The stages of the compiler: lexer, parser, checker and folding, then either compiler, peephole pass and VM, or lowering, optimizer, selection, registers and assembly">
+<style>
+svg { --ink: #12302f; --slate: #46605f; --paper: #fafcfb; --edge: #a9bdc0; --mist: #e3ebec; --spruce: #17705c; --brass: #986700; --lake: #0b5575; }
+@media (prefers-color-scheme: dark) {
+  svg { --ink: #e6efed; --slate: #a3bbba; --paper: #112a2d; --edge: #33575c; --mist: #17363a; --spruce: #74d3b8; --brass: #efc25a; --lake: #86c8ea; }
+}
+text { font: 13px system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--ink); }
+.name { font-weight: 700; font-size: 14px; }
+.small { fill: var(--slate); font-size: 12px; }
+.code { font: 12px ui-monospace, Menlo, Consolas, monospace; fill: var(--slate); }
+.middle { text-anchor: middle; }
+.line { fill: none; stroke-width: 5; stroke-linecap: round; }
+.station { fill: var(--paper); stroke-width: 4; }
+.trunk { stroke: var(--slate); } .vm { stroke: var(--spruce); } .native { stroke: var(--brass); }
+.box { fill: var(--paper); stroke: var(--edge); }
+.head { fill: var(--mist); stroke: var(--edge); }
+.arrow { fill: none; stroke: var(--lake); stroke-width: 1.5; marker-end: url(#tip); }
+#tip path { fill: var(--lake); }
+</style>
+<defs><marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L8 4L0 8z"/></marker></defs>
+<rect width="960" height="350" rx="6" fill="var(--paper)"/>
+<path class="line trunk" d="M70 190H470"/>
+<path class="line vm" d="M470 190C520 190 520 95 570 95H860"/>
+<path class="line native" d="M470 190C510 190 510 285 550 285H900"/>
+<circle class="station trunk" cx="70" cy="190" r="9"/><text class="name middle" x="70" y="146">Lexer</text><text class="small middle" x="70" y="162">tokens</text><text class="code middle" x="70" y="218">syntax/</text>
+<circle class="station trunk" cx="200" cy="190" r="9"/><text class="name middle" x="200" y="146">Parser</text><text class="small middle" x="200" y="162">syntax tree</text><text class="code middle" x="200" y="218">syntax/</text>
+<circle class="station trunk" cx="335" cy="190" r="9"/><text class="name middle" x="335" y="146">Checker</text><text class="small middle" x="335" y="162">typed tree</text><text class="code middle" x="335" y="218">check/</text>
+<circle class="station trunk" cx="470" cy="190" r="9"/><text class="name middle" x="470" y="146">Folding</text><text class="small middle" x="470" y="162">smaller tree</text><text class="code middle" x="446" y="218">optimizer.cpp</text>
+<circle class="station vm" cx="600" cy="95" r="9"/><text class="name middle" x="600" y="51">Compiler</text><text class="small middle" x="600" y="67">bytecode</text><text class="code middle" x="600" y="123">compile/</text>
+<circle class="station vm" cx="730" cy="95" r="9"/><text class="name middle" x="730" y="51">Peephole</text><text class="small middle" x="730" y="67">less bytecode</text><text class="code middle" x="730" y="123">peephole.cpp</text>
+<circle class="station vm" cx="860" cy="95" r="9"/><text class="name middle" x="860" y="51">VM</text><text class="small middle" x="860" y="67">runs it</text><text class="code middle" x="860" y="123">vm.cpp</text>
+<circle class="station native" cx="560" cy="285" r="9"/><text class="name middle" x="560" y="315">Lowering</text><text class="small middle" x="560" y="331">SSA form</text><text class="code middle" x="560" y="265">ir/</text>
+<circle class="station native" cx="645" cy="285" r="9"/><text class="name middle" x="645" y="315">Optimizer</text><text class="small middle" x="645" y="331">10 passes</text><text class="code middle" x="645" y="265">opt/</text>
+<circle class="station native" cx="730" cy="285" r="9"/><text class="name middle" x="730" y="315">Selection</text><text class="small middle" x="730" y="331">machine IR</text><text class="code middle" x="730" y="265">native/</text>
+<circle class="station native" cx="815" cy="285" r="9"/><text class="name middle" x="815" y="315">Registers</text><text class="small middle" x="815" y="331">linear scan</text><text class="code middle" x="815" y="265">native/</text>
+<circle class="station native" cx="900" cy="285" r="9"/><text class="name middle" x="900" y="315">Emit</text><text class="small middle" x="900" y="331">assembly</text><text class="code middle" x="900" y="265">native/</text>
+<text class="small" x="24" y="30">One front end, two back ends. Both end with the same garbage collector, in heap.cpp.</text>
+</svg>

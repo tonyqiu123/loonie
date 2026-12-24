@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="380" viewBox="0 0 900 380" role="img" aria-label="How the collector finds references on the stack of a compiled program">
+<style>
+svg { --ink: #12302f; --slate: #46605f; --paper: #fafcfb; --edge: #a9bdc0; --mist: #e3ebec; --spruce: #17705c; --brass: #986700; --lake: #0b5575; }
+@media (prefers-color-scheme: dark) {
+  svg { --ink: #e6efed; --slate: #a3bbba; --paper: #112a2d; --edge: #33575c; --mist: #17363a; --spruce: #74d3b8; --brass: #efc25a; --lake: #86c8ea; }
+}
+text { font: 13px system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--ink); }
+.name { font-weight: 700; font-size: 14px; }
+.small { fill: var(--slate); font-size: 12px; }
+.code { font: 12px ui-monospace, Menlo, Consolas, monospace; fill: var(--slate); }
+.middle { text-anchor: middle; }
+.line { fill: none; stroke-width: 5; stroke-linecap: round; }
+.station { fill: var(--paper); stroke-width: 4; }
+.trunk { stroke: var(--slate); } .vm { stroke: var(--spruce); } .native { stroke: var(--brass); }
+.box { fill: var(--paper); stroke: var(--edge); }
+.head { fill: var(--mist); stroke: var(--edge); }
+.arrow { fill: none; stroke: var(--lake); stroke-width: 1.5; marker-end: url(#tip); }
+#tip path { fill: var(--lake); }
+</style>
+<defs><marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L8 4L0 8z"/></marker></defs>
+<rect width="900" height="380" rx="6" fill="var(--paper)"/>
+<text class="name" x="24" y="32">Stack</text><text class="name" x="370" y="32">Table made by the compiler</text><text class="name" x="700" y="32">Heap</text>
+<rect class="head" x="24" y="48" width="250" height="26"/>
+<text class="name" x="34" y="65">the collector</text>
+<rect class="box" x="24" y="74" width="250" height="26"/>
+<text class="" x="34" y="91">frame pointer</text>
+<rect class="box" x="24" y="100" width="250" height="26"/>
+<text class="" x="34" y="117">return address into build</text>
+<rect class="head" x="24" y="126" width="250" height="26"/>
+<text class="name" x="34" y="143">build(depth: int)</text>
+<rect class="box" x="24" y="152" width="250" height="26"/>
+<text class="" x="34" y="169">the left tree</text>
+<rect class="box" x="24" y="178" width="250" height="26"/>
+<text class="" x="34" y="195">the right tree</text>
+<rect class="box" x="24" y="204" width="250" height="26"/>
+<text class="" x="34" y="221">frame pointer</text>
+<rect class="box" x="24" y="230" width="250" height="26"/>
+<text class="" x="34" y="247">return address into script</text>
+<rect class="head" x="24" y="256" width="250" height="26"/>
+<text class="name" x="34" y="273">script</text>
+<rect class="box" x="24" y="282" width="250" height="26"/>
+<text class="" x="34" y="299">longLived</text>
+<rect class="box" x="24" y="308" width="250" height="26"/>
+<text class="" x="34" y="325">frame pointer</text>
+<rect class="head" x="370" y="48" width="250" height="26"/>
+<text class="name" x="380" y="65">Tree(..., ...) in line 6</text>
+<rect class="box" x="370" y="74" width="250" height="26"/>
+<text class="" x="380" y="91">references: two slots of the frame</text>
+<rect class="box" x="370" y="100" width="250" height="26"/>
+<text class="" x="380" y="117">source: line 6, column 10</text>
+<rect class="head" x="370" y="178" width="250" height="26"/>
+<text class="name" x="380" y="195">build(depth) in line 21</text>
+<rect class="box" x="370" y="204" width="250" height="26"/>
+<text class="" x="380" y="221">references: one slot of the frame</text>
+<rect class="box" x="370" y="230" width="250" height="26"/>
+<text class="" x="380" y="247">source: line 21, column 46</text>
+<rect class="head" x="700" y="152" width="170" height="26"/>
+<text class="name" x="710" y="169">Tree</text>
+<rect class="box" x="700" y="178" width="170" height="26"/>
+<text class="" x="710" y="195">left: nil</text>
+<rect class="box" x="700" y="204" width="170" height="26"/>
+<text class="" x="710" y="221">right: nil</text>
+<rect class="head" x="700" y="256" width="170" height="26"/>
+<text class="name" x="710" y="273">Tree</text>
+<rect class="box" x="700" y="282" width="170" height="26"/>
+<text class="" x="710" y="299">left</text>
+<rect class="box" x="700" y="308" width="170" height="26"/>
+<text class="" x="710" y="325">right</text>
+<path class="arrow" d="M274 113C320 113 320 61 366 61"/>
+<path class="arrow" d="M274 243C325 243 325 191 366 191"/>
+<path class="arrow" d="M274 191C330 191 330 165 420 165H696"/>
+<path class="arrow" d="M274 295C330 295 330 295 420 295H640C670 295 670 269 696 269"/>
+<text class="small" x="24" y="362">The collector follows the frame pointers. Every return address has an entry in the table, which says where the references are.</text>
+</svg>

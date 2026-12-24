@@ -9,7 +9,7 @@
 // Charts use wall time, the time somebody waits. Go and Node.js collect garbage in extra
 // threads, so their CPU time would look worse than they are. The tables have it, too.
 
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -162,36 +162,41 @@ export function renderTable(report) {
   return `<table><thead><tr><th scope="col">Milliseconds</th>${heads}</tr></thead><tbody>${body.join("")}</tbody></table>`;
 }
 
-// Loonie's native code next to C in words, for example to say where it loses most.
-export function summary(report) {
+// Loonie's native code next to C in words. The website and the README use this.
+export function verdict(report) {
   const ratios = report.benchmarks
     .map((benchmark) => ({ name: benchmark.name, ratio: rowsOf(report, benchmark).find((row) => row.id === "native").ratio }))
     .sort((a, b) => a.ratio - b.ratio);
-  return { best: ratios[0], worst: ratios.at(-1), ratios };
+  const close = ratios.filter(({ ratio }) => ratio < 1.5).length;
+  const [second, worst] = ratios.slice(-2);
+  return `On ${report.arch}, native code takes ${ratios[0].ratio.toFixed(2)} to ${worst.ratio.toFixed(1)} times as long as ` +
+    `C compiled with clang -O2. It stays below 1.5 times on ${close} of the ${ratios.length} programs, ` +
+    `and loses most on ${worst.name} and ${second.name}.`;
+}
+
+// The files that are made from the results: path and content.
+function* outputs() {
+  const reports = loadReports();
+  for (const report of reports) {
+    for (const scheme of ["light", "dark"]) {
+      yield [join(results, `${report.arch}-${scheme}.svg`), renderPicture(report, scheme)];
+    }
+  }
+  const readme = join(results, "../../README.md");
+  yield [readme, readFileSync(readme, "utf8")
+    .replace(/(<!-- numbers[^>]*-->\n)[^]*?(\n<!-- end -->)/, (_, start, end) => start + verdict(reports[0]) + end)];
 }
 
 function main() {
   const check = process.argv.includes("--check");
-  let wrong = 0;
-  for (const report of loadReports()) {
-    for (const scheme of ["light", "dark"]) {
-      const file = join(results, `${report.arch}-${scheme}.svg`);
-      const picture = renderPicture(report, scheme);
-      if (!check) {
-        writeFileSync(file, picture);
-        continue;
-      }
-      let old = "";
-      try {
-        old = readFileSync(file, "utf8");
-      } catch {}
-      if (old !== picture) {
-        console.error(`${file} does not fit ${report.file}: run node bench/report.mjs`);
-        ++wrong;
-      }
+  for (const [file, content] of outputs()) {
+    if (!check) {
+      writeFileSync(file, content);
+    } else if (!existsSync(file) || readFileSync(file, "utf8") !== content) {
+      console.error(`${file} does not fit the results: run node bench/report.mjs`);
+      process.exitCode = 1;
     }
   }
-  process.exitCode = wrong ? 1 : 0;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main();

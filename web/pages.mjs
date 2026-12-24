@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { kPanel, loadReports, machineOf, panelHeight, renderPanel, renderTable, summary } from "../bench/report.mjs";
+import { kPanel, loadReports, machineOf, panelHeight, renderPanel, renderTable, verdict } from "../bench/report.mjs";
 import { renderMarkdown } from "./markdown.mjs";
 import { escapeHtml, highlight } from "./site/js/highlight.js";
 import { pack } from "./site/js/text.js";
@@ -26,7 +26,7 @@ export function fill(text, values) {
 const kNavigation = [
   { path: "index.html", title: "Playground" },
   { path: "guide/index.html", title: "Language" },
-  { path: "walkthrough.html", title: "Compiler" },
+  { path: "how-it-works.html", title: "Compiler" },
   { path: "benchmarks.html", title: "Benchmarks" },
 ];
 
@@ -34,7 +34,8 @@ const kNavigation = [
 const address = (from, to) => posix.relative(posix.dirname(from), to).replace(/(^|\/)index\.html$/, "$1") || "./";
 
 export function renderLayout({ path, title, description, main, scripts = "" }) {
-  const section = path.startsWith("guide/") ? "guide/index.html" : path;
+  const section = path.startsWith("guide/") ? "guide/index.html"
+    : ["walkthrough.html", "ir.html"].includes(path) ? "how-it-works.html" : path;
   const navigation = kNavigation.map((page) =>
     `<a href="${address(path, page.path)}"${page.path === section ? ' aria-current="page"' : ""}>${page.title}</a>`);
   navigation.push('<a href="https://github.com/tonyqiu123/loonie">GitHub</a>');
@@ -55,6 +56,7 @@ export function renderLayout({ path, title, description, main, scripts = "" }) {
 const kGuide = ["README", "basics", "control-flow", "functions", "data", "generics", "enums", "methods", "errors"];
 const kDocuments = new Map([
   ...kGuide.map((name) => [`docs/language/${name}.md`, `guide/${name === "README" ? "index" : name}.html`]),
+  ["docs/ARCHITECTURE.md", "how-it-works.html"],
   ["docs/WALKTHROUGH.md", "walkthrough.html"],
   ["docs/internals/ir-contract.md", "ir.html"],
 ]);
@@ -64,6 +66,7 @@ function resolveLink(file, target) {
   if (/^(https?:|#)/.test(target)) return target;
   const [path, anchor] = target.split("#");
   const wanted = posix.join(posix.dirname(file), path);
+  if (wanted.startsWith("docs/pictures/")) return address(kDocuments.get(file), wanted.replace("docs/", ""));
   const page = kDocuments.get(wanted);
   const hash = anchor ? `#${anchor}` : "";
   return page ? address(kDocuments.get(file), page) + hash : `${kRepository}/${wanted}${hash}`;
@@ -123,13 +126,6 @@ async function documentPage(file, path) {
 
 function benchmarkPage() {
   const reports = loadReports();
-  const round = (ratio) => ratio.toFixed(1);
-  const [first] = reports;
-  const { best, worst, ratios } = summary(first);
-  const close = ratios.filter(({ ratio }) => ratio < 1.5).length;
-  const verdict = `On ${first.arch}, native code takes ${best.ratio.toFixed(2)} to ${round(worst.ratio)} times as long as C compiled with ` +
-    `<code>clang -O2</code>. It stays below 1.5 times on ${close} of the ${ratios.length} programs. ` +
-    `It loses most on ${worst.name} and ${ratios.at(-2).name}, for reasons explained below.`;
   const charts = reports.map((report) => {
     const height = panelHeight(report.columns.length);
     const panels = report.benchmarks.map((benchmark) =>
@@ -149,7 +145,7 @@ function benchmarkPage() {
       path,
       title: "Benchmarks - Loonie",
       description: "Loonie's native code and its virtual machine next to C, Go, LuaJIT, Node.js and CPython, with the losses and the method.",
-      main: fill(template("benchmarks"), { verdict, charts: charts.join("\n"), runs: first.runs }),
+      main: fill(template("benchmarks"), { verdict: verdict(reports[0]), charts: charts.join("\n"), runs: reports[0].runs }),
     }),
   };
 }
