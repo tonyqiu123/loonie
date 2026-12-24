@@ -193,6 +193,7 @@ endif()
 # The examples in the language guide are programs too.
 file(GLOB guides CONFIGURE_DEPENDS docs/language/*.md)
 list(FILTER guides EXCLUDE REGEX "README.md$")
+list(APPEND guides ${PROJECT_SOURCE_DIR}/README.md)
 foreach(guide ${guides})
   cmake_path(GET guide STEM name)
   foreach(mode default no-opt gc-stress ${native_modes})
