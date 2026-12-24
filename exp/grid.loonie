@@ -1,0 +1,11 @@
+// Rows of a table with 9 columns.
+let cells = [0; 9 * 1000];
+let total = 0;
+for round in 0..20000 {
+  for row in 1..999 {
+    let at = row * 9 + round % 9;
+    cells[at] = (cells[at - 9] + cells[at + 9] + row) & 65535;
+  }
+}
+for cell in cells { total += cell; }
+print(total);

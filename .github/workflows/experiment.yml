@@ -1,0 +1,17 @@
+name: Experiment
+on: { push: { branches: [native/experiment-constants] } }
+jobs:
+  constants:
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm], copy: [1, 2, 3] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env: { CXX: clang++ }
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - run: |
+          git worktree add -q base edefac6f68742b4b7d22f4fa3ffff28af63efdb4
+          git worktree add -q new 956705af28fb4f6fdbeddfdc0d166714034abdf8
+          for v in base new; do cmake -S $v -B $v/build > /dev/null; cmake --build $v/build -j4 --target loonie loonie_runtime | tail -1; done
+      - run: sudo apt-get update -q; sudo apt-get install -qy linux-tools-common linux-tools-$(uname -r) || sudo apt-get install -qy linux-tools-azure; sudo sysctl -w kernel.perf_event_paranoid=-1
+      - run: python3 exp/compare.py base new 2>&1 | sed 's/^/RESULT /'

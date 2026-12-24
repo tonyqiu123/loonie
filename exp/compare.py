@@ -1,0 +1,64 @@
+"""Compares compilers without the luck of the place: every program of each one is built at four
+places in memory. The change is that of the means of the four medians. Also counts instructions."""
+import json, os, pathlib, re, statistics, subprocess, sys
+versions = sys.argv[1:]  # the first one is the base
+print(" ".join(subprocess.run("lscpu | grep 'Model name'", shell=True, capture_output=True, text=True).stdout.split()))
+FUNCTION = re.compile(r"^  \.p2align 6\n(?=_?loonie_fn_)", re.M)
+PLACES = (0, 16, 32, 48)
+def run(command):
+    child = subprocess.Popen(command, stdout=subprocess.PIPE)
+    out = child.stdout.read()
+    _, status, usage = os.wait4(child.pid, 0)
+    child.returncode = os.waitstatus_to_exitcode(status)
+    assert child.returncode == 0, command
+    return (usage.ru_utime + usage.ru_stime) * 1000, out
+def instructions(command):
+    result = subprocess.run(["sudo", "perf", "stat", "-x,", "-e", "instructions:u,branch-misses:u", *command],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    numbers = [line.split(",")[0] for line in result.stderr.splitlines() if ":u" in line]
+    return [int(n) if n.isdigit() else 0 for n in numbers] or [0, 0]
+examples = pathlib.Path("base/examples")
+main = pathlib.Path("base/selfhost/main.loonie")
+programs = {p.stem: (p, []) for p in sorted(pathlib.Path("exp").glob("*.loonie"))}
+programs |= {n: (examples / f"{n}.loonie", []) for n in ("chess", "json", "lisp", "raytracer")}
+programs["compiler"] = main, ["save-bytecode", str(main)]
+raw, ratios = {}, {}
+for name, (source, arguments) in programs.items():
+    commands, sizes, texts = {}, {}, {}
+    for version in versions:
+        text = subprocess.run([f"{version}/build/loonie", "--dump-asm", source], capture_output=True, text=True, check=True).stdout
+        texts[version] = text
+        for place in PLACES:
+            file = f"{name}-{version}-{place}"
+            open(file + ".s", "w").write(FUNCTION.sub(f"  .p2align 6\n  .space {place}\n", text))
+            subprocess.run(["clang++", file + ".s", f"{version}/build/libloonie_runtime.a", "-o", file, "-pthread"], check=True)
+            commands[version, place] = ["./" + file, *arguments]
+        sizes[version] = int(subprocess.run(["size", f"{name}-{version}-0"], capture_output=True, text=True).stdout.split("\n")[1].split()[0])
+    if len(set(texts.values())) == 1:
+        print(f"{name:14} the same code"); continue
+    repeat = max(1, round(60 / run(commands[versions[0], 0])[0]))
+    times, outputs = {key: [] for key in commands}, set()
+    for _ in range(9):
+        for key, command in commands.items():
+            total = 0
+            for _ in range(repeat):
+                taken, out = run(command)
+                total += taken
+                outputs.add(out)
+            times[key].append(total / repeat)
+    assert len(outputs) == 1, name
+    raw[name] = {f"{v}+{p}": t for (v, p), t in times.items()}
+    m = {key: statistics.median(t) for key, t in times.items()}
+    mean = {v: statistics.mean(m[v, p] for p in PLACES) for v in versions}
+    counted = {v: instructions(commands[v, 0]) for v in versions}
+    base = versions[0]
+    line = f"{name:14} {mean[base]:8.2f} ms"
+    for v in versions[1:]:
+        ratio = mean[v] / mean[base]
+        ratios.setdefault(v, []).append(ratio)
+        apart = max(m[v, p] for p in PLACES) < min(m[base, p] for p in PLACES) or min(m[v, p] for p in PLACES) > max(m[base, p] for p in PLACES)
+        spread = " ".join(f"{100 * (m[v, p] / m[base, p] - 1):+.1f}" for p in PLACES)
+        line += f"   {v} {100 * (ratio - 1):+5.1f}%{'*' if apart else ' '} ({spread})  instr {100 * (counted[v][0] / max(counted[base][0], 1) - 1):+5.1f}%  size {100 * (sizes[v] / sizes[base] - 1):+.1f}%"
+    print(line, flush=True)
+print("geometric mean", "  ".join(f"{v} {100 * (statistics.geometric_mean(r) - 1):+.2f}%" for v, r in ratios.items()))
+print("RAW", json.dumps(raw))

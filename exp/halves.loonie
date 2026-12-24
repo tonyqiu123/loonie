@@ -1,0 +1,9 @@
+// Two calls, and the second one is the last thing that happens.
+fn walk(from: int, to: int, best: int) -> int {
+  if to - from < 2 { return if from * 7919 % 10007 > best { from * 7919 % 10007 } else { best }; }
+  let middle = (from + to) >> 1;
+  return walk(middle, to, walk(from, middle, best));
+}
+let total = 0;
+for i in 0..100 { total += walk(i, i + 400000, 0); }
+print(total);

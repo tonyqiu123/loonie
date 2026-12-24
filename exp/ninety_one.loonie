@@ -1,0 +1,7 @@
+fn ninetyOne(n: int) -> int {
+  if n > 100 { return n - 10; }
+  return ninetyOne(ninetyOne(n + 11));
+}
+let total = 0;
+for i in 0..2000000 { total += ninetyOne(i % 100); }
+print(total);

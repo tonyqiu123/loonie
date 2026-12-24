@@ -1,0 +1,18 @@
+// Sieve of Eratosthenes: tight integer loops over one big array.
+fn countPrimes(limit: int) -> int {
+  let isPrime = [true; limit + 1];
+  let count = 0;
+  for i in 2..limit + 1 {
+    if isPrime[i] {
+      count = count + 1;
+      let multiple = i * i;
+      while multiple <= limit {
+        isPrime[multiple] = false;
+        multiple = multiple + i;
+      }
+    }
+  }
+  return count;
+}
+
+print(countPrimes(20000000));

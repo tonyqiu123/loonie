@@ -1,0 +1,16 @@
+// The hash of Bernstein, h * 33 + c, and a shorter one with 5.
+fn hash(text: string) -> int {
+  let h = 5381;
+  for i in 0..len(text) { h = h * 33 + int(text[i]); }
+  return h;
+}
+fn small(text: string) -> int {
+  let h = 7;
+  for i in 0..len(text) { h = h * 5 ^ int(text[i]); }
+  return h;
+}
+let text = "";
+for i in 0..1000 { text += str(i * 7919); }
+let total = 0;
+for i in 0..20000 { total = total ^ hash(text) + small(text) + i; }
+print(total);

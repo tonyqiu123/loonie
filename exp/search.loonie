@@ -1,0 +1,14 @@
+fn find(xs: [int], x: int) -> int {
+  let low = 0;
+  let high = len(xs);
+  while low < high {
+    let middle = (low + high) >> 1;
+    if xs[middle] < x { low = middle + 1; } else { high = middle; }
+  }
+  return low;
+}
+let xs = [0; 0];
+for i in 0..100000 { push(xs, i * 3); }
+let total = 0;
+for i in 0..3000000 { total += find(xs, i * 7919 % 300000); }
+print(total);

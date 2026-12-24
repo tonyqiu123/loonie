@@ -1,0 +1,41 @@
+// Spectral norm of an infinite matrix: float math, arrays and small calls.
+fn element(i: int, j: int) -> float {
+  return 1.0 / float((i + j) * (i + j + 1) / 2 + i + 1);
+}
+
+fn multiply(v: [float], out: [float]) {
+  for i in 0..len(v) {
+    let sum = 0.0;
+    for j in 0..len(v) { sum = sum + element(i, j) * v[j]; }
+    out[i] = sum;
+  }
+}
+
+fn multiplyTransposed(v: [float], out: [float]) {
+  for i in 0..len(v) {
+    let sum = 0.0;
+    for j in 0..len(v) { sum = sum + element(j, i) * v[j]; }
+    out[i] = sum;
+  }
+}
+
+fn spectralNorm(n: int) -> float {
+  let u = [1.0; n];
+  let v = [0.0; n];
+  let scratch = [0.0; n];
+  for round in 0..10 {
+    multiply(u, scratch);
+    multiplyTransposed(scratch, v);
+    multiply(v, scratch);
+    multiplyTransposed(scratch, u);
+  }
+  let vBv = 0.0;
+  let vv = 0.0;
+  for i in 0..n {
+    vBv = vBv + u[i] * v[i];
+    vv = vv + v[i] * v[i];
+  }
+  return sqrt(vBv / vv);
+}
+
+print(spectralNorm(1200));
