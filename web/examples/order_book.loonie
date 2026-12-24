@@ -1,0 +1,68 @@
+// A small exchange. An order trades with the best price on the other side first, and
+// among equal prices with the oldest order. What is left of it waits in the book.
+struct Order { id: int, price: int, size: int }  // prices are in cents
+
+enum Side { Buy, Sell }
+impl Side {
+  fn prefers(self, a: int, b: int) -> bool { return match self { Buy => a > b, Sell => a < b }; }
+}
+
+// The best order of each side is the last one, where push and pop are cheap.
+struct Book { bids: [Order], asks: [Order] }
+impl Book {
+  fn submit(self, side: Side, order: Order) {
+    let (mine, others) = match side {
+      Buy => (self.bids, self.asks),
+      Sell => (self.asks, self.bids),
+    };
+    while order.size > 0 && len(others) > 0 {
+      let best = others[len(others) - 1];
+      if side.prefers(best.price, order.price) { break; }
+      let size = smaller(order.size, best.size);
+      print(f"  {order.id} trades {size} with {best.id} at {dollars(best.price)}");
+      order.size -= size;
+      best.size -= size;
+      if best.size == 0 { pop(others); }
+    }
+    if order.size > 0 { wait(mine, side, order); }
+  }
+}
+
+// Moves the orders that go first out of the way, one place each.
+fn wait(orders: [Order], side: Side, order: Order) {
+  push(orders, order);
+  let i = len(orders) - 1;
+  while i > 0 && !side.prefers(order.price, orders[i - 1].price) {
+    orders[i] = orders[i - 1];
+    i -= 1;
+  }
+  orders[i] = order;
+}
+
+fn smaller(a: int, b: int) -> int { return match a < b { true => a, false => b }; }
+fn dollars(cents: int) -> string { return f"{cents / 100}.{cents / 10 % 10}{cents % 10}"; }
+
+let book = Book([], []);
+let submitted = [
+  (Sell, 100_50, 100),
+  (Sell, 100_30, 200),
+  (Sell, 100_10, 100),
+  (Sell, 100_10, 50),
+  (Buy, 99_90, 300),
+  (Buy, 100_00, 100),
+  (Buy, 100_10, 120),
+  (Sell, 99_90, 250),
+  (Buy, 100_50, 150),
+];
+for i, (side, price, size) in submitted {
+  print(f"{i + 1}: {side} {size} at {dollars(price)}");
+  book.submit(side, Order(i + 1, price, size));
+}
+
+print("waiting to sell:");
+for order in book.asks { print(f"  {order.size} at {dollars(order.price)}, order {order.id}"); }
+print("waiting to buy:");
+for i in 1..len(book.bids) + 1 {
+  let order = book.bids[len(book.bids) - i];
+  print(f"  {order.size} at {dollars(order.price)}, order {order.id}");
+}

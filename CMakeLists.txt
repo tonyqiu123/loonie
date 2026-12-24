@@ -225,7 +225,7 @@ endforeach()
 
 # The programs of this repository are formatted. What the compiler must reject is not, because
 # the formatter needs valid syntax.
-add_test(NAME commands.fmt.repository COMMAND loonie fmt --check examples bench std
+add_test(NAME commands.fmt.repository COMMAND loonie fmt --check examples bench std web/examples
   tests/golden/programs tests/golden/runtime_errors WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 
 # Links from the documentation into the code, the dumps that it shows, and the error codes.
