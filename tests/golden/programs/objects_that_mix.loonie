@@ -1,0 +1,51 @@
+// Objects made here that meet others, or get into others that somebody else can see. The
+// compiler must not keep these in registers only, and the output would show it.
+struct Point { x: int, y: int }
+struct Segment { from: Point, to: Point }
+
+// Put into an object that leaves, and changed afterwards.
+fn stored(n: int) -> Segment {
+  let s = Segment(Point(0, 0), Point(1, 1));
+  let from = Point(n, 2);
+  s.from = from;
+  from.x += 1;
+  return s;
+}
+print(stored(5), stored(6));
+
+// Either made here or an item of the array, and changed through the common name.
+fn merged(points: [Point], n: int) -> int {
+  let p = Point(n, 1);
+  if n > 3 { p = points[0]; }
+  p.x += 10;
+  return p.x * 100 + points[0].x;
+}
+let points = [Point(3, 4), Point(5, 6)];
+print(merged(points, 2), merged(points, 4), merged(points, 5));
+
+// The same, but only read, through a chain of merges in a loop.
+fn chained(points: [Point], n: int) -> int {
+  let p = Point(n, 1);
+  let q = Point(7, 8);
+  let total = 0;
+  for i in 0..n {
+    if i % 3 == 1 { q = p; }
+    if i % 4 == 2 { p = points[i % 2]; } else { p = Point(i, q.y); }
+    total = total * 3 % 1000003 + p.x + q.y;
+  }
+  return total;
+}
+print(chained(points, 0), chained(points, 3), chained(points, 50));
+
+// One of two objects gets into the array, so the merged one is not alone here either.
+fn pushed(points: [Point], n: int) -> int {
+  let a = Point(n, 0);
+  let b = Point(0, n);
+  let c = a;
+  if n % 2 == 1 { c = b; }
+  push(points, c);
+  points[len(points) - 1].x += 7;
+  return a.x * 100 + b.x * 10 + c.x;
+}
+for n in 4..8 { print(pushed(points, n)); }
+print(points);
