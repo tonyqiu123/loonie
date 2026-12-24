@@ -1,8 +1,10 @@
 name: CI
 
+# A pull request from this repository has been tested by the push to its branch.
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 # A newer push to the same branch makes the older run pointless. Every commit on
 # main keeps its own result.
@@ -12,6 +14,7 @@ concurrency:
 
 jobs:
   test:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -21,11 +24,11 @@ jobs:
         include:
           - { name: Linux gcc, os: ubuntu-24.04, compiler: g++ }
           - { name: Linux clang, os: ubuntu-24.04, compiler: clang++ }
-          - { name: macOS clang, os: macos-15, compiler: clang++ }
+          - { name: Linux arm64, os: ubuntu-24.04-arm, compiler: clang++ }
     env:
       CXX: ${{ matrix.compiler }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Release build and tests
         run: |
@@ -50,3 +53,22 @@ jobs:
 
       - name: Fuzz for 30 seconds
         run: python3 tests/fuzz/fuzz.py build-san/loonie --seconds 30 --seed ${{ github.run_number }}
+
+  # macOS machines are scarce, so only main waits for one.
+  macos:
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    name: macOS arm64
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Release build and tests
+        run: |
+          cmake -S . -B build
+          cmake --build build -j3
+          ctest --test-dir build -j3 --output-on-failure
+      - name: Tests under AddressSanitizer and UBSan
+        run: |
+          cmake -S . -B build-san -DLOONIE_SANITIZE=ON -DCMAKE_BUILD_TYPE=Debug
+          cmake --build build-san -j3
+          ctest --test-dir build-san -j3 --output-on-failure
