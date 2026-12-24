@@ -102,6 +102,10 @@ void addTrees(Stage& stage, const Source& source) {
   auto add = [&](std::string title, std::string note) {
     Json rows = treeRows(tree);
     size_t count = rows.asArray().size();
+    if (rows.dump().find("Block with exit") != std::string::npos) {
+      note += " Leave 0 jumps behind the nearest Block with exit, and Leave 1 behind the one "
+              "around that.";
+    }
     stage.add(std::move(title), std::move(note), "tree", std::move(rows), count);
   };
   add("Checked", "Every expression has a type, and shorthand such as += is spelled out.");
