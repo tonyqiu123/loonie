@@ -198,8 +198,16 @@ add_test(NAME match.oracle COMMAND Python3::Interpreter
   ${PROJECT_SOURCE_DIR}/tests/match_oracle.py $<TARGET_FILE:loonie> --programs 100)
 
 # The part of the compiler that is written in Loonie, compared with the one in C++.
-add_test(NAME selfhost COMMAND Python3::Interpreter
-  ${PROJECT_SOURCE_DIR}/tests/selfhost.py $<TARGET_FILE:loonie> --damaged 200)
+# The stress modes take about 10 seconds, but 20 minutes with the sanitizers.
+set(front_modes default no-opt gc-stress ${native_modes})
+if(LOONIE_SANITIZE)
+  list(FILTER front_modes EXCLUDE REGEX "gc-stress")
+endif()
+foreach(mode ${front_modes})
+  mode_flags(${mode} flags)
+  add_test(NAME selfhost.${mode} COMMAND Python3::Interpreter
+    ${PROJECT_SOURCE_DIR}/tests/selfhost.py $<TARGET_FILE:loonie> --damaged 200 ${flags})
+endforeach()
 
 # The benchmarks take too long to run here, but they have to compile.
 file(GLOB benchmarks CONFIGURE_DEPENDS bench/*.loonie)

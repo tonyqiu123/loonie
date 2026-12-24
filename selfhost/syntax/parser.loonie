@@ -177,8 +177,8 @@ impl Parser {
 
 fn startsStatement(kind: Tok) -> bool {
   return match kind {
-    Import | Let | Const | Fn | Extern | Struct | Enum | Impl | Interface => true,
-    If | While | For | Return | Break | Continue => true,
+    Import | Let | Const | Fn | Extern | Struct | Enum | Impl | Interface | If | While | For
+      | Return | Break | Continue => true,
     _ => false,
   };
 }
