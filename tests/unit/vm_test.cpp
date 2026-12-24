@@ -95,6 +95,8 @@ TEST(vm_imports_at_any_time_in_the_repl) {
   Repl repl;
   CHECK_EQ(repl.enter("let x = 1;"), "");
   CHECK_EQ(repl.enter("import std.math { gcd };"), "");
+  CHECK_EQ(repl.enter("math.gcd(12, 18)"), "error: undefined name 'math'");
+  CHECK_EQ(repl.enter("import std.math;"), "");
   CHECK_EQ(repl.enter("math.gcd(12, 18)"), "6\n");
   CHECK_EQ(repl.enter("gcd(4, y)"), "error: undefined name 'y'");
   CHECK_EQ(repl.enter("gcd(4, x)"), "1\n");

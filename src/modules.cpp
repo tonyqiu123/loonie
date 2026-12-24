@@ -91,7 +91,7 @@ std::optional<Modules::File> Modules::find(const syntax::ImportStmt& import,
   if (path.starts_with(kStandard)) {
     std::string_view name = std::string_view(path).substr(kStandard.size());
     for (const StandardFile& file : standardFiles()) {
-      if (file.name == name && file.name != kPrelude) {
+      if (file.name == name && !isPrelude(file)) {
         return File{path + ".loonie", directoryOf(path), std::string(file.text)};
       }
     }
@@ -120,7 +120,7 @@ void Modules::reportMissing(const syntax::ImportStmt& import, Diagnostics& diagn
   }
   std::set<std::string> known;
   for (const StandardFile& file : standardFiles()) {
-    if (file.name != kPrelude) known.insert("std." + std::string(file.name));
+    if (!isPrelude(file)) known.insert("std." + std::string(file.name));
   }
   std::string name = "std." + path.substr(kStandard.size());
   diagnostics.add({Code::NoSuchFile, import.name.loc,

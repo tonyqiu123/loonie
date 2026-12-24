@@ -1,6 +1,6 @@
-// What has items: `x[i]`, `x[a..b]` and the loops over the items. Arrays and strings do it
-// themselves. For a type of the program, x[i] is x.at(i), and a loop asks x.iterate() for a
-// function that gives the next item.
+// What has items: `len(x)`, `x[i]`, `x[a..b]` and the loops over the items. Arrays and strings
+// do it themselves. For a type of the program, len(x) is x.size() and x[i] is x.at(i), and a
+// loop asks x.iterate() for a function that gives the next item.
 #include <format>
 #include <iterator>
 #include <utility>
@@ -23,6 +23,23 @@ int Checker::itemMethod(const Type* type, const std::string& name, size_t params
   int method = methodOf(type, name);
   if (method < 0 || signatureFor(method, type)->params.size() != params) return -1;
   return method;
+}
+
+ExprPtr Checker::lengthOf(ExprPtr object, const syntax::Expr& e) {
+  const Type* type = object->type;
+  if (!usesMethods(type)) {
+    return makeExpr(e, types_.intType, builtinCallOf(Builtin::Len, std::move(object)));
+  }
+  int method = itemMethod(type, "size", 1);
+  if (method < 0 || signatureFor(method, type)->returnType != types_.intType) {
+    bool canHaveMethod = type->is(Kind::Struct) || type->is(Kind::Enum);
+    return fail(e, {Code::WrongType, object->loc,
+                    std::format("'len' needs an array or a string, but this is {}", type->name),
+                    canHaveMethod ? "it has no method size(self) -> int" : ""});
+  }
+  std::vector<ExprPtr> args;
+  args.push_back(std::move(object));
+  return callMethod(method, std::move(args), e);
 }
 
 ExprPtr Checker::infer(const syntax::Index& n, const syntax::Expr& e, const Type*) {

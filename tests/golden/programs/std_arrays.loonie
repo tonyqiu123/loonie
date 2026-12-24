@@ -1,0 +1,52 @@
+// The methods of arrays.
+let empty: [int] = [];
+let numbers = [5, 3, 8, 1];
+print(empty.isEmpty(), numbers.isEmpty(), empty.first(), numbers.first(), numbers.last());
+print(numbers.get(3), numbers.get(4), numbers.get(-1));
+
+print(numbers.map(fn(n) => f"<{n}>"), numbers.filter(fn(n) => n > 3), numbers.reversed(), numbers);
+print(numbers.zip(["a", "b"]), empty.zip([1.5]));
+print(numbers.reduce("", fn(text, n) => text + str(n)), numbers.sum(), [0.5, 0.25].sum());
+print(numbers.any(fn(n) => n == 8), numbers.any(fn(n) => n == 9), empty.any(fn(n) => true));
+print(numbers.all(fn(n) => n > 0), numbers.all(fn(n) => n > 1), empty.all(fn(n) => false));
+print(numbers.find(fn(n) => n < 5), numbers.position(fn(n) => n < 5), numbers.find(fn(n) => n > 9));
+print(numbers.contains(8), numbers.contains(9), numbers.indexOf(8), numbers.indexOf(9));
+print([[1], [2, 3]].contains([2, 3]), [Some(1), None].indexOf(None));
+print(numbers.smallest(), numbers.largest(), empty.smallest(), ["b", "a"].largest());
+
+// Changes in place. An array can be added to itself.
+numbers.extend([7, 7]);
+numbers.insert(0, 100);
+numbers.insert(3, 200);
+numbers.insert(len(numbers), 300);
+print(numbers);
+print(numbers.remove(0), numbers.remove(2), numbers.remove(len(numbers) - 1), numbers);
+numbers.swap(0, 1);
+numbers.reverse();
+print(numbers);
+numbers.extend(numbers);
+print(numbers);
+
+print(numbers.sorted(), len(numbers));
+numbers.sort();
+print(numbers, empty.sorted(), [2.5, -1.0].sorted(), ["pear", "fig", "apple"].sorted());
+print([(2, 'b'), (1, 'z'), (2, 'a')].sorted(), [true, false].map(fn(b) => !b));
+
+// Equal items stay in their order, whatever the length, and so through every way of merging.
+struct Card { value: int, place: int }
+fn isSorted(cards: [Card]) -> bool {
+  for i in 1..len(cards) {
+    let (a, b) = (cards[i - 1], cards[i]);
+    if a.value > b.value || a.value == b.value && a.place > b.place { return false; }
+  }
+  return true;
+}
+let failures = 0;
+for length in 0..70 {
+  let cards: [Card] = [];
+  for i in 0..length { push(cards, Card(i * 37 % 11, i)); }
+  cards.sortBy(fn(a, b) => a.value - b.value);
+  if len(cards) != length || !isSorted(cards) { failures += 1; }
+}
+print("failures:", failures);
+print(["a", "b", "c"].join(", "), ["one"].join(", ") + ".", len([""].join("-")));

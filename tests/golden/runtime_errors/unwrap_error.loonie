@@ -1,0 +1,2 @@
+let result: Result<int, string> = Err("the disk is full");
+print(result.unwrap());

@@ -6,13 +6,17 @@
 
 namespace loonie {
 
-VM::VM(const Program& program, std::ostream& out, Heap::Options heapOptions)
+VM::VM(const Program& program, std::ostream& out, Heap::Options heapOptions,
+       std::vector<std::string> arguments)
     : program_(program),
       out_(out),
       stack_(std::make_unique<Value[]>(kStackSize)),
       frames_(kMaxFrames),
       heap_([this] { markRoots(); }, heapOptions),
-      library_{heap_} {}
+      library_{.heap = heap_,
+               .write = [&out](std::string_view text) { out << text; },
+               .flush = [&out] { out.flush(); },
+               .arguments = std::move(arguments)} {}
 
 void VM::run(const Proto& script) {
   globals_.resize(program_.globals.size());

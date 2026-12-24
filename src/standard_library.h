@@ -7,12 +7,15 @@
 namespace loonie {
 
 struct StandardFile {
-  std::string_view name;  // "math" for std/math.loonie
+  std::string_view name;  // "math" for std/math.loonie, "prelude/maps" for std/prelude/maps.loonie
   std::string_view text;
 };
 
-// The one that every program starts with. Nobody can import it.
-constexpr std::string_view kPrelude = "prelude";
+// What every program starts with. A file can use the ones in front of it.
+constexpr std::string_view kPrelude[] = {"prelude/core",    "prelude/numbers", "prelude/options",
+                                         "prelude/arrays",  "prelude/strings", "prelude/tuples",
+                                         "prelude/maps"};
+inline bool isPrelude(const StandardFile& file) { return file.name.starts_with("prelude/"); }
 
 std::span<const StandardFile> standardFiles();
 // The text of a file that has to be there.

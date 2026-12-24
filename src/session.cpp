@@ -12,12 +12,17 @@ Session::Session(Options options, std::ostream& out)
       checker_(types_, options.repl),
       compiler_(program_, types_, {.peephole = options.peephole, .repl = options.repl}),
       modules_(program_.sources, checker_),
-      vm_(program_, out, options.heap) {
+      vm_(program_, out, options.heap, options.arguments) {
   if (options.uses) checker_.recordIn(*options.uses);
+  if (options.checkLibrary) checker_.distrustLibrary();
   Diagnostics diagnostics;
-  const Source& prelude = add("std/prelude.loonie", std::string(standardText(kPrelude)));
-  std::vector<Token> tokens = tokenize(prelude, diagnostics);
-  checker_.addPrelude(parse(std::move(tokens), diagnostics), diagnostics);
+  std::vector<syntax::Block> prelude;
+  for (std::string_view name : kPrelude) {
+    const Source& file = add(std::format("std/{}.loonie", name), std::string(standardText(name)));
+    std::vector<Token> tokens = tokenize(file, diagnostics);
+    prelude.push_back(parse(std::move(tokens), diagnostics));
+  }
+  checker_.addPrelude(std::move(prelude), diagnostics);
   diagnostics.throwIfAny();
 }
 

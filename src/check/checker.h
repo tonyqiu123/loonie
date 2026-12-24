@@ -55,7 +55,10 @@ class Checker {
   void recordIn(Uses& uses) { uses_ = &uses; }
 
   // Checks declarations that every program can use, and that it can replace.
-  void addPrelude(syntax::Block program, Diagnostics& diagnostics);
+  // Also checks the functions of the standard library that nobody uses.
+  void distrustLibrary() { trustsLibrary_ = false; }
+
+  void addPrelude(std::vector<syntax::Block> files, Diagnostics& diagnostics);
 
   using Scope = std::unordered_map<std::string, Symbol*>;
   // What a call can name: a generic function, a struct, or a variant of an enum.
@@ -139,14 +142,16 @@ class Checker {
 
   // Imports (imports.cpp)
   void declareImports(const syntax::Block& program, const std::vector<int>& numbers);
-  void useWithoutModule(const syntax::Ident& ident, const std::string& module);
-  void unknownInModule(Loc loc, const std::string& module, const std::string& name);
+  void useWithoutModule(const syntax::Ident& ident, const std::string& module,
+                        const Names& from);
+  void unknownInModule(Loc loc, const std::string& module, const Names& names,
+                       const std::string& name);
   // What a file gives to those that import it.
   Names exports(int file) const;
   // The names of a module, or for "" the ones that are visible here.
   const Names& namesIn(const std::string& module) const;
-  // Whether a program may declare this name although it stands for something already.
-  bool canReplace(Loc declared) const { return declared.file == preludeFile_; }
+  // A program can declare the names of the prelude again.
+  bool isPrelude(Loc loc) const { return loc.file <= lastPreludeFile_; }
 
   // Declarations (declarations.cpp)
   void declareTypes(const syntax::Block& program);
@@ -281,6 +286,7 @@ class Checker {
   // Things with items (containers.cpp)
   bool usesMethods(const Type* type) const;
   int itemMethod(const Type* type, const std::string& name, size_t params);
+  ExprPtr lengthOf(ExprPtr object, const syntax::Expr& e);
   ExprPtr itemOf(ExprPtr object, const syntax::Index& n, const syntax::Expr& e);
   ExprPtr callItem(ExprPtr object, ExprPtr index, const syntax::Expr& e);
   StmtNode loopOverCalls(const syntax::ForEachStmt& n, ExprPtr items);
@@ -376,12 +382,13 @@ class Checker {
   std::set<std::pair<const Type*, int>> asking_;              // what fitsInterface() is asking
   std::map<size_t, int> tuples_;                 // the numbers of their declarations, by size
   std::deque<syntax::StructStmt> tupleSyntax_;
-  int preludeFile_ = -1;
+  int lastPreludeFile_ = -1;  // they are the first files of a session
   Names prelude_;  // what every file starts with
   std::vector<std::shared_ptr<const Names>> modules_;
   // About the file being checked. In a module, functions get compiled only if somebody
   // uses them.
   bool isModule_ = false, isStandard_ = false;
+  bool trustsLibrary_ = true;
   // Option and Result from the prelude, or -1.
   int option_ = -1, result_ = -1;
   TypeNames typeNames_;

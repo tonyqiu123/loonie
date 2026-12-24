@@ -1,0 +1,33 @@
+// Random numbers. The same seed always gives the same numbers, which tests can rely on. For
+// others every time, start with int(std.time.now() * 1000.0). Not for secrets.
+
+// SplitMix64, by Sebastiano Vigna.
+struct Random { _state: int }
+
+impl Random {
+  fn new(seed: int) -> Random { return Random(seed); }
+
+  // Any int.
+  fn next(self) -> int {
+    self._state += -7046029254386353131;
+    let mixed = (self._state ^ (self._state >>> 30)) * -4658895280553007687;
+    mixed = (mixed ^ (mixed >>> 27)) * -7723592293110705685;
+    return mixed ^ (mixed >>> 31);
+  }
+  // From 0 up to limit, without limit itself: below(6) + 1 is a die.
+  fn below(self, limit: int) -> int {
+    if limit <= 0 { panic(f"there is no number from 0 to below {limit}"); }
+    return (self.next() >>> 1) % limit;
+  }
+  // From 0.0 up to 1.0, without 1.0 itself.
+  fn float(self) -> float { return float(self.next() >>> 11) / 9007199254740992.0; }
+
+  // Puts the items into a random order.
+  fn shuffle<T>(self, items: [T]) {
+    for i in 1..len(items) { items.swap(i, self.below(i + 1)); }
+  }
+  fn pick<T>(self, items: [T]) -> T? {
+    if len(items) == 0 { return None; }
+    return Some(items[self.below(len(items))]);
+  }
+}

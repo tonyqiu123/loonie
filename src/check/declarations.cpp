@@ -59,13 +59,20 @@ void Checker::restore(Names names) {
   namesSoFar_.reset();
 }
 
-void Checker::addPrelude(syntax::Block program, Diagnostics& diagnostics) {
-  preludeFile_ = program.front()->loc.file;
+void Checker::addPrelude(std::vector<syntax::Block> files, Diagnostics& diagnostics) {
   isModule_ = isStandard_ = true;
-  check(std::move(program), {}, diagnostics);
+  for (syntax::Block& file : files) {
+    lastPreludeFile_ = file.front()->loc.file;
+    check(std::move(file), {}, diagnostics);
+    // The first file declares these, and the others write T? already.
+    option_ = names_.types.at("Option");
+    result_ = names_.types.at("Result");
+  }
   isModule_ = isStandard_ = false;
-  option_ = names_.types.at("Option");
-  result_ = names_.types.at("Result");
+  auto isPrivate = [](const auto& entry) { return entry.first.starts_with('_'); };
+  std::erase_if(names_.variables, isPrivate);
+  std::erase_if(names_.functions, isPrivate);
+  namesSoFar_.reset();
   prelude_ = names_;
 }
 
@@ -84,7 +91,7 @@ void Checker::declareTypes(const syntax::Block& program) {
       continue;
     }
     const Declaration* other = typeNamed(name);
-    if (other && !canReplace(other->loc) && !repl_) {
+    if (other && !isPrelude(other->loc) && !repl_) {
       error({Code::AlreadyDeclared, loc,
              std::format("{} '{}' is already declared", structure ? "struct" : "enum", name), "",
              {{other->loc, "first declared here"}}});
@@ -194,12 +201,12 @@ Symbol* Checker::declare(const syntax::Ident& name, const Type* type, Symbol::Ki
     error({Code::AlreadyDeclared, name.loc,
            std::format("'{}' is already the name of an import", name.text),
            std::format("give the import another name, as in import {} as other;", name.text)});
-  } else if (other && !canReplace(other->loc)) {
+  } else if (other && !isPrelude(other->loc)) {
     error({Code::AlreadyDeclared, name.loc,
            std::format("'{}' is already the name of {}", name.text, kindOf(other->enumeration)), "",
            {{other->loc, "declared here"}}});
   } else if (auto found = scope.find(name.text); found != scope.end() && !(repl_ && topLevel) &&
-             !found->second->type->hasError && !canReplace(found->second->loc)) {
+             !found->second->type->hasError && !isPrelude(found->second->loc)) {
     error({Code::AlreadyDeclared, name.loc,
            std::format("'{}' is already declared in this scope", name.text), "",
            {{found->second->loc, "first declared here"}}});
@@ -256,7 +263,7 @@ ExprPtr Checker::undefined(const syntax::Expr& e, const syntax::Name& n) {
                     std::format("'{}' is {}, not a value", name, kindOf(decl->enumeration)), help});
   }
   if (!n.module.empty()) {
-    unknownInModule(e.loc, n.module, n.name);
+    unknownInModule(e.loc, n.module, namesIn(n.module), n.name);
     return placeholder(e, types_.errorType);
   }
   if (builtinNamed(name)) {

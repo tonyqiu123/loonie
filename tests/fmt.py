@@ -20,11 +20,13 @@ import time
 ROOT = pathlib.Path(__file__).parent.parent
 FOLDERS = ["examples", "tests/golden/programs", "tests/golden/runtime_errors"]
 # Strings, chars and comments stay as they are, and so do the values inside f"...".
-KEEP = re.compile(r"""f?"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|//[^\n]*|\s+""")
+KEEP = re.compile(r"""`[^`]*`|f?"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|//[^\n]*|\s+""")
 
 
-def loonie(command, *args, text=None):
-    result = subprocess.run([command, *args], input=text, capture_output=True, text=True, timeout=300)
+def loonie(command, *args, text=""):
+    with tempfile.TemporaryDirectory() as folder:  # some programs write files
+        result = subprocess.run([command, *args], input=text, capture_output=True, text=True,
+                                timeout=300, cwd=folder)
     return result.returncode, result.stdout, result.stderr
 
 
@@ -40,14 +42,15 @@ def format_twice(command, text, name):
 
 def scramble(text, rng):
     def change(match):
+        if match[0].startswith("//"):
+            return ""
         if not match[0].isspace():
             return match[0]
         # A comment needs its line break, wherever it moves.
         return rng.choice([" ", " ", "\n", "\n\n\n", "   ", match[0], f" // c{rng.randrange(9)}\n",
                            f"\n\n// c{rng.randrange(9)}\n"])
 
-    pieces = KEEP.sub(change, re.sub(r"//[^\n]*\n", "\n", text))
-    return pieces
+    return KEEP.sub(change, text)
 
 
 def main():

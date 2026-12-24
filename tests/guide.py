@@ -30,7 +30,8 @@ def main():
         for match in EXAMPLE.finditer(text):
             count += 1
             program.write_text(match[1])
-            result = subprocess.run([loonie, *flags, str(program)], capture_output=True, timeout=60)
+            result = subprocess.run([pathlib.Path(loonie).resolve(), *flags, program],
+                                    capture_output=True, timeout=60, cwd=folder)
             actual = (result.stdout + result.stderr).decode()
             passed = result.returncode == 0 if match[2] is None else actual == match[2]
             if may_refuse and "not supported by the native backend yet" in actual:

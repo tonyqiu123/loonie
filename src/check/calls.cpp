@@ -83,6 +83,7 @@ ExprPtr Checker::builtinCall(const syntax::Call& call, const syntax::Expr& e, Bu
     return fail(e, {Code::WrongArgumentCount, e.loc,
                     countMessage(name, info.arity, orMore, call.args.size())});
   }
+  if (builtin == Builtin::Len) return lengthOf(infer(*call.args[0]), e);
   Call result{Call::Target::Builtin, nullptr, {}, builtin};
   const Type* type = builtinResult(builtin, call, result.args);
   if (builtin == Builtin::Int) return toInt(e, std::move(result.args[0]));
@@ -119,16 +120,8 @@ const Type* Checker::builtinResult(Builtin builtin, const syntax::Call& call,
   switch (builtin) {
     case Builtin::Print:
       for (const auto& arg : call.args) args.push_back(infer(*arg));
+      if (args.empty()) args.push_back(makeExpr(*call.callee, types_.stringType, StringLit{""}));
       return types_.voidType;
-    case Builtin::Len: {
-      args.push_back(infer(*call.args[0]));
-      const Type* type = args[0]->type;
-      if (!type->is(Kind::Array) && !type->is(Kind::String) && !type->hasError) {
-        error({Code::WrongType, call.args[0]->loc,
-               std::format("'len' needs an array or a string, but this is {}", type->name)});
-      }
-      return types_.intType;
-    }
     case Builtin::Push: {
       const Type* element = takeArray();
       args.push_back(expect(*call.args[1], element, "the pushed value"));
@@ -141,6 +134,7 @@ const Type* Checker::builtinResult(Builtin builtin, const syntax::Call& call,
     case Builtin::Char: take(types_.intType); return types_.charType;
     case Builtin::Sqrt: take(types_.floatType); return types_.floatType;
     case Builtin::Clock: return types_.floatType;
+    case Builtin::Len: break;    // see lengthOf
     case Builtin::Slice: break;  // has a syntax of its own
   }
   return types_.errorType;

@@ -11,8 +11,9 @@ are copied. Strings never change. Arrays and structs are references.
 5. [Generics](generics.md): functions and structs for more than one type
 6. [Enums and match](enums.md): variants, patterns, `Option`, `Result` and `?`
 7. [Methods and interfaces](methods.md): `impl`, bounds such as `<T: Ordered>`, operators
-8. [Modules](modules.md): `import`, programs in more than one file, the standard library
-9. [Compile errors](errors.md): what every error means
+8. [Modules](modules.md): `import`, programs in more than one file
+9. [The standard library](library.md): strings, arrays, `Map`, `Set`, files, random numbers
+10. [Compile errors](errors.md): what every error means
 
 Every example in this guide is a test. `tests/guide.py` runs it, with and without
 optimizations and under GC stress, and compares the output.

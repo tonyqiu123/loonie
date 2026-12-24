@@ -1,0 +1,35 @@
+// The methods of strings and characters.
+let text = "the cat and the hat";
+print(text.startsWith("the"), text.startsWith("cat"), text.endsWith("hat"), "a".endsWith("aa"));
+print(text.contains("and"), text.contains("dog"), text.indexOf("the"), text.indexOf("dog"));
+print("".isEmpty(), text.isEmpty(), "abc".startsWith(""), "abc".contains(""), "abc".indexOf(""));
+
+print(text.split(" the "), "a,,b,".split(","), "".split(","), "abc".split("abc"));
+print("one\ntwo\n\nfour\n".lines(), "x".lines(), "".lines(), "\n".lines());
+print("  two \t words\n".words(), "".words(), "x".words());
+print("[" + " \t in  between \n".trim() + "]", "[" + " \n ".trim() + "]", "x".trim());
+print(text.replace("the", "a"), "aaa".replace("aa", "b"), "abc".replace("x", "y"));
+print("Hello, World 9!".upper(), "Hello, World 9!".lower(), "ab".repeat(3), "ab".repeat(0) + "|");
+print("[" + "7".padLeft(3) + "]", "[" + "7".padRight(3) + "]", "[" + "long".padLeft(2) + "]");
+print("abc".chars(), "".chars());
+
+print("42".toInt(), "-42".toInt(), "+1".toInt(), "".toInt(), "-".toInt(), "4 2".toInt());
+print("9223372036854775807".toInt(), "9223372036854775808".toInt());
+print("-9223372036854775808".toInt(), "-9223372036854775809".toInt());
+print("99999999999999999999".toInt(), "0007".toInt());
+print("2.5".toFloat(), "-1e3".toFloat(), ".5".toFloat(), "7".toFloat(), "1.2.3".toFloat());
+print(
+  "".toFloat(),
+  " 1".toFloat(),
+  "inf".toFloat(),
+  "nan".toFloat(),
+  "0x10".toFloat(),
+  "1e".toFloat(),
+);
+
+for c in "aZ5 \t_" { print(c.isLetter(), c.isDigit(), c.isSpace(), c.isUpper(), c.isLower()); }
+print('a'.upper(), 'A'.upper(), 'A'.lower(), '1'.lower(), '7'.toDigit(), 'x'.toDigit());
+
+// Pieces of a string are strings like any other.
+let pieces = "k1=v1;k2=v2".split(";").map(fn(pair) => pair.split("="));
+print(pieces, pieces[1][0] + pieces[0][1], pieces[0][0] == "k1");

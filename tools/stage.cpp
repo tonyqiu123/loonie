@@ -3,13 +3,15 @@
 #include <format>
 #include <iterator>
 
+#include "standard_library.h"
+
 namespace loonie {
 
 Json place(Loc loc) { return Json::Array{loc.line, loc.column, loc.length}; }
 
-// The prelude is file 0 of every session. explain() adds the program next, and only then
-// come the files that it imports.
-constexpr int kProgram = 1;
+// Every session starts with the files of the prelude. explain() adds the program next, and
+// only then come the files that it imports.
+constexpr int kProgram = std::size(kPrelude);
 
 bool isInProgram(Loc loc) { return loc.line > 0 && loc.file == kProgram; }
 

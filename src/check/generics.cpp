@@ -51,9 +51,11 @@ void Checker::declareGenericFunction(const syntax::Function& fn) {
   recordFunction(fn, type->params, type->returnType);
 }
 
-// Finds the errors that do not depend on the type arguments.
+// Finds the errors that do not depend on the type arguments. The standard library has none,
+// which a unit test makes sure of, so programs do not wait for this part of it.
 void Checker::checkBody(Declaration& decl) {
   decl.names = namesSoFar();
+  if (isStandard_ && trustsLibrary_) return;
   typeNames_ = {decl.typeParams, decl.params};
   function(*decl.function, decl.takes[0], decl.gives);
   typeNames_ = {};
@@ -67,7 +69,7 @@ bool Checker::acceptsTypeArguments(Declaration& decl, const Types& args, Loc loc
   for (const Type* arg : args) length += arg->name.size();
   // The prelude only wraps what the program gives it, as in Option<Endless<[T]>>, so the
   // type of the program should reach its limit first.
-  if (length <= (canReplace(decl.loc) ? 2 * kLongestName : kLongestName)) return true;
+  if (length <= (isPrelude(decl.loc) ? 2 * kLongestName : kLongestName)) return true;
   decl.isEndless = true;
   isQuiet_ = false;
   error({Code::EndlessTypes, loc,

@@ -90,7 +90,7 @@ const Type* Checker::resolveNamed(const syntax::Type& syntax) {
       return types_.errorType;
     }
     if (!syntax.module.empty()) {
-      unknownInModule(syntax.loc, syntax.module, syntax.name);
+      unknownInModule(syntax.loc, syntax.module, namesIn(syntax.module), syntax.name);
       return types_.errorType;
     }
     Candidates known;

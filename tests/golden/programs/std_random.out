@@ -1,0 +1,14 @@
+-4767286540954276203 2949826092126892291 29 0.34419071652363753
+-4767286540954276203 Some(3) None
+["c", "b", "e", "a", "d"] ["a", "b", "c", "d", "e"]
+true 6000
+true true
+runtime error: there is no number from 0 to below 0
+  --> std_random.loonie:25:13
+   |
+25 | random.below(0);
+   |             ^
+stack trace, most recent call first:
+  at Random.below (std/random.loonie:19:21)
+  at script (std_random.loonie:25:13)
+exit code 70

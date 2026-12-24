@@ -25,8 +25,9 @@ print(geometry.distance(start, geometry.Point(3.0, 4.0)));  // 5.0
 
 - `import shapes.round;` finds `shapes/round.loonie`, and its names stand behind `round`.
 - `import shapes.round as r;` gives it another name.
-- `import geometry { Point, distance };` makes these two usable without `geometry.` in front.
-  An enum brings its variants along.
+- `import geometry { Point, distance };` brings just these two, and they need nothing in front.
+  An enum brings its variants along. With `as g { Point }`, all the others are there too, as
+  `g.distance`.
 
 A file is looked for next to the one with the import, and then in the folders above, up to the
 folder of the file that was started. So files in a subfolder can share one from further up.
@@ -56,8 +57,12 @@ print(math.floor(2.7), math.gcd(12, 18), m.cos(PI));
 
 | File | What is in it |
 |---|---|
+| [`std.io`](../../std/io.loonie) | files, input, arguments, `exit` |
 | [`std.math`](../../std/math.loonie) | constants, angles, powers, rounding |
+| [`std.random`](../../std/random.loonie) | random numbers, shuffling |
+| [`std.time`](../../std/time.loonie) | the time of day |
 
-What nearly every program needs is always there without an import: `Option`, `Result`, and the
-interfaces and comparisons in [`std/prelude.loonie`](../../std/prelude.loonie). A program can
-declare the same names again and then uses its own.
+What nearly every program needs is always there without an import: `Option`, `Result`, `Map`,
+`Set`, and the methods of the builtin types. They are in [`std/prelude`](../../std/prelude). A
+program can declare the same names again and then uses its own.
+[The standard library](library.md) shows what there is.

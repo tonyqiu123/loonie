@@ -136,7 +136,10 @@ struct Function {
 struct ImportStmt {
   std::vector<std::string> path;
   Ident name;  // the last part of the path, or what follows `as`
+  bool hasAlias = false;
   std::vector<Ident> names;  // what this file wants to use without the name of the module
+  // An import with a list brings only what is in the list, unless `as` asks for more.
+  bool bringsModule() const { return names.empty() || hasAlias; }
 };
 struct LetStmt { Ident name; std::optional<Type> type; ExprPtr init; };
 struct ConstStmt { Ident name; std::optional<Type> type; ExprPtr init; };

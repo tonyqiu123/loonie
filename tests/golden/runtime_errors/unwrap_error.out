@@ -1,0 +1,9 @@
+runtime error: unwrap() of Err("the disk is full")
+ --> unwrap_error.loonie:2:20
+  |
+2 | print(result.unwrap());
+  |                    ^
+stack trace, most recent call first:
+  at Result<int, string>.unwrap (std/prelude/options.loonie:34:23)
+  at script (unwrap_error.loonie:2:20)
+exit code 70

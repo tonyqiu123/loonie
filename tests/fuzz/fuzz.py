@@ -45,6 +45,9 @@ ENUMS = {
 
 TUPLES = {"(int, string)": ["int", "string"], "(char, Color)": ["char", "Color"]}
 
+# From the prelude, with the types inside.
+CONTAINERS = {"Map<int, string>": ["(int, string)"], "Set<Color>": ["Color"]}
+
 # What every generated program can use.
 DECLARATIONS = """\
 struct Pair { a: int, b: string, next: Pair? }
@@ -98,7 +101,7 @@ class Generator:
     """Builds one random, type-correct program that always ends."""
 
     TYPES = ["int", "float", "bool", "char", "string", "[int]", "[string]", "Pair", "Cells",
-             "fn(int) -> int", *ENUMS, *TUPLES]
+             "fn(int) -> int", *ENUMS, *TUPLES, *CONTAINERS]
 
     def __init__(self, rng, module):
         self.rng = rng
@@ -141,10 +144,17 @@ class Generator:
             return f'Cells([{self.literal("int")}, {self.literal("int")}])'
         if type_ in TUPLES:
             return f"({', '.join(self.literal(t) for t in TUPLES[type_])})"
+        if type_ in CONTAINERS:
+            return self.container(type_, self.literal)
         if type_ in ENUMS:
             name, inside = r.choice([v for v in ENUMS[type_] if type_ not in v[1]])
             return self.variant(type_, name, [self.literal(t) for t in inside])
         return self.lambda_()
+
+    def container(self, type_, make):
+        """Map.of([(1, "a")]), or an empty one"""
+        items = [make(CONTAINERS[type_][0]) for _ in range(self.rng.randint(0, 3))]
+        return f"{type_}.of([{', '.join(items)}])" if items else f"{type_}.new()"
 
     def variant(self, type_, name, values):
         """Circle(1.0), Shape.Circle(1.0), Option<int>.Some(1)"""
@@ -239,11 +249,15 @@ class Generator:
             return self.generic(type_, depth - 1)
         if r.random() < 0.1:
             return self.match(type_, depth - 1)
+        if type_ in self.LIBRARY and r.random() < 0.2:
+            return self.library(type_, e)
         if type_ in ENUMS:
             name, inside = r.choice(ENUMS[type_])
             return self.variant(type_, name, [e(t) for t in inside])
         if type_ in TUPLES:
             return f"({', '.join(e(t) for t in TUPLES[type_])})"
+        if type_ in CONTAINERS:
+            return self.container(type_, e)
         if type_ == "Cells":
             return f"Cells([{e('int')}, {e('int')}])"
         if type_ == "int":
@@ -318,6 +332,54 @@ class Generator:
             return f"Pair({e('int')}, {e('string')}, {e('Pair?')})"
         return self.lambda_()
 
+    # Calls of the prelude by the type of the result. {int} stands for an expression.
+    LIBRARY = {
+        "int": ["{[int]}.sum()", "{int?}.or({int})", "len({Map<int, string>})", "len({Set<Color>})",
+                "{int}.abs()", "min({int}, {int})", "{Result<int, string>}.or({int})",
+                "len({string}.words())"],
+        "float": ["{float}.abs()", "max({float}, {float})"],
+        "bool": ["{string}.contains({string})", "{string}.startsWith({string})",
+                 "{[int]}.contains({int})", "{[int]}.any(fn(x) => x > {int})", "{int?}.isSome()",
+                 "{Map<int, string>}.has({int})", "{Set<Color>}.has({Color})",
+                 "{Set<Color>}.add({Color})", "{Set<Color>}.remove({Color})", "{char}.isLetter()"],
+        "char": ["{char}.upper()", "{char}.lower()"],
+        "string": ["{string}.upper()", "{string}.trim()", '{string}.replace("a", {string})',
+                   "{[string]}.join({string})", "{int}.toBase(7)", "{string?}.or({string})",
+                   "{float}.fixed(3)", "{string}.padLeft(9)", "{Map<int, string>}[{int}]"],
+        "[int]": ["{[int]}.sorted()", "{[int]}.reversed()", "{[int]}.map({fn(int) -> int})",
+                  "{[int]}.filter(fn(x) => x < {int})", "{Map<int, string>}.keys()"],
+        "[string]": ['{string}.split("0")', "{string}.lines()", "{[string]}.sorted()",
+                     "{Map<int, string>}.values()", "{[int]}.map(fn(x) => str(x))"],
+        "int?": ["{string}.toInt()", "{[int]}.indexOf({int})", "{[int]}.largest()",
+                 "{[int]}.find(fn(x) => x > {int})", "{int?}.map({fn(int) -> int})",
+                 "{Result<int, string>}.ok()"],
+        "string?": ["{Map<int, string>}.get({int})", "{Map<int, string>}.remove({int})",
+                    "{[string]}.first()", "{Result<int, string>}.err()"],
+        "Result<int, string>": ["{int?}.okOr({string})", "{Result<int, string>}.map(fn(x) => x + 1)"],
+        "Set<Color>": ["{Set<Color>}.union({Set<Color>})", "{Set<Color>}.difference({Set<Color>})"],
+    }
+    CHANGES = ["{Map<int, string>}[{int}] = {string};", "{Set<Color>}.add({Color});",
+               "{Map<int, string>}.remove({int});", "{Map<int, string>}.clear();", "{[int]}.sort();",
+               "{[int]}.reverse();", "{[string]}.sort();", "{[int]}.insert(0, {int});"]
+
+    def library(self, type_, expr):
+        call = self.rng.choice(self.LIBRARY[type_])
+        # Inside the function of a call such as any, break has no loop to leave.
+        can_break, self.can_break = self.can_break, self.can_break and "=>" not in call
+        # Parentheses, because -1.abs() is -(1.abs()).
+        call = re.sub(r"\{(.*?)\}", lambda hole: f"({expr(hole[1])})", call)
+        self.can_break = can_break
+        return call
+
+    def change(self, depth):
+        """A call that changes a variable of a container type."""
+        call = self.rng.choice(self.CHANGES)
+        name = self.pick(re.match(r"\{(.*?)\}", call)[1])
+        if not name:
+            return None
+        rest = call[call.index("}") + 1:]
+        return name + re.sub(r"\{(.*?)\}", lambda hole: f"({self.expr(hole[1], depth)})", rest)
+
     def generic(self, type_, depth):
         """A value of the type that goes through a generic function or struct."""
         r = self.rng
@@ -365,7 +427,7 @@ class Generator:
         kind = r.choice(["let", "let", "assign", "assign", "compound", "if", "for", "while", "each", "print",
                          "const", "push", "item", "field", "block", "local", "leave", "match", "match",
                          "if let", "while let", "let else", "early", "assert",
-                         "take apart", "at once"])
+                         "take apart", "at once", "change", "change"])
         depth = r.randint(1, 3)
         if kind in ("for", "while", "each", "while let") and self.loops >= 2:
             kind = "print"
@@ -375,6 +437,8 @@ class Generator:
             if name:
                 return f"{name} = {self.expr(type_, depth)};"
         if kind == "compound" and (statement := self.compound_assignment(depth)):
+            return statement
+        if kind == "change" and (statement := self.change(depth)):
             return statement
         if kind == "leave" and self.can_break:
             return f"if {self.expr('bool', depth)} {{ {r.choice(['break', 'continue'])}; }}"
@@ -389,11 +453,12 @@ class Generator:
             self.scopes.pop()
             return f"for {name} in {start}..{start + r.randint(0, 4)} {{ {body} }}"
         if kind == "each":
-            type_ = r.choice(["string", "[int]", "[string]", "Cells"])
+            type_ = r.choice(["string", "[int]", "[string]", "Cells", "Map<int, string>"])
             names = [(self.fresh("i"), "int", False)] if r.random() < 0.5 else []
-            if type_ == "Cells":
+            if type_ in ("Cells", "Map<int, string>"):
                 index = f"{names[0][0]}, " if names else ""
-                names += [(self.fresh("x"), "int", False), (self.fresh("x"), "int", False)]
+                value = "int" if type_ == "Cells" else "string"
+                names += [(self.fresh("x"), "int", False), (self.fresh("x"), value, False)]
                 items = self.expr(type_, depth)
                 self.scopes.append(names)
                 body = self.block(1, 3, loop=True)

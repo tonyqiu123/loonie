@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <format>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -27,10 +30,46 @@ Value math(Library&, const Value* args) {
   return Value::ofFloat(function(args[0].asFloat(), args[1].asFloat()));
 }
 
+Value find(Library&, const Value* args) {
+  size_t place = text(args[0]).find(text(args[1]), static_cast<size_t>(args[2].asInt()));
+  return Value::ofInt(place == std::string_view::npos ? -1 : static_cast<int64_t>(place));
+}
+
+// Changes the letters between `first` and `last` to those of the other case.
+template <char first, char last>
+Value changeCase(Library& library, const Value* args) {
+  std::string changed(text(args[0]));
+  for (char& c : changed) {
+    if (c >= first && c <= last) c ^= 'a' ^ 'A';
+  }
+  return Value::ofRef(library.heap.newString(changed));
+}
+
+// strtod alone would also take spaces, "inf" and hexadecimal numbers.
+Value toFloat(Library&, const Value* args) {
+  std::string number(text(args[0]));
+  constexpr double kNotANumber = std::numeric_limits<double>::quiet_NaN();
+  bool isDecimal = number.find_first_not_of("0123456789.eE+-") == std::string::npos;
+  if (number.empty() || !isDecimal) return Value::ofFloat(kNotANumber);
+  char* end;
+  double value = std::strtod(number.c_str(), &end);
+  return Value::ofFloat(*end ? kNotANumber : value);
+}
+
+Value fixed(Library& library, const Value* args) {
+  int digits = static_cast<int>(std::clamp<int64_t>(args[1].asInt(), 0, 1000));
+  return Value::ofRef(library.heap.newString(std::format("{:.{}f}", args[0].asFloat(), digits)));
+}
+
 constexpr LibraryFunction kFunctions[] = {
-    // std/prelude.loonie
+    // std/prelude
     {.name = "assert", .run = assertTrue},
     {.name = "panic", .run = panic, .neverReturns = true},
+    {.name = "_fixed", .run = fixed},
+    {.name = "_find", .run = find},
+    {.name = "_lower", .run = changeCase<'A', 'Z'>},
+    {.name = "_upper", .run = changeCase<'a', 'z'>},
+    {.name = "_toFloat", .run = toFloat},
     // std/math.loonie
     {.name = "sin", .run = math<std::sin>},
     {.name = "cos", .run = math<std::cos>},
@@ -43,6 +82,16 @@ constexpr LibraryFunction kFunctions[] = {
     {.name = "pow", .run = math<std::pow>},
     {.name = "floor", .run = math<std::floor>},
     {.name = "ceil", .run = math<std::ceil>},
+    // std/io.loonie
+    {.name = "_error", .run = io::error},
+    {.name = "_readFile", .run = io::readFile},
+    {.name = "_writeFile", .run = io::writeFile},
+    {.name = "_readLine", .run = io::readLine},
+    {.name = "_argument", .run = io::argument},
+    {.name = "_write", .run = io::write},
+    {.name = "exit", .run = io::exit, .neverReturns = true},
+    // std/time.loonie
+    {.name = "now", .run = io::now},
 };
 
 }  // namespace

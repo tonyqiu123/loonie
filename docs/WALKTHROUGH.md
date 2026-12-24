@@ -462,35 +462,53 @@ other ([`Modules::load(const syntax::ImportStmt` src/modules.cpp:48](../src/modu
 imported file has declarations only, so nothing has to run before the main file does. Its
 functions are treated like generic ones that have no type parameters: the body is checked once,
 and it is compiled only if somebody calls it. That is why a program that imports `std.math` for
-one function has only that one inside. The prelude, where `Option` is declared, is such a file
-too. Nothing after the checker knows about files, except that a position says in which one it is.
+one function has only that one inside. Nothing after the checker knows about files, except that
+a position says in which one it is.
 
-**17. Values carry no type at run time. How can that be safe?**
+**17. Where does the standard library come from, and what does it cost?**
+It is Loonie code in `std/` that the build puts into the binary. The seven files in
+`std/prelude/` belong to every program: `Option`, `Map`, `sort` and the methods of strings are
+declared there, not in the compiler. What the language cannot say, such as reading a file, is
+an `extern fn` in Loonie and a C++ function with the same name in a table
+([`libraryFunctions` src/library.cpp:99](../src/library.cpp#L99)). Parsing and declaring all of it
+takes 0.7 ms at each start. Checking the bodies took another 0.4 ms, so a normal run skips it and
+a unit test checks them all; a body that a program uses is still checked when it is copied.
+
+**18. How does `Map` work?**
+It has an array of keys, an array of values and an open hash table of positions in them, all in
+`std/prelude/maps.loonie`. The arrays keep the order in which the keys came, which makes the
+output of a program the same on every machine. Keys need `hash` and `equals`, and the interface
+`Key` says so. A table that gets too full is built again in new arrays, so a loop over the old
+ones goes on safely while its body changes the map. It is ordinary code to the compiler: a
+program with 1.1 million calls of a map takes 110 ms, and 90 ms in CPython, whose `dict` is
+written in C.
+
+**19. Values carry no type at run time. How can that be safe?**
 A `Value` is 64 raw bits ([`class Value` src/value.h:14](../src/value.h#L14)). The checker has proved the
 type of every expression, so the compiler picks `ADD_I` or `ADD_F` and the VM never has
 to ask. The alternatives were a tag next to each value, which doubles its size, or NaN
 boxing, which leaves only about 50 bits for an int.
 
-**18. Without tags, how does the collector find the pointers?**
+**20. Without tags, how does the collector find the pointers?**
 From the static types. Each register holds one kind for the whole function, reference or
 not, and the compiler lists the reference registers
 ([`refRegisters` src/bytecode.h:186](../src/bytecode.h#L186)). Struct types list their
 reference fields, and arrays, cells and captures have a flag. So the collector is precise:
 an int that happens to look like an address is never followed.
 
-**19. When does the collector run, and what are its roots?**
+**21. When does the collector run, and what are its roots?**
 Only right before memory is taken, when the heap would pass a threshold: twice what
 survived the last collection, but at least 1 MiB
-([`Heap::prepare` src/heap.cpp:188](../src/heap.cpp#L188)). The roots are the reference
+([`Heap::prepare` src/heap.cpp:216](../src/heap.cpp#L216)). The roots are the reference
 registers of all active calls, the closures they run, and the globals that hold
-references ([`VM::markRoots` src/vm.cpp:47](../src/vm.cpp#L47)).
+references ([`VM::markRoots` src/vm.cpp:51](../src/vm.cpp#L51)).
 
-**20. Why mark-sweep and not reference counting or a copying collector?**
+**22. Why mark-sweep and not reference counting or a copying collector?**
 Reference counting makes every copy of a reference more expensive, and it needs extra
 work for cycles, such as a list whose tail points at its head. A copying collector makes
 allocation very cheap, but it moves objects, so every pointer in the C++ code would have
 to be updated. Mark-sweep handles cycles and never moves anything; the price is a pause
-that grows with the heap ([`Heap::collect` src/heap.cpp:420](../src/heap.cpp#L420)).
+that grows with the heap ([`Heap::collect` src/heap.cpp:448](../src/heap.cpp#L448)).
 
 Allocation is still cheap. Small objects are cells in blocks of 64 KB, each block with cells
 of one size, and the heap keeps one run of free cells per size
@@ -499,20 +517,20 @@ run forward, which compiled programs do without a call. The marks are in the blo
 in the objects, so nobody ever visits a dead object: a block without marks is empty, and in
 the others the gaps are looked for when they are needed.
 
-**21. What stops the collector from freeing an object that is still being built?**
+**23. What stops the collector from freeing an object that is still being built?**
 The order of steps. A collection can only start before the new object exists, and every
 operand of the instruction is still in a register at that moment. After that nothing can
 collect until the object is in a register itself, so no list of temporary roots is
 needed. `--gc-stress` collects at every chance and would expose a mistake here.
 
-**22. Why does marking use a work list?**
+**24. Why does marking use a work list?**
 Recursion would use one C++ stack frame per object in a chain, so a linked list with a
 million nodes could crash the VM. The work list ([`pending_` src/heap.h:222](../src/heap.h#L222))
 is on the heap and can grow. A unit test marks a chain of 300,000 cells.
 
 ## Closures and calls
 
-**23. How do closures capture variables?**
+**25. How do closures capture variables?**
 A variable that is never assigned after its declaration is copied into the closure, since
 nobody could notice the difference. A variable that is both captured and assigned lives in
 a heap cell, and the closure copies the pointer to the cell
@@ -520,21 +538,21 @@ a heap cell, and the closure copies the pointer to the cell
 moves it to the heap when its function ends; that needs a list of open variables at run
 time, while here the checker decides everything before the program starts.
 
-**24. How can a local function call itself, when the closure does not exist yet?**
+**26. How can a local function call itself, when the closure does not exist yet?**
 The function gets its register before its body is compiled, and `CLOSURE` stores the new
 closure in that register before it copies the captures
-([`OP(CLOSURE)` src/vm.cpp:289](../src/vm.cpp#L289)). So the closure finds itself in the register it
+([`OP(CLOSURE)` src/vm.cpp:293](../src/vm.cpp#L293)). So the closure finds itself in the register it
 captures from.
 
-**25. What happens in a call?**
+**27. What happens in a call?**
 The new frame's registers start right after the caller's. The `ARGS` words name up to
 three argument registers each, and the VM copies those values to registers 0, 1, 2 and so
-on ([`enter : {` src/vm.cpp:252](../src/vm.cpp#L252)). It sets the other reference registers to null, so the
+on ([`enter : {` src/vm.cpp:256](../src/vm.cpp#L256)). It sets the other reference registers to null, so the
 collector never sees leftovers, and pushes a frame with the function, the return address
 and the register for the result. A call to a top-level function names it directly and
 creates no closure.
 
-**26. How are `&&` and `||` compiled?**
+**28. How are `&&` and `||` compiled?**
 As jumps. [`Compiler::jumpIf` src/compile/expressions.cpp:47](../src/compile/expressions.cpp#L47)
 means "go to this label if the expression equals this bool". For `a && b` that should jump
 when false, it emits two such jumps, one per side. `!` only flips the bool, so it costs
@@ -542,15 +560,15 @@ nothing at run time.
 
 ## Speed
 
-**27. What does computed goto buy?**
+**29. What does computed goto buy?**
 Every instruction ends with its own jump through a table of label addresses
-([`#define NEXT` src/vm.cpp:97](../src/vm.cpp#L97)), so the branch predictor can learn what
+([`#define NEXT` src/vm.cpp:94](../src/vm.cpp#L94)), so the branch predictor can learn what
 usually follows each opcode. With the `switch` build, clang produced one shared indirect
 jump with a range check; with computed goto it produced 29. Measured on an M4, the
 `switch` build took 21% longer on fib, 18% on spectral_norm, 15% on nbody, and 3% or less
 on the other three.
 
-**28. What does the peephole pass do, and why is it safe?**
+**30. What does the peephole pass do, and why is it safe?**
 It looks at two neighbouring instructions and has three rules: add a small constant in one
 step, compare and jump in one step, and write a result straight to its final register
 ([`kRules` src/peephole.cpp:58](../src/peephole.cpp#L58)). Each rule removes a write to a temporary
@@ -558,47 +576,47 @@ register. The compiler guarantees that the instruction that uses a temporary is 
 reader, and the pass skips pairs where a jump lands on the second instruction. It also
 drops code that nothing can reach.
 
-**29. How can it delete instructions without breaking the jumps?**
+**31. How can it delete instructions without breaking the jumps?**
 Jumps store distances, so deleting anything between a jump and its target would break it.
 [`compact` src/peephole.cpp:97](../src/peephole.cpp#L97) first
 computes the new index of every instruction, then copies the kept ones and recomputes each
 distance. It copies the source positions in the same step, so errors still point at the
 right line.
 
-**30. Which optimizations mattered?**
+**32. Which optimizations mattered?**
 Only the peephole pass. Turning it off made fib take 1.61 times as long and sieve 1.52
 times. Turning off constant folding or dead code removal changed no benchmark by more than
 3%, which is within the noise, because these programs have few constants to fold. In an
 interpreter, removing dispatches is what pays.
 
-**31. Why does the folder leave `1 / 0` alone?**
+**33. Why does the folder leave `1 / 0` alone?**
 The program must fail when that line runs, not when it is compiled, and it may never run.
 Folding also has to give exactly the VM's answer, so both use the same functions for
 integer arithmetic ([`wrapAdd` src/value.h:42](../src/value.h#L42)). They
 wrap around on overflow through unsigned numbers, because signed overflow is undefined in
 C++.
 
-**32. Strings never change. How can adding to one be fast?**
+**34. Strings never change. How can adding to one be fast?**
 The first version copied the whole string for every character that was added, which is
 quadratic: 30 times slower than CPython at building a string of 200,000 characters. Now a
 string is a pointer, a length and an owner, and the bytes can sit in a buffer with room at
 the end. If a string ends exactly where the used part of its buffer ends, the new bytes go
 right behind it, and the result is a new, longer view of the same buffer
-([`Heap::newConcat` src/heap.cpp:299](../src/heap.cpp#L299)). The old string still sees
+([`Heap::newConcat` src/heap.cpp:327](../src/heap.cpp#L327)). The old string still sees
 only its own part, so nobody can notice. If two strings grow from the same start, the
 second one no longer ends at the used part, and it is copied. The price is memory: a short
 string can keep a long buffer alive.
 
 ## Native code
 
-**32. Why SSA form?**
+**35. Why SSA form?**
 Because "where does this value come from" has one answer. In the tree, `x` can mean
 different values at different places, and every optimization would have to find out which.
 In SSA form an operand is a pointer to the instruction that made it. Phis go to the
 dominance frontiers of the assignments, but only where the variable is still going to be
 read ([`void placePhis` src/opt/mem2reg.cpp:73](../src/opt/mem2reg.cpp#L73)).
 
-**33. How can a bounds check be removed safely?**
+**36. How can a bounds check be removed safely?**
 By a proof that the index is at least 0 and below the length ([`bool cannotFail`
 src/opt/checks.cpp:12](../src/opt/checks.cpp#L12)). The facts come from the tests and checks
 that must have passed on the way there. A loop needs induction: the claim holds for the
@@ -606,19 +624,19 @@ first index, and if it holds for one round, it holds for the next ([`class Facts
 src/opt/facts.h:22](../src/opt/facts.h#L22)). Additions are only trusted if they cannot wrap
 around. If there is no proof, the check stays.
 
-**34. What stops an optimization from moving a read in front of its check?**
+**37. What stops an optimization from moving a read in front of its check?**
 The read does not use the index. It uses the result of the check, and a value cannot be used
 before it exists. Only at the very end, when nothing moves any more, `bypass-checks` lets
 the read use the index directly, so that the two do not need two registers ([`bypassChecks` src/opt/checks.cpp:39](../src/opt/checks.cpp#L39)).
 
-**35. When may code leave a loop?**
+**38. When may code leave a loop?**
 If its operands do not change in the loop and nothing in the loop writes the kind of memory
 it reads. A `[int]` and a `[float]` can never be the same array, so the type often settles
 that. Code that can fail may only leave if every round starts with it, because otherwise a
 loop that never gets there would now stop with an error ([`bool canRunEarly`
 src/opt/licm.cpp:53](../src/opt/licm.cpp#L53)).
 
-**36. How does register allocation work?**
+**39. How does register allocation work?**
 Every value has a lifetime, from its definition to its last use. The allocator goes through
 them by their start and hands out free registers ([`void scan`
 src/native/regalloc.cpp:108](../src/native/regalloc.cpp#L108)). If none is free, the value
@@ -627,32 +645,32 @@ around a call and in a register inside a loop. Coloring a graph can give better 
 takes longer and is harder to combine with cutting. `--few-registers` leaves only a few
 registers, so that the tests go through the rare paths.
 
-**37. How does the collector find references in the registers of compiled code?**
+**40. How does the collector find references in the registers of compiled code?**
 It never looks there. A reference that is needed after a call that can collect is also in
 its stack slot during that call, and a table says which slots those are ([`findValuesInStackMaps` src/native/regalloc.cpp:71](../src/native/regalloc.cpp#L71)). It can
 stay in a register at the same time, because objects never move. The price is one store per
 reference that lives across a call.
 
-**38. How is a stack overflow found without a check in every function?**
+**41. How is a stack overflow found without a check in every function?**
 The pages at the end of the stack are protected. A call that goes too deep faults, and a
 signal handler on a stack of its own prints the error with a trace ([`void onFault`
 src/runtime/stack.cpp:88](../src/runtime/stack.cpp#L88)). Functions of the runtime need more
 care, because one could be in the middle of a change. For them the first of the two zones is
 opened, and the error waits until compiled code goes on.
 
-**39. How can a stack trace name a function that was inlined?**
+**42. How can a stack trace name a function that was inlined?**
 Every instruction remembers the call that it was copied in for, and calls inside of calls
 form a chain ([`struct InlineSite` src/ir/ir.h:173](../src/ir/ir.h#L173)). The table in the
 program has these chains, and the trace prints one line for each link. So the trace is the
 same with and without optimizations, and the tests compare that.
 
-**40. How do you divide by 7 without dividing?**
+**43. How do you divide by 7 without dividing?**
 By multiplying with 2^65 / 7, rounded up, and taking the 128-bit product without its lower
 65 bits ([`Inverse inverseOf` src/opt/strength.cpp:120](../src/opt/strength.cpp#L120)). The
 rounding is so small that the result is right for every 64-bit number. Adding 1 for negative
 numbers makes it round towards zero.
 
-**41. Why is native code slower than C in some benchmarks?**
+**44. Why is native code slower than C in some benchmarks?**
 Mostly not because of the instructions in the loop, but because of what the language
 promises. A string never changes, so adding a character is a call that makes a new object,
 where C stores a byte. The [benchmark
@@ -661,27 +679,27 @@ each was checked by changing the C program.
 
 ## Tools
 
-**42. How does the formatter keep comments, if they are not in the tree?**
+**45. How does the formatter keep comments, if they are not in the tree?**
 It prints tokens and not the tree. The tree only says what a token means, for example
 whether a `<` starts type arguments. Comments hang on the token next to them. How to break
 long lines is decided by groups: a group goes on one line if it fits, and otherwise all of
 its breaks become new lines ([`bool fits` tools/doc.cpp:108](../tools/doc.cpp#L108)).
 
-**43. How do you know that the formatter never changes a program?**
+**46. How do you know that the formatter never changes a program?**
 It checks itself on every run. It reads its own output again, and if the tokens or the
 comments are not the same as before, it stops and writes nothing ([`std::string essence`
 tools/format.cpp:590](../tools/format.cpp#L590)). The tests also format programs whose line
 breaks and comments were scattered at random, and format the result again, which must not
 change it.
 
-**44. Why does the language server compile the whole file after every change?**
+**47. Why does the language server compile the whole file after every change?**
 Because it is fast enough. From a change to the new errors it takes 3 ms for a file of 1,100
 lines and 28 ms for one of 11,100 (Apple M4). Reusing parts of an old tree would be faster,
 and it is where such servers get their bugs. One detail matters more: editors count columns
 in UTF-16 units, and the compiler counts bytes ([`class Positions`
 tools/lsp/positions.h:13](../tools/lsp/positions.h#L13)).
 
-**45. How does it know where a name is declared?**
+**48. How does it know where a name is declared?**
 It asks the checker, which finds out anyway. If a tool wants to know, the checker writes down
 every name together with its declaration ([`struct Uses` src/check/uses.h:32](../src/check/uses.h#L32)).
 A second search in the server would be a second set of rules for scopes, methods and
@@ -690,13 +708,13 @@ side: it puts a name that does not exist at the cursor, and the names that the c
 suggest are the ones that can stand there ([`Json completions`
 tools/lsp/completion.cpp:107](../tools/lsp/completion.cpp#L107)).
 
-**46. Can a rename break a program?**
+**49. Can a rename break a program?**
 Two declarations can end up with the same name, and then the program may still compile and do
 something else. So the server tries the change first and compares what every name stands for
 before and after. If one of them moved to another declaration, it refuses
 ([`problemWithRename` tools/lsp/rename.cpp:38](../tools/lsp/rename.cpp#L38)).
 
-**47. How does the playground run without a server?**
+**50. How does the playground run without a server?**
 The compiler and the VM are compiled to WebAssembly and run in a worker, so an endless loop
 does not freeze the page, and Stop simply ends the worker. The stage explorer reads the
 output of `loonie explain`, which prints every stage as JSON with the place in the source
@@ -704,7 +722,7 @@ for each row. Machine code is only shown there: a page cannot run it.
 
 ## Trust
 
-**48. How do you know it is correct?**
+**51. How do you know it is correct?**
 Every golden program runs seven ways and must print the same text, errors included: in the
 VM and as machine code, each time also with `--no-opt` and with `--gc-stress`, and as
 machine code with few registers. All tests also run under AddressSanitizer and UBSan on

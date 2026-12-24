@@ -19,7 +19,7 @@ enum ExitCode {
   kOk = 0, kUsageError = 64, kCompileError = 65, kNoInput = 66, kRuntimeError = 70, kInternalError = 71
 };
 
-constexpr const char* kUsage = R"(usage: loonie [options] [file.loonie]
+constexpr const char* kUsage = R"(usage: loonie [options] [file.loonie [arguments]]
        loonie build [options] file.loonie -o program
        loonie COMMAND [arguments]
 
@@ -126,13 +126,12 @@ int runNative(Session& session, const Source& source, NativeJob job, const Optio
   // Compiled programs take no options of their own, so these travel as variables.
   if (options.heap.stress) setenv("LOONIE_GC_STRESS", "1", 1);
   setenv("LOONIE_MAX_HEAP", std::to_string(options.heap.maxBytes >> 20).c_str(), 1);
-  return native::runProgram({program});
+  std::vector<std::string> command = {program};
+  command.insert(command.end(), options.arguments.begin(), options.arguments.end());
+  return native::runProgram(command);
 }
 
-}  // namespace
-
-int main(int argc, char** argv) {
-  std::ios::sync_with_stdio(false);
+int start(int argc, char** argv) {
   if (argc > 1) {
     if (const Command* command = findCommand(argv[1])) return command->run({argv + 2, argv + argc});
   }
@@ -185,6 +184,8 @@ int main(int argc, char** argv) {
       return kOk;
     } else if (!arg.starts_with("-") && path.empty()) {
       path = arg;
+      if (!build) options.arguments = {argv + i + 1, argv + argc};
+      if (!build) break;
     } else {
       std::cerr << "unexpected argument: " << arg << "\n\n" << kUsage;
       return kUsageError;
@@ -230,4 +231,16 @@ int main(int argc, char** argv) {
                              stats.collections, stats.objectsFreed, stats.bytes, stats.peakBytes);
   }
   return kOk;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  std::ios::sync_with_stdio(false);
+  try {
+    return start(argc, argv);
+  } catch (const ProgramExit& exit) {
+    std::cout.flush();
+    return exit.code;
+  }
 }
