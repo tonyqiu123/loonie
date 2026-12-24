@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <utility>
 
 #include "opt/simplify.h"
 
@@ -30,6 +31,14 @@ const Instr* strip(const Instr* value) {
 
 bool isLength(const Instr* value) {
   return value->op == Op::ArrayLen || value->op == Op::StringLen;
+}
+
+// x if `value` is x / 2 or x >> 1, else null.
+const Instr* halved(const Instr* value) {
+  bool isDivision = value->op == Op::Div;
+  if (!isDivision && value->op != Op::Sar && value->op != Op::Shr) return nullptr;
+  const Instr* by = value->args[1];
+  return by->isConst() && by->imm == (isDivision ? 2 : 1) ? value->args[0] : nullptr;
 }
 
 int64_t clampedAdd(int64_t a, int64_t b) {
@@ -134,7 +143,20 @@ bool Facts::holds(const Relation& relation, Point at) const {
   return dominators_.dominates(since.block, at.block);
 }
 
+void Facts::startQuestion() {
+  steps_ = 0;
+  known_ = {};  // some can be from a search that ran out of time
+}
+
 bool Facts::outOfTime() { return depth_ > kMaxDepth || ++steps_ > kMaxSteps; }
+
+template <typename F>
+auto Facts::assuming(F body) {
+  Answers before = std::exchange(known_, {});
+  auto answer = body();
+  known_ = std::move(before);
+  return answer;
+}
 
 template <typename F>
 bool Facts::any(const std::unordered_map<const Instr*, std::vector<Relation>>& map,
@@ -148,19 +170,61 @@ bool Facts::any(const std::unordered_map<const Instr*, std::vector<Relation>>& m
 }
 
 int64_t Facts::lowest(const Instr* value, Point at) {
-  steps_ = 0;
+  startQuestion();
   return lowestSoFar(value, at);
 }
 
 int64_t Facts::highest(const Instr* value, Point at) {
-  steps_ = 0;
+  startQuestion();
   return highestSoFar(value, at);
 }
 
 bool Facts::isLess(const Instr* value, const Instr* length, Point at) {
-  steps_ = 0;
+  startQuestion();
   length_ = strip(length);
   return isLess(value, 0, length, at);
+}
+
+// Binary searches compute it as low + (high - low) / 2 or as (low + high) / 2.
+std::optional<Facts::Middle> Facts::middle(const Instr* value, Point at) {
+  std::vector<std::pair<const Instr*, const Instr*>> orders;
+  const Instr* sum = halved(value);
+  if (sum && sum->op == Op::Add) {
+    orders = {{sum->args[0], sum->args[1]}, {sum->args[1], sum->args[0]}};
+  } else if (value->op == Op::Add) {
+    for (int i : {0, 1}) {
+      const Instr* distance = halved(value->args[i]);
+      if (!distance || distance->op != Op::Sub) continue;
+      if (strip(distance->args[1]) != strip(value->args[1 - i])) continue;
+      orders.push_back({distance->args[1], distance->args[0]});
+    }
+  }
+  for (auto [low, high] : orders) {
+    if (lowestSoFar(low, at) < 0) continue;
+    // The sum of the two must not wrap around.
+    if (sum && highestSoFar(high, at) > kMax / 2) continue;
+    if (int64_t least = gap(low, high, at); least >= 0) return Middle{low, high, least};
+  }
+  return std::nullopt;
+}
+
+int64_t Facts::gap(const Instr* low, const Instr* high, Point at) {
+  low = strip(low);
+  high = strip(high);
+  if (low->isConst() && high->isConst()) return (low->imm < high->imm) - (low->imm > high->imm);
+  int64_t most = -1;
+  any(byLeft_, low, at, [&](const Relation& r) {
+    if (r.right == high) most = std::max(most, std::min<int64_t>(r.offset, 1));
+    return false;
+  });
+  bool change = low->op == Op::Phi && high->op == Op::Phi && low->block == high->block;
+  if (most >= 0 || !change || outOfTime()) return most;
+  Deeper deeper(depth_);
+  int64_t least = 1;
+  for (size_t i = 0; i < low->args.size() && least >= 0; ++i) {
+    least = std::min(least, gap(low->args[i], high->args[i], edge(low, i)));
+  }
+  return least;
 }
 
 int64_t Facts::lowestSoFar(const Instr* value, Point at) {
@@ -169,6 +233,12 @@ int64_t Facts::lowestSoFar(const Instr* value, Point at) {
   if (auto assumed = assumedLowest_.find(value); assumed != assumedLowest_.end()) {
     return assumed->second;
   }
+  std::tuple question(value, at.block, at.index, at.next);
+  if (auto known = known_.lowest.find(question); known != known_.lowest.end()) return known->second;
+  return known_.lowest[question] = findLowest(value, at);
+}
+
+int64_t Facts::findLowest(const Instr* value, Point at) {
   int64_t best = isLength(value) ? 0 : kMin;
   if (outOfTime()) return best;
   Deeper deeper(depth_);
@@ -181,6 +251,7 @@ int64_t Facts::lowestSoFar(const Instr* value, Point at) {
     }
     return false;
   });
+  if (auto between = middle(value, at)) return std::max(best, lowestSoFar(between->low, at));
 
   const auto& args = value->args;
   switch (value->op) {
@@ -198,6 +269,19 @@ int64_t Facts::lowestSoFar(const Instr* value, Point at) {
       if (from == kMin) break;
       if (by < 0 ? from >= kMin - by : highestSoFar(args[0], at) <= kMax - by) {
         best = std::max(best, from + by);
+      }
+      break;
+    }
+    case Op::Sub: {
+      int64_t least, most;
+      if (!__builtin_sub_overflow(lowestSoFar(args[0], at), highestSoFar(args[1], at), &least) &&
+          !__builtin_sub_overflow(highestSoFar(args[0], at), lowestSoFar(args[1], at), &most)) {
+        best = std::max(best, least);
+      }
+      // If b <= a, then a - b is not negative, and it cannot wrap around if b is not negative.
+      if (lowestSoFar(args[1], at) < 0) break;
+      for (int64_t gap : {1, 0}) {
+        if (best < gap && isLess(args[1], gap - 1, args[0], at)) best = gap;
       }
       break;
     }
@@ -252,12 +336,12 @@ int64_t Facts::lowestSoFar(const Instr* value, Point at) {
       if (front <= best) break;
       // Suppose that no round goes below the first one. If that keeps the next round from
       // doing so, it is true.
-      assumedLowest_[value] = front;
-      int64_t back = over(true);
-      if (back < front) {
-        assumedLowest_[value] = kMin;  // so suppose nothing
-        back = over(true);
-      }
+      auto suppose = [&](int64_t least) {
+        assumedLowest_[value] = least;
+        return over(true);
+      };
+      int64_t back = assuming([&] { return suppose(front); });
+      if (back < front) back = assuming([&] { return suppose(kMin); });  // so suppose nothing
       assumedLowest_.erase(value);
       best = std::max(best, std::min(front, back));
       break;
@@ -273,6 +357,12 @@ int64_t Facts::highestSoFar(const Instr* value, Point at) {
   if (auto assumed = assumedHighest_.find(value); assumed != assumedHighest_.end()) {
     return assumed->second;
   }
+  std::tuple question(value, at.block, at.index, at.next);
+  if (auto known = known_.highest.find(question); known != known_.highest.end()) return known->second;
+  return known_.highest[question] = findHighest(value, at);
+}
+
+int64_t Facts::findHighest(const Instr* value, Point at) {
   int64_t best = isLength(value) ? kLongest : kMax;
   if (outOfTime()) return best;
   Deeper deeper(depth_);
@@ -289,6 +379,9 @@ int64_t Facts::highestSoFar(const Instr* value, Point at) {
     }
     return false;
   });
+  if (auto between = middle(value, at)) {
+    return std::min(best, clampedAdd(highestSoFar(between->high, at), -between->gap));
+  }
 
   const auto& args = value->args;
   switch (value->op) {
@@ -298,6 +391,14 @@ int64_t Facts::highestSoFar(const Instr* value, Point at) {
       // It must not wrap around at the other end either.
       a = lowestSoFar(args[0], at), b = lowestSoFar(args[1], at);
       if (!__builtin_add_overflow(a, b, &a)) best = sum;
+      break;
+    }
+    case Op::Sub: {
+      int64_t least, most;
+      if (!__builtin_sub_overflow(lowestSoFar(args[0], at), highestSoFar(args[1], at), &least) &&
+          !__builtin_sub_overflow(highestSoFar(args[0], at), lowestSoFar(args[1], at), &most)) {
+        best = std::min(best, most);
+      }
       break;
     }
     case Op::Mul: {
@@ -338,12 +439,12 @@ int64_t Facts::highestSoFar(const Instr* value, Point at) {
       };
       int64_t front = over(false);
       if (front >= best) break;
-      assumedHighest_[value] = front;
-      int64_t back = over(true);
-      if (back > front) {
-        assumedHighest_[value] = kMax;
-        back = over(true);
-      }
+      auto suppose = [&](int64_t most) {
+        assumedHighest_[value] = most;
+        return over(true);
+      };
+      int64_t back = assuming([&] { return suppose(front); });
+      if (back > front) back = assuming([&] { return suppose(kMax); });
       assumedHighest_.erase(value);
       best = std::min(best, std::max(front, back));
       break;
@@ -353,10 +454,36 @@ int64_t Facts::highestSoFar(const Instr* value, Point at) {
   return best;
 }
 
+// Whether `value` = m + a constant, and that does not wrap around.
+bool Facts::isExactSum(const Instr* value, Point at) {
+  if (value->op != Op::Add || !value->args[1]->isConst()) return false;
+  int64_t by = value->args[1]->imm;
+  if (by < 0) return lowestSoFar(value->args[0], at) >= kMin - by;
+  // The length would be negative if it had.
+  if (value == length_ && by <= kLongest) return true;
+  return highestSoFar(value->args[0], at) <= kMax - by;
+}
+
+// `value` is a phi. The limit stays the same, or is a phi of the same block, so that both
+// change at the same moment.
+bool Facts::isLessInEveryRound(const Instr* value, int64_t offset, const Instr* limit) {
+  bool changesToo = limit->op == Op::Phi && limit->block == value->block;
+  goals_.push_back({value, limit, offset});
+  bool proved = assuming([&] {
+    for (size_t i = 0; i < value->args.size(); ++i) {
+      const Instr* next = changesToo ? limit->args[i] : limit;
+      if (!isLess(value->args[i], offset, next, edge(value, i))) return false;
+    }
+    return true;
+  });
+  goals_.pop_back();
+  return proved;
+}
+
 bool Facts::isLess(const Instr* value, int64_t offset, const Instr* limit, Point at) {
   value = strip(value);
   limit = strip(limit);
-  if (value == limit) return offset < 0 && lowestSoFar(value, at) >= kMin - offset;
+  if (value == limit) return offset < 0;
   if (value->isConst() && limit->isConst()) return clampedAdd(value->imm, offset) < limit->imm;
 
   // Around a loop and back: it is enough if the value has not grown since then.
@@ -366,41 +493,51 @@ bool Facts::isLess(const Instr* value, int64_t offset, const Instr* limit, Point
   if (outOfTime()) return false;
   Deeper deeper(depth_);
 
+  // What can be answered at once comes first. The limits below can take very many steps.
+  if (any(byLeft_, value, at,
+          [&](const Relation& r) { return r.right == limit && offset < r.offset; })) {
+    return true;
+  }
+  bool changeTogether = value->op == Op::Phi && limit->op == Op::Phi &&
+                        value->block == limit->block;
+  if (changeTogether && isLessInEveryRound(value, offset, limit)) return true;
+  // x % n < n for every positive n.
+  if (value->op == Op::Mod && strip(value->args[1]) == limit && offset <= 0) {
+    return lowestSoFar(limit, at) >= 0;
+  }
+  if (auto between = middle(value, at)) {
+    return isLess(between->high, clampedAdd(offset, -between->gap), limit, at);
+  }
+
+  int64_t rest;
+  if (isExactSum(limit, at) && !__builtin_sub_overflow(offset, limit->args[1]->imm, &rest)) {
+    return isLess(value, rest, limit->args[0], at);
+  }
+
   int64_t top = highestSoFar(value, at);
   bool fits = top <= kMax - std::max<int64_t>(offset, 0);
-  if (fits && top + offset < lowestSoFar(limit, at)) return true;
+  if (fits && clampedAdd(top, offset) < lowestSoFar(limit, at)) return true;
 
   // Something between the two: value + r.offset <= r.right, so it is enough if
   // r.right + (offset - r.offset) < limit.
   if (any(byLeft_, value, at, [&](const Relation& r) {
-        if (!r.right) return false;
-        if (r.right == limit) return offset < r.offset;
-        return offset <= r.offset && isLess(r.right, offset - r.offset, limit, at);
+        return r.right && r.right != limit && offset <= r.offset &&
+               isLess(r.right, offset - r.offset, limit, at);
       })) {
     return true;
   }
 
-  // limit = m + by. A length is not negative, so the sum has not wrapped around.
-  if (limit == length_ && limit->op == Op::Add && limit->args[1]->isConst()) {
-    int64_t by = limit->args[1]->imm;
-    if (by > 0 && by <= kLongest &&
-        isLess(value, clampedAdd(offset, -by), limit->args[0], at)) {
-      return true;
-    }
-  }
-
   switch (value->op) {
-    case Op::Add: {
-      if (!value->args[1]->isConst()) return false;
-      int64_t by = value->args[1]->imm;
-      bool wraps = by < 0 ? lowestSoFar(value->args[0], at) < kMin - by
-                          : highestSoFar(value->args[0], at) > kMax - by;
-      return !wraps && isLess(value->args[0], clampedAdd(offset, by), limit, at);
-    }
-    case Op::Mod: {
-      // x % n < n for every positive n.
-      const Instr* divisor = strip(value->args[1]);
-      return divisor == limit && offset <= 0 && lowestSoFar(limit, at) >= 0;
+    case Op::Add:
+      return isExactSum(value, at) &&
+             !__builtin_add_overflow(offset, value->args[1]->imm, &rest) &&
+             isLess(value->args[0], rest, limit, at);
+    case Op::Sub: {
+      // Taking away something that is not negative makes it no larger. The first operand
+      // must be so large that the result does not wrap around.
+      int64_t by = lowestSoFar(value->args[1], at);
+      return by >= 0 && lowestSoFar(value->args[0], at) >= -1 &&
+             isLess(value->args[0], clampedAdd(offset, -by), limit, at);
     }
     case Op::Div:
       // Dividing something that is not negative makes it no larger.
@@ -410,14 +547,7 @@ bool Facts::isLess(const Instr* value, int64_t offset, const Instr* limit, Point
       // Otherwise the limit itself could change from round to round.
       bool isFixed = limit->isConst() || (limit->block != value->block &&
                                           dominators_.dominates(limit->block, value->block));
-      if (!isFixed) return false;
-      goals_.push_back({value, limit, offset});
-      bool proved = true;
-      for (size_t i = 0; i < value->args.size() && proved; ++i) {
-        proved = isLess(value->args[i], offset, limit, edge(value, i));
-      }
-      goals_.pop_back();
-      return proved;
+      return isFixed && isLessInEveryRound(value, offset, limit);
     }
     default: return false;
   }
