@@ -141,3 +141,14 @@ TEST(ir_inverse_replaces_a_division) {
     }
   }
 }
+
+TEST(inline_closure_that_a_function_returns) {
+  std::string script = dumpOf(
+      "fn adder(step: int) -> fn(int) -> int { return fn(x: int) -> int { return x + step; }; }\n"
+      "let add = adder(5);\n"
+      "for i in 0..3 { print(add(i)); }",
+      "script");
+  CHECK(!script.empty());
+  CHECK(script.find("call") == std::string::npos);
+  CHECK(script.find("new.closure") == std::string::npos);
+}

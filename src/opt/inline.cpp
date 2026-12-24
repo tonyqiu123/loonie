@@ -96,7 +96,10 @@ class Inliner {
     state_[function.index] = Active;
     for (const auto& block : function.blocks) {
       for (const Instr* instr : block->instrs) {
-        if (int callee = calleeOf(*instr); callee >= 0) process(*module_.functions[callee]);
+        // A closure too: whoever calls it may find out later which function it holds.
+        bool isClosure = instr->op == Op::StaticClosure || instr->op == Op::NewClosure;
+        int callee = isClosure ? static_cast<int>(instr->imm) : calleeOf(*instr);
+        if (callee >= 0) process(*module_.functions[callee]);
       }
     }
     int size = sizeOf(function);
