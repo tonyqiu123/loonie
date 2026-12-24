@@ -11,7 +11,24 @@ namespace loonie {
 
 Json place(Loc loc);
 
+// Whether `loc` is in the text that is explained. Code that the compiler made up is nowhere,
+// and the prelude is file 0 of every program.
+bool isInProgram(Loc loc);
+bool isInPrelude(Loc loc);
+
 std::string plural(size_t count, std::string_view noun);
+
+// The functions of one version. Those of the prelude come last: nobody wrote them here, but
+// the program calls them.
+class FunctionList {
+ public:
+  // `function` has "name", "note" and "rows".
+  void add(Json::Object function, bool isPrelude);
+  Json::Array take() &&;
+
+ private:
+  Json::Array program_, prelude_;
+};
 
 class Stage {
  public:

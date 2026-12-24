@@ -76,8 +76,8 @@ TEST(explain_stages) {
   CHECK_EQ(tree.asArray()[2]["tree"].asArray().size(), 2u);
   const Json& code = stage(result, 2)["versions"].asArray()[1]["functions"].asArray()[0];
   CHECK_EQ(code["rows"].asArray()[0].dump(),
-           R"({"at":[2,7,1],"label":"0","text":"LOAD_INT","operands":"r1, 3","note":"",)"
-           R"("reads":[],"writes":[1],"live":[1]})");
+           R"({"label":"0","text":"LOAD_INT","operands":"r1, 3","note":"",)"
+           R"("reads":[],"writes":[1],"live":[1],"at":[2,7,1]})");
 }
 
 TEST(explain_native_stages) {
@@ -99,6 +99,23 @@ TEST(explain_native_stages) {
   const Json& arm64 = assembly["versions"].asArray()[0]["functions"].asArray()[0];
   CHECK(arm64.dump().find(R"({"at":[2,12,1],"text":"add","operands":"x0, x0, #1"})") !=
         std::string::npos);
+}
+
+TEST(explain_prelude_functions) {
+  // Comparing arrays calls a function of the prelude. It comes last, and its places are not
+  // places in this text.
+  Json result = explain(Source{"test", "print([1] == [2]);\n"});
+  for (size_t index : {2, 3, 4}) {
+    for (const Json& version : stage(result, index)["versions"].asArray()) {
+      const Json::Array& functions = version["functions"].asArray();
+      CHECK(functions.front().dump().find("\"at\":[1,") != std::string::npos);
+      CHECK(functions.front().dump().find("\"prelude\"") == std::string::npos);
+      if (functions.size() < 2) continue;  // it was inlined
+      CHECK(functions.back()["prelude"].asBool());
+      CHECK(functions.back().dump().find("\"at\"") == std::string::npos);
+    }
+  }
+  CHECK_EQ(stage(result, 2)["versions"].asArray()[0]["functions"].asArray().size(), 2u);
 }
 
 TEST(explain_passes_have_notes) {

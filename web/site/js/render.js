@@ -179,8 +179,13 @@ function renderFunction(fn, previous) {
   const head = fn.registers
     ? `<div class="row lanes-head"><span class="ln"></span><span class="pc"></span>${lanes(fn.registers, names.join(""))}<span class="instr">registers</span></div>`
     : "";
-  return `<section class="function"><h3>${escapeHtml(fn.name)}<small>${escapeHtml(fn.note ?? "")}</small></h3>` +
-    `<div class="listing${ssa ? " ssa" : ""}">${head}${html.join("")}</div></section>`;
+  const title = `${escapeHtml(fn.name)}<small>${escapeHtml(fn.note ?? "")}</small>`;
+  const listing = `<div class="listing${ssa ? " ssa" : ""}">${head}${html.join("")}</div>`;
+  // Nobody wrote these functions here, so they stay folded until somebody asks.
+  if (fn.prelude) {
+    return `<details class="function"><summary>${title} <small>from the standard prelude</small></summary>${listing}</details>`;
+  }
+  return `<section class="function"><h3>${title}</h3>${listing}</section>`;
 }
 
 function registersOf(row) {

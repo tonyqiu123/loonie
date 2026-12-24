@@ -173,8 +173,9 @@ button { cursor: pointer; }
 .token:hover { box-shadow: 0 0 0 2px var(--brass-fill); }
 .row.tokens.on .token { background: var(--paper); }
 
-.function h3 { position: sticky; left: 0; display: flex; align-items: baseline; gap: 12px; width: fit-content; padding: 8px 14px 4px; font: 800 17px/1.3 Overpass, sans-serif; }
-.function h3 small { color: var(--slate); font-size: 14px; font-weight: 400; }
+.function h3, .function summary { position: sticky; left: 0; display: flex; align-items: baseline; gap: 12px; width: fit-content; padding: 8px 14px 4px; font: 800 17px/1.3 Overpass, sans-serif; }
+.function summary { cursor: pointer; }
+.function small { color: var(--slate); font-size: 14px; font-weight: 400; }
 .pc { width: 34px; color: var(--slate); text-align: right; user-select: none; }
 .instr { padding-left: 14px; }
 .op { display: inline-block; min-width: 15ch; font-weight: 600; }

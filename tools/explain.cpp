@@ -56,31 +56,33 @@ Json treeRows(const Block& program) {
 }
 
 Json functionRows(const Program& program) {
-  Json::Array functions;
+  FunctionList functions;
   for (const auto& proto : program.functions) {
     std::vector<RegisterUse> uses = registerUse(*proto, program);
     Json::Array rows;
     for (size_t i = 0; i < proto->code.size(); ++i) {
       InstrText text = describe(*proto, i, program);
-      rows.push_back(Json::Object{{"at", place(proto->locs[i])},
-                                  {"label", std::to_string(i)},
-                                  {"text", text.name},
-                                  {"operands", std::move(text.operands)},
-                                  {"note", std::move(text.note)},
-                                  {"reads", registers(uses[i].reads)},
-                                  {"writes", registers(uses[i].writes)},
-                                  {"live", registers(uses[i].liveAfter)}});
+      Json::Object row{{"label", std::to_string(i)},
+                       {"text", text.name},
+                       {"operands", std::move(text.operands)},
+                       {"note", std::move(text.note)},
+                       {"reads", registers(uses[i].reads)},
+                       {"writes", registers(uses[i].writes)},
+                       {"live", registers(uses[i].liveAfter)}};
+      if (isInProgram(proto->locs[i])) row.push_back({"at", place(proto->locs[i])});
+      rows.push_back(std::move(row));
     }
     std::string note = plural(proto->paramCount, "parameter") + ", " +
                        plural(proto->registerCount, "register");
     if (!proto->captures.empty()) note += ", captures " + std::to_string(proto->captures.size());
-    functions.push_back(Json::Object{{"name", proto->name},
-                                     {"note", std::move(note)},
-                                     {"registers", proto->registerCount},
-                                     {"references", registers(proto->refRegisters)},
-                                     {"rows", std::move(rows)}});
+    functions.add({{"name", proto->name},
+                   {"note", std::move(note)},
+                   {"registers", proto->registerCount},
+                   {"references", registers(proto->refRegisters)},
+                   {"rows", std::move(rows)}},
+                  isInPrelude(proto->locs[0]));
   }
-  return functions;
+  return std::move(functions).take();
 }
 
 void addTokens(Stage& stage, const std::vector<Token>& tokens) {

@@ -186,7 +186,7 @@ struct Function {
   std::string name;
   std::shared_ptr<const Source> source;
   int index = 0;  // in Module::functions
-  Loc loc;
+  Loc loc = kNoLoc;  // where its name is. The script has none
   std::vector<Ty> params;
   Ty result = Ty::Void;
   // For functions that are called through a closure: which captured values are references.

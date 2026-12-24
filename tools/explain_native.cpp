@@ -4,6 +4,7 @@
 #include <array>
 #include <format>
 #include <memory>
+#include <set>
 
 #include "native/build.h"
 
@@ -42,7 +43,7 @@ bool isLabel(const ir::Line& line) { return !line.text.starts_with(' '); }
 // "  %3: i64 = add %1, %2" and "  add x0, x1, x2", cut into their columns.
 Json listingRow(const ir::Line& line) {
   Json::Object row;
-  if (line.loc.line > 0) row.push_back({"at", place(line.loc)});
+  if (isInProgram(line.loc)) row.push_back({"at", place(line.loc)});
   if (isLabel(line)) {
     size_t colon = line.text.find(':');
     row.push_back({"block", line.text.substr(0, colon)});
@@ -74,12 +75,12 @@ struct Listing {
 };
 
 struct Module {
-  Json functions;
+  Json::Array functions;
   size_t instructions = 0;
 };
 
 Module describeModule(const ir::Module& module) {
-  Json::Array functions;
+  FunctionList functions;
   size_t instructions = 0;
   for (const auto& function : module.functions) {
     std::vector<ir::Line> lines = ir::describe(*function);
@@ -88,28 +89,34 @@ Module describeModule(const ir::Module& module) {
     for (size_t i = 1; i + 1 < lines.size(); ++i) listing.add(lines[i]);
     std::string signature = lines[0].text.substr(lines[0].text.find('('));
     signature.resize(signature.rfind(" {"));
-    functions.push_back(Json::Object{
-        {"name", function->name},
-        {"note", signature + ", " + plural(function->blocks.size(), "block")},
-        {"rows", std::move(listing.rows)}});
+    functions.add({{"name", function->name},
+                   {"note", signature + ", " + plural(function->blocks.size(), "block")},
+                   {"rows", std::move(listing.rows)}},
+                  isInPrelude(function->loc));
     instructions += listing.instructions;
   }
-  return {std::move(functions), instructions};
+  return {std::move(functions).take(), instructions};
 }
 
 void addAssembly(Stage& stage, std::string name, std::string note, const ir::Module& module,
                  const native::Target& target) {
-  Json::Array functions;
+  // The generated code of a function has nothing but the name in common with it.
+  std::set<std::string> prelude;
+  for (const auto& function : module.functions) {
+    if (isInPrelude(function->loc)) prelude.insert(function->name);
+  }
+  FunctionList functions;
   size_t instructions = 0;
   for (const auto& part : native::generate(module, target).functions) {
     Listing listing;
     for (const ir::Line& line : part.lines) listing.add(line);
-    functions.push_back(Json::Object{{"name", part.name},
-                                     {"note", plural(listing.instructions, "instruction")},
-                                     {"rows", std::move(listing.rows)}});
+    functions.add({{"name", part.name},
+                   {"note", plural(listing.instructions, "instruction")},
+                   {"rows", std::move(listing.rows)}},
+                  prelude.contains(part.name));
     instructions += listing.instructions;
   }
-  stage.add(std::move(name), std::move(note), "functions", std::move(functions), instructions);
+  stage.add(std::move(name), std::move(note), "functions", std::move(functions).take(), instructions);
 }
 
 }  // namespace

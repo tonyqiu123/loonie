@@ -1,10 +1,26 @@
 #include "stage.h"
 
 #include <format>
+#include <iterator>
 
 namespace loonie {
 
 Json place(Loc loc) { return Json::Array{loc.line, loc.column, loc.length}; }
+
+bool isInProgram(Loc loc) { return loc.line > 0 && loc.file > 0; }
+
+bool isInPrelude(Loc loc) { return loc.line > 0 && loc.file == 0; }
+
+void FunctionList::add(Json::Object function, bool isPrelude) {
+  if (isPrelude) function.push_back({"prelude", true});
+  (isPrelude ? prelude_ : program_).push_back(std::move(function));
+}
+
+Json::Array FunctionList::take() && {
+  program_.insert(program_.end(), std::make_move_iterator(prelude_.begin()),
+                  std::make_move_iterator(prelude_.end()));
+  return std::move(program_);
+}
 
 std::string plural(size_t count, std::string_view noun) {
   return std::format("{} {}{}", count, noun, count == 1 ? "" : "s");

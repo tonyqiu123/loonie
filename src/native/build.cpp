@@ -26,7 +26,9 @@ CompiledModule compileToIr(std::shared_ptr<const Source> source, const BuildOpti
   frontEnd.removeDeadCode = options.removeDeadCode;
   CompiledModule out;
   out.session = std::make_unique<Session>(frontEnd, std::cout);
-  out.module = ir::lower(out.session->analyze(*source), source);
+  // Added to the session, so that its places differ from those of the prelude.
+  const Source& program = out.session->add(source->name, source->text);
+  out.module = ir::lower(out.session->analyze(program), source);
   opt::run(*out.module, options.passes);
   return out;
 }
