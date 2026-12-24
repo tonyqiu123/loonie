@@ -91,12 +91,12 @@ std::vector<Line> describe(const Function& function) {
       label += "  ; from";
       for (const Block* pred : block->preds) label += std::format(" b{}", pred->id);
     }
-    lines.push_back({label, {}});
+    lines.push_back({label});
     for (const Instr* instr : block->instrs) {
       lines.push_back({describe(function, *block, *instr), instr->loc});
     }
   }
-  lines.push_back({"}", {}});
+  lines.push_back({"}"});
   return lines;
 }
 

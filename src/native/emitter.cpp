@@ -30,9 +30,8 @@ std::vector<ir::Line> Emitter::run() {
     next_ = b + 1;
     while (next_ < count && isSkipped(next_)) ++next_;
     for (const MInstr& instr : function_.blocks[b].instrs) {
-      if (instr.position >= 0) loc_ = function_.positions[instr.position].loc;
+      loc_ = instr.loc;
       emitAny(instr);
-      loc_ = {};
     }
   }
   emitColdParts();

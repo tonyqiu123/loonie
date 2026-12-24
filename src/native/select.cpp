@@ -36,6 +36,7 @@ class Selector {
         if (instr->op == Op::Phi) {
           block_->phis.push_back({define(instr), std::vector<Reg>(instr->args.size())});
         } else if (!isUnused(*instr) && !isFolded(instr)) {
+          loc_ = instr->loc;
           select(*instr);
         }
       }
@@ -179,6 +180,7 @@ class Selector {
 
   MInstr& emit(MInstr instr) {
     block_->instrs.push_back(std::move(instr));
+    block_->instrs.back().loc = loc_;
     return block_->instrs.back();
   }
 
@@ -733,6 +735,7 @@ class Selector {
   ir::Loops loops_;
   const ir::Block* current_ = nullptr;
   MBlock* block_ = nullptr;
+  Loc loc_;  // of the instruction that is being selected
   std::vector<std::vector<const Instr*>> users_;  // by Instr::id
   std::unordered_set<const Instr*> shared_;       // constants that get a register
   std::unordered_map<const ir::Block*, int> number_;

@@ -15,6 +15,9 @@
 
 namespace loonie::ir {
 
+// The position of code that no part of the source text stands for.
+inline constexpr Loc kNoLoc = {0, 0, 0};
+
 // The machine-level type of a value. The language type is gone by now, except
 // where the garbage collector or the optimizer needs it (Instr::type).
 enum class Ty : uint8_t { Void, I64, F64, Bool, Ref };
@@ -140,7 +143,7 @@ struct Instr {
   int64_t imm = 0;              // the meaning depends on the opcode, see the table
   const Type* type = nullptr;   // the language type, where the opcode needs one
   Block* block = nullptr;
-  Loc loc;
+  Loc loc = kNoLoc;
   int inlinedAt = -1;           // index into Function::inlineSites, or -1
 
   bool has(unsigned mask) const { return traits(op) & mask; }
@@ -189,9 +192,9 @@ struct Function {
 
   Block* entry() const { return blocks.front().get(); }
   Block* addBlock();
-  Instr* create(Op op, Ty ty, std::vector<Instr*> args = {}, int64_t imm = 0, Loc loc = {});
+  Instr* create(Op op, Ty ty, std::vector<Instr*> args = {}, int64_t imm = 0, Loc loc = kNoLoc);
   Instr* append(Block* block, Op op, Ty ty, std::vector<Instr*> args = {}, int64_t imm = 0,
-                Loc loc = {});
+                Loc loc = kNoLoc);
   int instrCount() const { return static_cast<int>(pool_.size()); }
 
   // Drops blocks that the entry cannot reach, together with their phi operands,
@@ -243,7 +246,7 @@ void branchToJump(Block* block, size_t taken);
 // One line of a dump. The position lets a tool link it to the source.
 struct Line {
   std::string text;
-  Loc loc;
+  Loc loc = kNoLoc;
 };
 std::vector<Line> describe(const Function& function);
 std::string dump(const Module& module);

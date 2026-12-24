@@ -36,7 +36,7 @@ class Emitter {
   void line(std::format_string<Args...> text, Args&&... args) {
     lines_.push_back({"  " + std::format(text, std::forward<Args>(args)...), loc_});
   }
-  void label(const std::string& name) { lines_.push_back({name + ":", {}}); }
+  void label(const std::string& name) { lines_.push_back({name + ":"}); }
   std::string newLabel() { return local("skip", labels_++); }
 
   // From high to low addresses:
@@ -69,7 +69,7 @@ class Emitter {
   void emitColdParts();
 
   std::vector<ir::Line> lines_;
-  Loc loc_;
+  Loc loc_ = ir::kNoLoc;
   std::vector<int> finalTarget_;
   int next_ = 0;  // the block that comes right behind the current one
   int labels_ = 0;

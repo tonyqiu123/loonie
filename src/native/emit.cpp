@@ -263,12 +263,12 @@ Listing generate(const ir::Module& module, const Target& target) {
     listing.data += "  .section .note.GNU-stack,\"\",%progbits\n";
   }
   // The code starts with the label that all offsets in the tables count from.
-  std::vector<ir::Line> start = {{"  .text", {}},
-                                 {"  .p2align 4", {}},
-                                 {std::format("  .globl {}loonie_text", prefix), {}},
-                                 {prefix + "loonie_text:", {}}};
+  std::vector<ir::Line> start = {{"  .text"},
+                                 {"  .p2align 4"},
+                                 {std::format("  .globl {}loonie_text", prefix)},
+                                 {prefix + "loonie_text:"}};
   if (target.arch == Target::Arch::X64) {
-    start.insert(start.begin(), {"  .intel_syntax noprefix", {}});
+    start.insert(start.begin(), {"  .intel_syntax noprefix"});
   }
   auto& first = listing.functions.front().lines;
   first.insert(first.begin(), start.begin(), start.end());

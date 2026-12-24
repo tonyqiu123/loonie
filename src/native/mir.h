@@ -99,6 +99,7 @@ struct MInstr {
 
   int position = -1;     // index into MFunction::positions, for calls and guards
   int stackMap = -1;     // index into MFunction::stackMaps, set by the register allocator
+  Loc loc = ir::kNoLoc;  // for listings
 };
 
 struct MPhi {

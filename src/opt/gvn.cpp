@@ -30,9 +30,9 @@ struct Key {
 
 struct KeyHash {
   size_t operator()(const Key& key) const {
-    size_t hash = 0;
-    for (int64_t part : key.parts) hash = (hash ^ static_cast<size_t>(part)) * 0x9e3779b97f4a7c15;
-    return hash ^ hash >> 32;
+    uint64_t hash = 0;
+    for (int64_t part : key.parts) hash = (hash ^ static_cast<uint64_t>(part)) * 0x9e3779b97f4a7c15;
+    return static_cast<size_t>(hash ^ hash >> 32);
   }
 };
 
