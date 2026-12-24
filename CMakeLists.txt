@@ -17,5 +17,5 @@ if(LOONIE_SANITIZE)
 endif()
 
 add_library(loonie_core STATIC
-  src/ast.cpp src/lexer.cpp src/parser.cpp src/source.cpp src/types.cpp)
+  src/ast.cpp src/checker.cpp src/lexer.cpp src/parser.cpp src/source.cpp src/types.cpp)
 target_include_directories(loonie_core PUBLIC src)
