@@ -1,7 +1,7 @@
 name: Experiment
-on: { push: { branches: [native/experiment-pushes] } }
+on: { push: { branches: [native/experiment-rows] } }
 jobs:
-  pushes:
+  rows:
     strategy:
       fail-fast: false
       matrix:
@@ -10,25 +10,26 @@ jobs:
           - { os: ubuntu-24.04, copy: 2 }
           - { os: ubuntu-24.04, copy: 3 }
           - { os: ubuntu-24.04, copy: 4 }
+          - { os: ubuntu-24.04, copy: 5 }
           - { os: ubuntu-24.04-arm, copy: 1 }
-          - { os: ubuntu-24.04-arm, copy: 2 }
-    name: pushes (${{ matrix.os }}, ${{ matrix.copy }})
+    name: rows (${{ matrix.os }}, ${{ matrix.copy }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 60
     env: { CXX: clang++ }
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          sudo apt-get update -q; sudo apt-get install -qy linux-tools-common linux-tools-$(uname -r) || sudo apt-get install -qy linux-tools-azure; sudo sysctl -w kernel.perf_event_paranoid=-1
-          uname -r | sed 's/^/RESULT /'
-          cat /sys/kernel/mm/transparent_hugepage/enabled /sys/kernel/mm/transparent_hugepage/defrag | sed 's/^/RESULT /'
-          for v in arrays:c02d574 settled:01afc61 pushes:5e773a7; do
+          sudo apt-get update -q; sudo apt-get install -qy strace
+          for v in settled:01afc61 pushes:5e773a7 lengths:5e773a7 room:5e773a7; do
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
-            cmake -S $name -B $name/build > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
           done
-          cp arrays/bench/sieve.loonie exp/bench_sieve.loonie; cp arrays/bench/sieve.c exp/bench_sieve.c
-          python3 exp/build_time.py arrays settled pushes 2>&1 | sed 's/^/RESULT /'
-          python3 exp/compare.py --all settled pushes 2>&1 | sed 's/^/RESULT /'
-          STEP=4 python3 exp/compare.py --only=search,best_,int_max,above_int,bench_matrix arrays settled 2>&1 | sed 's/^/RESULT /'
+          sed -i '/{"array-room", expectPushes},/d' lengths/src/opt/pipeline.cpp
+          sed -i '/{"array-lengths", keepLengths},/d' room/src/opt/pipeline.cpp
+          git -C lengths diff --stat | sed 's/^/RESULT lengths /'; git -C room diff --stat | sed 's/^/RESULT room /'
+          for name in settled pushes lengths room; do
+            cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
+          done
+          python3 exp/why_rows.py settled pushes lengths room 2>&1 | sed 's/^/RESULT /'
+          pushes/build/loonie --dump-asm exp/push_rows.loonie | sed -n 1,110p | sed 's/^/RESULT asm /'
