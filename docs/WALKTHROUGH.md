@@ -858,14 +858,16 @@ src/opt/vectors.cpp:338](../src/opt/vectors.cpp#L338)).
 Basic x86-64 can neither compare nor multiply two ints of 64 bits at once. There such a loop does
 one number per instruction, but still eight rounds at a time with four totals that do not wait for
 each other ([`bool needsSingles` src/opt/candidate.h:64](../src/opt/candidate.h#L64)). The benchmark
-`maximum` went from 2.9 to 0.74 times the time of C on the Neoverse N2, and from 129 to 50 ms on the
-Xeon. That is 0.35 times clang -O2 there, but 0.82 times the same C without vector instructions: for
+`maximum` went from 127 to 39 ms on a Neoverse V3, where C needs 57, and from 167 to 61 ms on an EPYC
+9V74. That is 0.53 times clang -O2 there, but 0.99 times the same C without vector instructions: for
 this loop, clang's are slower than none.
 
 Short loops pay for all of this. The first question in front of the old loop is whether there are
-enough rounds. For up to seven ints, that makes a call up to 0.6 nanoseconds slower on a Neoverse N2.
-Counting in twenty characters is 2 to 5% slower on three of the four processors measured: after
-sixteen of them, four are left for the old loop.
+enough rounds. To find the largest of four floats, a call takes 3.8 nanoseconds on a Neoverse N2, and
+took 3.0 in v0.6.0. Counting letters in ten characters takes 4% longer there, and 8% longer on a V3.
+Twenty characters take less than half the time of v0.6.0, but 2 to 6% more than before loops could
+make choices, on four of five processors: after sixteen of them, four are left for the old loop. The
+[benchmark page](https://tonyqiu123.github.io/loonie/benchmarks.html) has the list of what got slower.
 
 **50. How can one instruction look at sixteen characters?**
 A register for floats has room for sixteen bytes, too. A comparison of two such registers gives a
@@ -886,7 +888,7 @@ One reason is gone: clang computes the x and the y of a body in `nbody` with one
 and Loonie does the same now ([`class Pairing` src/opt/pairs.cpp:48](../src/opt/pairs.cpp#L48)).
 On a Neoverse N2, that took it from 1.54 to 1.12 times the time of C.
 
-The largest gap that is left is in `matrix`, with 1.1 to 1.3 times the time of C. Both compilers do
+The largest gap that is left is in `matrix`, with 1.04 to 1.19 times the time of C. Both compilers do
 four rounds of the inner loop at once. On x86-64 they even use the same 13 instructions, so the
 difference there has another reason that is not found yet. On arm64, Loonie stored the four floats
 with two instructions, and one that stores both halves made `matrix` 18% faster on a Neoverse V3, but

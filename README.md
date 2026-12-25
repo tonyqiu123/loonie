@@ -22,13 +22,14 @@ tokens, its bytecode, its SSA form after each optimization and its machine code.
 </picture>
 
 <!-- numbers, written by bench/report.mjs -->
-The measure for native code is C, compiled with clang -O2. On an x86-64 machine (AMD EPYC 7763), Loonie takes 0.55 to 1.15 times as long, stays below 1.5 times on all 8 programs, and loses most on maximum and matrix. On an arm64 machine (Neoverse N2), Loonie takes 0.56 to 2.91 times as long, stays below 1.5 times on 7 of the 8 programs, and loses most on maximum and matrix.
+The measure for native code is C, compiled with clang -O2. On an x86-64 machine (AMD EPYC 9V74), Loonie takes 0.53 to 1.17 times as long, stays below 1.5 times on all 8 programs, and loses most on matrix and sieve. On an arm64 machine (Neoverse V3), Loonie takes 0.48 to 1.07 times as long, stays below 1.5 times on all 8 programs, and loses most on nbody and matrix.
 <!-- end -->
 
-On `binary_trees` it is faster than C, but uses about five times the memory. On `maximum`, clang's
-vector instructions make C slower on this x86-64 machine: next to C without them, Loonie takes 2.3
+On `binary_trees` it is faster than C, but uses five to six times the memory. On `maximum`, clang's
+vector instructions make C slower on this x86-64 machine: next to C without them, Loonie takes 0.99
 times as long. The [benchmark page](https://tonyqiu123.github.io/loonie/benchmarks.html) explains
-the differences, and has the method, the numbers for arm64 and what each optimization is worth.
+the differences, and has the method, the numbers for arm64, what each optimization is worth and what
+the newest ones made slower.
 `python3 bench/run.py` repeats it.
 
 ## It compiles itself
@@ -202,8 +203,8 @@ ctest --test-dir build -j4
 python3 tests/fuzz/fuzz.py build/loonie --native --seconds 60
 ```
 
-The tests reach 96.9% of the lines and 92.6% of the branches of the compiler (measured by the
-nightly workflow on 2026-12-24).
+The tests reach 96.6% of the lines and 92.0% of the branches of the compiler (measured by the
+nightly workflow on 2026-12-25).
 
 ## Known limits
 

@@ -41,8 +41,8 @@ collector where to look.
 For machine code the typed tree becomes a graph of blocks in SSA form (`src/ir/`): every value is
 defined once, and where control flow meets, a phi picks one. Then the passes run, some of them
 more than once (`src/opt/pipeline.cpp` has the list). They copy small functions into their
-callers, compute equal things only once, move work out of loops, prove checks useless, and take
-objects apart that never leave their function. Take this loop:
+callers, compute equal things only once, move work out of loops, do several rounds of a loop at
+once, prove checks useless, and take objects apart that never leave their function. Take this loop:
 
 ```loonie
 fn total(prices: [int]) -> int {
