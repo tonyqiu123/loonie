@@ -182,8 +182,8 @@ Object* loonie_filled_array(uint64_t item, int64_t length, int64_t itemKind) {
   });
 }
 
-void loonie_grow_array(ArrayObject* array) {
-  LOONIE_ALLOCATE(heap->grow(array));
+void loonie_grow_array(ArrayObject* array, int64_t expected) {
+  LOONIE_ALLOCATE(heap->grow(array, expected));
 }
 
 }  // extern "C"

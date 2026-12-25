@@ -210,7 +210,8 @@ class Heap {
   // Array growth goes through the heap so that its bytes are counted.
   void push(ArrayObject* array, Value value);
   void fill(ArrayObject* array, Value value, uint64_t count);  // the array is empty
-  void grow(ArrayObject* array);  // makes room for at least one more item
+  // Makes room for at least one more item. It helps to know how many are likely to come.
+  void grow(ArrayObject* array, int64_t expected = 1);
 
   void mark(Object* object);
   void collect();

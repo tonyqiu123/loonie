@@ -750,7 +750,7 @@ class Lowering {
     full->isRare = true;
     branch(emit(Op::Eq, Ty::Bool, {length, capacity}, 0, loc), full, ready, loc);
     block_ = full;
-    runtimeCall(Fn::GrowArray, {array}, loc);
+    runtimeCall(Fn::GrowArray, {array, integer(1, loc)}, loc);  // see opt/room.h
     jump(ready);
     block_ = ready;
     storeItem(array, length, value, type, loc);

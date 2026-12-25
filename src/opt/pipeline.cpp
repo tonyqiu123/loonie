@@ -10,10 +10,12 @@
 #include "opt/equality.h"
 #include "opt/gvn.h"
 #include "opt/inline.h"
+#include "opt/lengths.h"
 #include "opt/licm.h"
 #include "opt/mem2reg.h"
 #include "opt/pairs.h"
 #include "opt/recursion.h"
+#include "opt/room.h"
 #include "opt/rotation.h"
 #include "opt/scalars.h"
 #include "opt/sccp.h"
@@ -67,6 +69,8 @@ const std::vector<Pass> kPipeline = {
     {"gvn", numberValues},
     // Loops have a block in front of them now, where the prover finds their entry test.
     {"check-elimination", removeChecks},
+    {"array-lengths", keepLengths},
+    {"array-room", expectPushes},
     {"strength-reduction", reduceStrength},
     // Without the checks, more is known to run in every round.
     {"licm", hoistInvariants},

@@ -283,6 +283,8 @@ void disconnect(Block* from, Block* to);
 // the phis in `target` get for the new edge.
 void redirect(Block* from, Block* to, Block* target,
               const std::function<Instr*(const Instr*)>& valueOf);
+// Puts a new block on the edge from `from` to `to`, and returns it. It only jumps on.
+Block* splitEdge(Function& function, Block* from, Block* to);
 // Turns the branch at the end of `block` into a jump to one of its successors.
 void branchToJump(Block* block, size_t taken);
 // Takes instruction number `at` out of its block, and moves all that follow it to a new one,

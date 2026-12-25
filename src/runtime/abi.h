@@ -37,7 +37,7 @@ enum Property : unsigned {
   X(Allocate, "allocate", "r", "ii", kCollects) /* size, header */                          \
   X(NewArray, "new_array", "r", "ii", kCollects) /* length, ItemKind */                     \
   X(FilledArray, "filled_array", "r", "vii", kCollects | kEffect) /* item, then as above */ \
-  X(GrowArray, "grow_array", "", "r", kCollects | kEffect)                                  \
+  X(GrowArray, "grow_array", "", "ri", kCollects | kEffect) /* pushes to expect */          \
   X(Clock, "clock", "f", "", 0)                                                             \
   /* A function of library.h: its number, and the arguments, filled up with zeros. There */ \
   /* is one entry for each way in which a result travels */                                 \

@@ -158,6 +158,8 @@ listed program that starts to work fails the test too, so the list can only shri
 | `string-building` | Lets a loop that appends to a string write into one buffer, and makes the string at the end. |
 | `licm` | Moves work out of loops. |
 | `check-elimination` | Removes bounds checks and other checks that cannot fail. |
+| `array-lengths` | Keeps the lengths of arrays in registers while a loop pushes or pops. They go back into the array where somebody could look at it. |
+| `array-room` | Tells an array that has to grow in a counting loop how many rounds are left, so that it does so once and not again and again. |
 | `strength-reduction` | Replaces division by a constant with a multiplication or shifts. |
 | `dce` | Removes what nobody uses. |
 | `if-conversion` | Replaces a branch around a little work by a select. |

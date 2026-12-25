@@ -1,0 +1,110 @@
+// Loops that push and pop. Native code keeps the length of an array in a register meanwhile, and
+// everybody who looks at the array has to see the right one: through another name of it, in a
+// function that the loop calls, behind the loop, and in the garbage collector.
+struct Box { items: [int], other: [int] }
+
+fn numbers(n: int) -> [int] {
+  let out: [int] = [];
+  for i in 0..n { push(out, i * i); }
+  return out;
+}
+
+fn evens(all: [int]) -> [int] {
+  let out: [int] = [];
+  for x in all {
+    if x % 2 == 0 { push(out, x); }
+  }
+  return out;
+}
+
+// Both can be the same array.
+fn mixed(a: [int], b: [int], n: int) -> int {
+  let total = 0;
+  for i in 0..n {
+    push(a, i);
+    total += len(b);
+    if i % 3 == 0 { total += pop(b); }
+  }
+  return total * 100 + len(a) + len(b);
+}
+
+// A new array gets a second name halfway.
+fn renamed(n: int) -> int {
+  let mine: [int] = [];
+  let box = Box([1], [2]);
+  let total = 0;
+  for i in 0..n {
+    if i == 4 { box.items = mine; }
+    push(mine, i);
+    total += len(box.items);
+  }
+  return total;
+}
+
+fn seen(all: [int]) -> int { return len(all); }
+
+fn called(n: int) -> int {
+  let out: [int] = [];
+  let total = 0;
+  for i in 0..n {
+    push(out, i);
+    if i % 7 == 5 {
+      total += seen(out);
+      print(len(out), out[len(out) - 1]);
+    }
+  }
+  return total;
+}
+
+fn stack(n: int) -> int {
+  let left = [n];
+  let steps = 0;
+  while len(left) > 0 {
+    let x = pop(left);
+    steps += 1;
+    if x > 1 {
+      push(left, x / 2);
+      push(left, x - x / 2);
+    }
+  }
+  return steps;
+}
+
+fn left_early(n: int, end: int) -> int {
+  let out: [int] = [];
+  for i in 0..n {
+    push(out, i);
+    if i == end { break; }
+    if i == end + 1 { return -len(out); }
+  }
+  return len(out);
+}
+
+fn rows(n: int) -> [[int]] {
+  let out: [[int]] = [];
+  for i in 0..n {
+    let row: [int] = [];
+    for j in 0..i { push(row, i * j); }
+    push(out, row);
+  }
+  return out;
+}
+
+fn words(n: int) -> [string] {
+  let out: [string] = [];
+  for i in 0..n { push(out, str(i) + "!"); }
+  return out;
+}
+
+print(numbers(0), numbers(1), numbers(12));
+print(evens(numbers(9)));
+let same = [1, 2, 3];
+print(mixed(same, same, 10), same);
+print(mixed([1], [5, 6, 7, 8], 10));
+print(renamed(3), renamed(9));
+print(called(20));
+print(stack(1), stack(100));
+print(left_early(10, 3), left_early(10, 20), left_early(0, 0), left_early(10, -1));
+print(rows(5), words(4));
+let many = numbers(3000);
+print(len(many), many[2999], many[1500]);

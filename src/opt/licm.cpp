@@ -4,6 +4,7 @@
 
 #include "ir/dominators.h"
 #include "ir/loops.h"
+#include "opt/cfg.h"
 #include "opt/memory.h"
 #include "opt/nulls.h"
 
@@ -15,38 +16,6 @@ using ir::Instr;
 using ir::Loop;
 using ir::Loops;
 using ir::Op;
-
-// Gives every loop a block in front of it that goes nowhere else.
-void addPreheaders(ir::Function& function) {
-  ir::Dominators dominators(function);
-  Loops loops(function, dominators);
-  for (const auto& loop : loops.all()) {
-    Block* header = loop->header;
-    std::vector<Block*> outside;
-    for (Block* pred : header->preds) {
-      if (!loops.contains(loop.get(), pred)) outside.push_back(pred);
-    }
-    if (outside.size() == 1 && outside[0]->succs.size() == 1) continue;
-
-    Block* preheader = function.addBlock();
-    std::vector<Instr*> merged;  // one for each phi of the header
-    for (Instr* phi : header->instrs) {
-      if (phi->op != Op::Phi) break;
-      merged.push_back(function.append(preheader, Op::Phi, phi->ty));
-    }
-    for (Block* pred : outside) {
-      auto edge = std::ranges::find(header->preds, pred) - header->preds.begin();
-      std::vector<Instr*> values;
-      for (size_t i = 0; i < merged.size(); ++i) values.push_back(header->instrs[i]->args[edge]);
-      size_t next = 0;
-      redirect(pred, header, preheader, [&](const Instr*) { return values[next++]; });
-    }
-    function.append(preheader, Op::Jump, ir::Ty::Void);
-    connect(preheader, header);
-    for (size_t i = 0; i < merged.size(); ++i) header->instrs[i]->args.push_back(merged[i]);
-  }
-  function.removeUnreachable();
-}
 
 // Whether running it is harmless even if the program would not have got there. Checks
 // can have been removed because of a branch, so the operands must prove it.
@@ -68,7 +37,10 @@ bool canRunEarly(const Instr& instr, const Block* preheader, const Nulls& nulls)
     // would be moved next. Its check has to come first.
     case Op::GlobalGet: return instr.ty != ir::Ty::Ref;
     // Harmless itself, but reading the string would be next.
-    case Op::ByteString: return instr.args[0]->isConst() || instr.args[0]->op == Op::CheckChar;
+    case Op::ByteString: {
+      const Instr& byte = *instr.args[0];
+      return byte.isConst() ? 0 <= byte.imm && byte.imm <= 255 : byte.op == Op::CheckChar;
+    }
     // Only the match in front of them tells that the enum is this variant.
     case Op::EnumGet:
     case Op::Payload: return false;

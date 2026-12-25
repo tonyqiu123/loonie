@@ -9,4 +9,7 @@ namespace loonie::opt {
 // joins blocks that always follow each other, and skips blocks that only jump on.
 void simplifyCfg(ir::Function& function);
 
+// Gives every loop a block in front of it that goes nowhere else.
+void addPreheaders(ir::Function& function);
+
 }  // namespace loonie::opt

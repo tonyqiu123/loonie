@@ -117,6 +117,21 @@ void redirect(Block* from, Block* to, Block* target,
   }
 }
 
+Block* splitEdge(Function& function, Block* from, Block* to) {
+  auto edge = std::ranges::find(to->preds, from) - to->preds.begin();
+  std::vector<Instr*> values;
+  for (Instr* phi : to->instrs) {
+    if (phi->op != Op::Phi) break;
+    values.push_back(phi->args[edge]);
+  }
+  Block* between = function.addBlock();
+  redirect(from, to, between, [](const Instr*) { return nullptr; });
+  function.append(between, Op::Jump, Ty::Void);
+  connect(between, to);
+  for (size_t i = 0; i < values.size(); ++i) to->instrs[i]->args.push_back(values[i]);
+  return between;
+}
+
 void branchToJump(Block* block, size_t taken) {
   disconnect(block, block->succs[1 - taken]);
   Instr* branch = block->terminator();

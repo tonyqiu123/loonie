@@ -311,18 +311,7 @@ class Builder {
     for (Block* from : variable_.blocks) {
       for (Block* to : std::vector(from->succs)) {
         if (variable_.isInLoop(to)) continue;
-        auto edge = std::ranges::find(to->preds, from) - to->preds.begin();
-        std::vector<Instr*> values;
-        for (Instr* phi : to->instrs) {
-          if (phi->op != Op::Phi) break;
-          values.push_back(phi->args[edge]);
-        }
-        Block* between = function_.addBlock();
-        redirect(from, to, between, [](const Instr*) { return nullptr; });
-        function_.append(between, Op::Jump, Ty::Void);
-        connect(between, to);
-        for (size_t i = 0; i < values.size(); ++i) to->instrs[i]->args.push_back(values[i]);
-        exits.push_back({between, variable_.atEnd(from)});
+        exits.push_back({splitEdge(function_, from, to), variable_.atEnd(from)});
       }
     }
     return exits;

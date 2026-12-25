@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "ir/dominators.h"
+#include "ir/loops.h"
 #include "opt/rewrite.h"
 
 namespace loonie::opt {
@@ -96,6 +98,37 @@ void simplifyCfg(ir::Function& function) {
     }
     function.removeUnreachable();
   }
+}
+
+void addPreheaders(ir::Function& function) {
+  ir::Dominators dominators(function);
+  ir::Loops loops(function, dominators);
+  for (const auto& loop : loops.all()) {
+    Block* header = loop->header;
+    std::vector<Block*> outside;
+    for (Block* pred : header->preds) {
+      if (!loops.contains(loop.get(), pred)) outside.push_back(pred);
+    }
+    if (outside.size() == 1 && outside[0]->succs.size() == 1) continue;
+
+    Block* preheader = function.addBlock();
+    std::vector<Instr*> merged;  // one for each phi of the header
+    for (Instr* phi : header->instrs) {
+      if (phi->op != Op::Phi) break;
+      merged.push_back(function.append(preheader, Op::Phi, phi->ty));
+    }
+    for (Block* pred : outside) {
+      auto edge = std::ranges::find(header->preds, pred) - header->preds.begin();
+      std::vector<Instr*> values;
+      for (size_t i = 0; i < merged.size(); ++i) values.push_back(header->instrs[i]->args[edge]);
+      size_t next = 0;
+      redirect(pred, header, preheader, [&](const Instr*) { return values[next++]; });
+    }
+    function.append(preheader, Op::Jump, ir::Ty::Void);
+    connect(preheader, header);
+    for (size_t i = 0; i < merged.size(); ++i) header->instrs[i]->args.push_back(merged[i]);
+  }
+  function.removeUnreachable();
 }
 
 }  // namespace loonie::opt

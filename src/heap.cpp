@@ -455,8 +455,11 @@ void Heap::push(ArrayObject* array, Value value) {
   array->set(array->size++, value);
 }
 
-void Heap::grow(ArrayObject* array) {
-  size_t capacity = std::max<size_t>(4, array->capacity * 2);
+void Heap::grow(ArrayObject* array, int64_t expected) {
+  // Whoever expects them can be wrong, so that is worth only so much memory.
+  constexpr int64_t kMostBytesAhead = 4096;
+  int64_t ahead = std::clamp<int64_t>(expected, 1, kMostBytesAhead / array->itemSize());
+  size_t capacity = std::max({int64_t{4}, array->capacity * 2, array->size + ahead});
   prepare(capacity * array->itemSize());  // the old items may stay until the next collection
   setCapacity(array, capacity);
 }

@@ -416,6 +416,24 @@ TEST(checks_that_have_to_stay) {
   }
 }
 
+// From where the loop begins, nothing reads the length from memory. It goes back there behind the
+// loop, and before the array grows.
+TEST(lengths_stay_in_registers) {
+  auto lengthsIn = [](const std::string& body) {
+    std::string dump = dumpAfter({"array-lengths"},
+        "fn f(xs: [int], ys: [int], n: int) -> int { let zs: [int] = []; let sum = 0; " + body +
+        " return sum; }");
+    return count(dump.substr(dump.find("= phi ")), "array.len ");
+  };
+  CHECK_EQ(lengthsIn("for i in 0..n { push(zs, i); }"), 0u);
+  CHECK_EQ(lengthsIn("for i in 0..n { push(xs, i); }"), 0u);
+  CHECK_EQ(lengthsIn("for i in 0..n { if i % 3 == 0 { push(zs, i); } sum += len(xs); }"), 0u);
+  // These can be the same array.
+  CHECK(lengthsIn("for i in 0..n { push(xs, i); sum += len(ys); }") > 0);
+  // The function can change it.
+  CHECK(lengthsIn("for i in 0..n { push(xs, i); f(xs, ys, 1); sum += len(xs); }") > 0);
+}
+
 namespace {
 // A second version of the loop would have more of everything.
 const native::BuildOptions kNoVectors{.passes = {.disabled = {"vector-loops"}}};
