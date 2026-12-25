@@ -2,27 +2,42 @@ name: Benchmarks
 
 # Started by hand, with `gh workflow run bench.yml`. The runners are virtual machines
 # that share their hardware, so compare the columns with each other and not with numbers
-# from another machine.
+# from another machine. GitHub picks the processor, so several machines show several of them.
 on:
   workflow_dispatch:
     inputs:
       before:
         description: An older commit to compare with, on the same machine
+      machines:
+        description: How many machines of each architecture
+        type: number
+        default: 1
       passes:
-        description: Measure each pass of the native optimizer, too
+        description: Measure each pass of the native optimizer, too, on the first machine of each
         type: boolean
 
 jobs:
+  count:
+    name: Number the machines
+    runs-on: ubuntu-24.04
+    outputs:
+      numbers: ${{ steps.count.outputs.numbers }}
+    steps:
+      - id: count
+        env:
+          MACHINES: ${{ inputs.machines }}
+        run: echo "numbers=$(seq "$MACHINES" | jq -cs .)" >> "$GITHUB_OUTPUT"
+
   bench:
-    name: ${{ matrix.arch }}
-    runs-on: ${{ matrix.os }}
+    needs: count
+    name: ${{ matrix.arch }}, ${{ matrix.number }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { arch: x86-64, os: ubuntu-24.04 }
-          - { arch: arm64, os: ubuntu-24.04-arm }
+        arch: [x86-64, arm64]
+        number: ${{ fromJSON(needs.count.outputs.numbers) }}
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
@@ -58,7 +73,7 @@ jobs:
           | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Leave out one pass at a time
-        if: inputs.passes
+        if: inputs.passes && matrix.number == 1
         shell: bash
         run: >
           python3 bench/passes.py --json bench-passes-${{ matrix.arch }}.json
@@ -66,5 +81,5 @@ jobs:
 
       - uses: actions/upload-artifact@v5
         with:
-          name: bench-${{ matrix.arch }}
+          name: bench-${{ matrix.arch }}-${{ matrix.number }}
           path: bench-*.json
