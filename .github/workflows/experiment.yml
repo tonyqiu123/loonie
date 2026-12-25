@@ -1,7 +1,7 @@
 name: Experiment
-on: { push: { branches: [native/experiment-known] } }
+on: { push: { branches: [native/experiment-behind] } }
 jobs:
-  known:
+  behind:
     strategy:
       fail-fast: false
       matrix:
@@ -11,7 +11,7 @@ jobs:
           - { os: ubuntu-24.04, copy: 3 }
           - { os: ubuntu-24.04, copy: 4 }
           - { os: ubuntu-24.04-arm, copy: 1 }
-    name: known (${{ matrix.os }}, ${{ matrix.copy }})
+    name: behind (${{ matrix.os }}, ${{ matrix.copy }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     env: { CXX: clang++ }
@@ -20,10 +20,16 @@ jobs:
         with: { fetch-depth: 0 }
       - run: |
           sudo apt-get update -q; sudo apt-get install -qy strace
-          for v in alone:b68e465 known:cb07ff2; do
+          for v in alone:b68e465 some:b68e465 cells:b68e465; do
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
+            if [ $name = some ]; then sed -i 's/kMostBytesBehind = 4096/kMostBytesBehind = 1024/' some/src/heap.h; fi
+            if [ $name = cells ]; then sed -i 's/kMostBytesBehind = 4096/kMostBytesBehind = 480/' cells/src/heap.h; fi
+            grep kMostBytesBehind $name/src/heap.h | sed 's/^/RESULT /'
             cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
           done
           cp alone/bench/sieve.loonie exp/bench_sieve.loonie; cp alone/bench/sieve.c exp/bench_sieve.c
-          STEP=8 python3 exp/compare.py alone known 2>&1 | sed 's/^/RESULT /'
+          STEP=8 python3 exp/compare.py --all --only=matrix,bench_matrix,medium,lisp,json,chess,raytracer,compiler,ten_,int_t,push_,keywords,digits alone some cells 2>&1 | sed 's/^/RESULT /'
+          python3 exp/first_limit.py alone some cells
+          for name in alone some cells; do cmake --build $name/build -j4 --target loonie_runtime | tail -1; done
+          python3 exp/phases.py alone some cells 2>&1 | sed 's/^/RESULT phases /'
