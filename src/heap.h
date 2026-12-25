@@ -220,10 +220,14 @@ class Heap {
   static constexpr int64_t kSmallestBuffer = 64;
 
   // In front of every large object.
-  struct alignas(16) LargeHeader {
+  // The items of a long array come 8 bytes after the start of their object. With 24 bytes in front
+  // of it, they start at a multiple of 16. So no pair of floats that is loaded at once lies in two
+  // cache lines. For short arrays the space would cost more than that gains.
+  struct LargeHeader {
     size_t bytes;
     uint32_t index;  // in large_
     bool isMarked;
+    uint64_t unused;
     Object* object() { return reinterpret_cast<Object*>(this + 1); }
     static LargeHeader* of(Object* object) { return reinterpret_cast<LargeHeader*>(object) - 1; }
   };

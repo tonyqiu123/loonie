@@ -556,7 +556,7 @@ needed. `--gc-stress` collects at every chance and would expose a mistake here.
 
 **24. Why does marking use a work list?**
 Recursion would use one C++ stack frame per object in a chain, so a linked list with a
-million nodes could crash the VM. The work list ([`pending_` src/heap.h:261](../src/heap.h#L261))
+million nodes could crash the VM. The work list ([`pending_` src/heap.h:265](../src/heap.h#L265))
 is on the heap and can grow. A unit test marks a chain of 300,000 cells.
 
 ## Closures and calls

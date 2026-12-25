@@ -330,6 +330,21 @@ TEST(heap_gives_large_objects_memory_of_their_own) {
   CHECK_EQ(f.heap.stats().bytes, 0u);
 }
 
+TEST(heap_aligns_the_items_of_long_arrays) {
+  Fixture f;
+  ArrayObject* array = f.heap.newArray(ItemKind::Word);
+  f.roots.push_back(array);
+  int large = 0;
+  bool aligned = true;
+  for (int i = 0; i < 100000; ++i) {
+    f.heap.push(array, Value::ofInt(i));
+    if (ItemsObject::of(array->items)->place != Object::Place::Large) continue;
+    ++large;
+    aligned &= reinterpret_cast<uintptr_t>(array->items) % 16 == 0;
+  }
+  CHECK(large > 99000 && aligned);
+}
+
 TEST(heap_reports_a_full_heap) {
   std::vector<Object*> roots;
   Heap heap{[&] {
