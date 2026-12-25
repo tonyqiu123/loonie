@@ -957,9 +957,10 @@ gave 1.09 and another one 1.29.
 Both compilers do four rounds of the inner loop at once, on x86-64 even with the same 13 instructions.
 To see what the loop itself costs, let the program compute more products and count only the time outside
 of the operating system. On the Xeons 6973P-C and 6975P-C, each one more takes 1.01 to 1.03 times as
-long as in C, and 1.01 on a Neoverse V3, but 1.05 on an N2. On an EPYC 7763 it depends on where the
-loop is in memory: 1.03 at two places, and 1.21 to 1.24 at two others. Starting such loops at a
-multiple of 32 bytes helped there and nowhere else, so the compiler does not do it.
+long as in C, and 1.01 on a Neoverse V3, but 1.05 on an N2. On an EPYC 7763 it depended on where the
+loop is in memory: 1.03 at two places, and 1.21 to 1.24 at two others. The compiler chooses the place
+now (question 53). In v0.8.0, `matrix` took 15.5 to 15.7 ms at five of eight places there and 18.3 ms at
+the other three. Now it takes 15.5 to 15.6 ms at all of them.
 
 On an EPYC 9V74 the loss is the way to the items. A row in C is a pointer to numbers, and in Loonie a
 pointer to an object that has the pointer to the numbers. The C program with such objects takes 1.08
@@ -977,8 +978,8 @@ program runs on a second thread, whose memory glibc extended in tiny steps, with
 `matrix`. Now all threads share one pool ([`int main`
 src/runtime/runtime.cpp:70](../src/runtime/runtime.cpp#L70)), and there are 7. `matrix` takes 4 to 6%
 less time, and a program that prints one number 36 to 46% less. The price is a file of 450 KB instead
-of 230. On the EPYC 7763, `matrix` takes 7 to 8% longer than in v0.7.1 all the same: `loonie build` now
-puts the loop at a worse place there. On average over eight places, it is faster on that processor, too.
+of 230. On the EPYC 7763, `matrix` took 7 to 8% longer than in v0.7.1 all the same, because `loonie build` put
+the loop at one of the bad places. On average over eight places, v0.8.0 was faster there, too.
 
 On arm64, Loonie stored the four floats with two instructions. One that stores both halves made
 `matrix` 18% faster on a Neoverse V3, but only 2% on an N2 ([`bool emitJoined`
