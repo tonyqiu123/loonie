@@ -1,29 +1,19 @@
 name: Experiment
-on: { push: { branches: [native/experiment-loops] } }
+on: { push: { branches: [native/experiment-fillers] } }
 jobs:
-  loops:
+  fillers:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04]
         copy: [1, 2, 3, 4, 5, 6, 7, 8]
-        include:
-          - { os: ubuntu-24.04-arm, copy: 1 }
-          - { os: ubuntu-24.04-arm, copy: 2 }
-    name: loops (${{ matrix.os }}, ${{ matrix.copy }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 200
+    name: fillers (${{ matrix.copy }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     env: { CXX: clang++ }
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          for v in new:bd9687f final:bbc9271; do
-            name=${v%%:*}
-            git worktree add -q --detach $name ${v##*:}
-            cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
-          done
-          cp new/bench/sieve.loonie exp/bench_sieve.loonie
-          python3 exp/build_cost.py new final 2>&1 | sed -u 's/^/RESULT build /'
-          if [ $(uname -m) = x86_64 ]; then python3 final/tests/x64_places.py final/build/loonie exp/*.loonie final/examples/*.loonie final/selfhost/main.loonie 2>&1 | sed -u 's/^/RESULT /'; fi
-          STEP=8 python3 exp/compare.py --all new final 2>&1 | sed -u 's/^/RESULT /'
+          git worktree add -q --detach new bd9687f
+          cmake -S new -B new/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build new/build -j4 --target loonie loonie_runtime | tail -1; test -x new/build/loonie
+          python3 exp/fillers.py new 2>&1 | sed -u 's/^/RESULT /'
