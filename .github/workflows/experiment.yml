@@ -9,19 +9,20 @@ jobs:
           - { os: ubuntu-24.04, copy: 1 }
           - { os: ubuntu-24.04, copy: 2 }
           - { os: ubuntu-24.04, copy: 3 }
-          - { os: ubuntu-24.04, copy: 4 }
           - { os: ubuntu-24.04-arm, copy: 1 }
           - { os: ubuntu-24.04-arm, copy: 2 }
+          - { os: ubuntu-24.04-arm, copy: 3 }
     name: start (${{ matrix.os }}, ${{ matrix.copy }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 90
     env: { CXX: clang++ }
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          sudo apt-get install -qy strace > /dev/null
+          sudo apt-get update -q; sudo apt-get install -qy strace linux-tools-common linux-tools-$(uname -r) || sudo apt-get install -qy strace linux-tools-azure; sudo sysctl -w kernel.perf_event_paranoid=-1
           git worktree add -q old v0.7.0
           git worktree add -q new origin/native/startup
           for v in old new; do cmake -S $v -B $v/build > /dev/null; cmake --build $v/build -j4 --target loonie loonie_runtime | tail -1; done
-          python3 exp/fixed_cost.py old new 2>&1 | sed 's/^/RESULT /'
+          python3 exp/build_time.py old new 2>&1 | sed 's/^/RESULT /'
+          python3 exp/compare.py --all old new 2>&1 | sed 's/^/RESULT /'

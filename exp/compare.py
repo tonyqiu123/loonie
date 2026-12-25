@@ -1,6 +1,6 @@
 """Compares compilers without the luck of the place: every program of each one is built at four
 places in memory. The change is that of the means of the four medians. Also counts instructions."""
-import json, os, pathlib, re, statistics, subprocess, sys
+import importlib.util, json, os, pathlib, re, statistics, subprocess, sys
 measure_all = "--all" in sys.argv  # also where only the runtime library differs
 only = [a[7:].split(",") for a in sys.argv if a.startswith("--only=")]  # starts of names
 versions = [a for a in sys.argv[1:] if not a.startswith("--")]  # the first one is the base
@@ -18,6 +18,13 @@ def assembly(version, source):
         if numbers:
             text += "\n  .section .rodata\n  .p2align 3\n" + "".join(f".Lnumber_{i}:\n  .quad {n}\n" for i, n in enumerate(numbers))
     return text
+def link(version, file):
+    """As `loonie build` of this version does it."""
+    compiler = version.partition("@")[0]
+    spec = importlib.util.spec_from_file_location("places", f"{compiler}/bench/places.py")
+    places = importlib.util.module_from_spec(spec); spec.loader.exec_module(places)
+    command = places.link_loonie(f"{compiler}/build/loonie")
+    subprocess.run([word.format(assembly=file + ".s", output=file) for word in command], check=True)
 def run(command):
     child = subprocess.Popen(command, stdout=subprocess.PIPE)
     out = child.stdout.read()
@@ -44,7 +51,7 @@ for name, (source, arguments) in programs.items():
         for place in PLACES:
             file = f"{name}-{version}-{place}"
             open(file + ".s", "w").write(FUNCTION.sub(f"  .p2align 6\n  .space {place}\n", text))
-            subprocess.run(["clang++", file + ".s", f"{version.partition('@')[0]}/build/libloonie_runtime.a", "-o", file, "-pthread"], check=True)
+            link(version, file)
             commands[version, place] = ["./" + file, *arguments]
         sizes[version] = int(subprocess.run(["size", f"{name}-{version}-0"], capture_output=True, text=True).stdout.split("\n")[1].split()[0])
     if len(set(texts.values())) == 1 and not measure_all:
