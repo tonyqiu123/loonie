@@ -4,6 +4,7 @@
 #include <format>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -25,6 +26,11 @@
 // Longer straight loops should not need one line more than they have to. For those with several
 // ways or calls, no place was good on every processor, and they start more often, so what is put
 // in front of them costs more.
+//
+// To move a loop, something has to stand in front of it, and to run that takes time as well. On an
+// EPYC 9V74, a program that runs its loop only once per call took 14 to 18% longer with 12 bytes of
+// it, and a jump over them was no better. So it goes behind an unconditional jump if there is one,
+// where nobody runs it. A fast loop often has one, from a condition that sends it to the old loop.
 
 namespace loonie::native {
 namespace {
@@ -86,7 +92,12 @@ bool isLong(const std::vector<ir::Line>& lines, size_t jump) {
   return true;
 }
 
-std::vector<std::string> directivesFor(const std::vector<ir::Line>& lines, const Loop& loop) {
+// Where in a line a loop should start, counted from 0.
+struct Window {
+  int first, last;
+};
+
+std::optional<Window> goodStarts(const std::vector<ir::Line>& lines, const Loop& loop) {
   int bytes = 0;
   bool isStraight = true;
   for (size_t i = loop.first + 1; i <= loop.last; ++i) {
@@ -97,15 +108,49 @@ std::vector<std::string> directivesFor(const std::vector<ir::Line>& lines, const
     bytes += lengthOf(lines[i].text);
     if (isJump(lines[i]) && i != loop.last && isLong(lines, i)) bytes += kLongJumpBytes;
   }
-  if (bytes > kLineBytes && !isStraight) return {};
+  if (bytes > kLineBytes && !isStraight) return std::nullopt;
   if (bytes > kLineBytes && bytes <= 2 * kLineBytes - kGoodStart) {
-    return {"  .p2align 6", "  nop", "  .p2align 4"};
+    return Window{kGoodStart, 2 * kLineBytes - bytes};
   }
-  // To the next line, if the loop would end in one more than it has to. That is so if fewer bytes
-  // are left in this one than the loop has in its last.
   int inLastLine = (bytes - 1) % kLineBytes + 1;
-  if (inLastLine == 1) return {};
-  return {std::format("  .p2align 6,,{}", inLastLine - 1)};
+  if (inLastLine == 1) return std::nullopt;  // any start is as good
+  return Window{0, kLineBytes - inLastLine};
+}
+
+// A place in front of a loop that nothing falls through to.
+struct Gap {
+  size_t line;  // the first one behind it
+  int bytes;    // from there to the loop
+};
+
+std::optional<Gap> findGap(const std::vector<ir::Line>& lines, const Loop& loop) {
+  int bytes = 0;
+  for (size_t i = loop.first; i-- > 0;) {
+    std::string_view text = lines[i].text;
+    if (text.starts_with("  jmp ") || text == "  ret" || text == "  ud2") return Gap{i + 1, bytes};
+    if (isJump(lines[i]) || text.starts_with("  .")) break;
+    if (!isLabel(lines[i])) bytes += lengthOf(text);
+  }
+  return std::nullopt;
+}
+
+// Directives for a gap `bytes` in front of a loop.
+std::vector<std::string> fillGap(int bytes, Window good) {
+  int start = bytes % kLineBytes;  // if the code behind the gap starts with a line
+  if (start < good.first || start > good.last) {
+    int more = (good.first - start + kLineBytes) % kLineBytes;
+    return {"  .p2align 6", std::format("  .space {}, 0x90", more)};
+  }
+  // The assembler can leave it as it is, if the loop cannot start too late then.
+  int most = good.first == 0 ? bytes + kLineBytes - good.last - 1 : kLineBytes;
+  if (most >= kLineBytes) return {"  .p2align 6"};
+  return {std::format("  .p2align 6,,{}", most)};
+}
+
+// Directives for right in front of the loop. The processor has to run what they put there.
+std::vector<std::string> fillInFront(Window good) {
+  if (good.first == kGoodStart) return {"  .p2align 6", "  nop", "  .p2align 4"};
+  return {std::format("  .p2align 6,,{}", kLineBytes - good.last - 1)};
 }
 
 }  // namespace
@@ -114,14 +159,18 @@ void placeLoops(std::vector<ir::Line>& lines) {
   std::vector<Loop> loops = findInnerLoops(lines);
   // From the back, so that the others stay where they are.
   for (auto loop = loops.rbegin(); loop != loops.rend(); ++loop) {
-    // They belong to the same place in the program as the first instruction.
-    ir::Line line = *std::find_if_not(lines.begin() + loop->first, lines.end(), isLabel);
+    std::optional<Window> good = goodStarts(lines, *loop);
+    if (!good) continue;
+    std::optional<Gap> gap = findGap(lines, *loop);
+    auto place = lines.begin() + (gap ? gap->line : loop->first);
+    // They belong to the same place in the program as the next instruction.
+    ir::Line line = *std::find_if_not(place, lines.end(), isLabel);
     std::vector<ir::Line> directives;
-    for (std::string& text : directivesFor(lines, *loop)) {
+    for (std::string& text : gap ? fillGap(gap->bytes, *good) : fillInFront(*good)) {
       line.text = std::move(text);
       directives.push_back(line);
     }
-    lines.insert(lines.begin() + loop->first, directives.begin(), directives.end());
+    lines.insert(place, directives.begin(), directives.end());
   }
 }
 
