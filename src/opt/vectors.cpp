@@ -24,10 +24,16 @@ using ir::Ty;
 // processor still works on the first, and there are fewer jumps.
 constexpr int kPairs = 2;
 constexpr int64_t kRounds = 2 * kPairs;  // of the old loop, for one of the fast loop
-constexpr size_t kLongest = 80;  // instructions in the loop
+constexpr size_t kLongest = 80;          // instructions in the loop
 
-bool isFloatWork(const Instr& instr) {
+// What pairs can do as well. No processor has a multiplication for two ints of 64 bits.
+bool isWorkForPairs(const Instr& instr) {
   switch (instr.op) {
+    case Op::Add:
+    case Op::Sub:
+    case Op::And:
+    case Op::Or:
+    case Op::Xor: return instr.ty == Ty::I64;
     case Op::FAdd:
     case Op::FSub:
     case Op::FMul:
@@ -38,10 +44,27 @@ bool isFloatWork(const Instr& instr) {
   }
 }
 
-bool isFloatLoad(const Instr& instr) { return instr.op == Op::ItemGet && instr.ty == Ty::F64; }
-bool isFloatStore(const Instr& instr) {
-  return instr.op == Op::ItemSet && instr.args[3]->ty == Ty::F64;
+// Of a float or an int. A char or a bool takes only one byte.
+bool isNumber(const Instr& access, Ty ty) {
+  return ty == Ty::F64 || (ty == Ty::I64 && access.type->itemKind() == ItemKind::Word);
 }
+bool isLoad(const Instr& instr) { return instr.op == Op::ItemGet && isNumber(instr, instr.ty); }
+bool isStore(const Instr& instr) {
+  return instr.op == Op::ItemSet && isNumber(instr, instr.args[3]->ty);
+}
+Ty pairOf(Ty ty) { return ty == Ty::F64 ? Ty::F64x2 : Ty::I64x2; }
+
+// An int that each round adds something to. Floats are not added up in another order, because
+// each addition rounds.
+struct Sum {
+  Instr* phi;
+  struct Part {
+    Instr* value;
+    bool isNegative;
+  };
+  std::vector<Part> parts;  // of what one round adds
+  Instr* last;              // with all parts so far
+};
 
 // A loop of one block, and what the fast version of it needs to know.
 class Candidate {
@@ -52,10 +75,20 @@ class Candidate {
   bool fits(Facts& facts) {
     if (body_->instrs.size() > kLongest) return false;
     if (loop.end->block == body_ && !loop.end->isConst()) return false;
+    for (const Instr* instr : body_->instrs) {
+      for (const Instr* arg : instr->args) ++uses_[arg];
+    }
     for (Instr* instr : body_->instrs) {
       if (!classify(instr)) return false;
     }
-    if (stores_.empty() || !findOverlaps()) return false;
+    if (std::ranges::none_of(work, [](auto* instr) { return isLoad(*instr) || isStore(*instr); })) {
+      return false;
+    }
+    size_t back = body_->preds[0] == body_ ? 0 : 1;
+    for (const Sum& sum : sums) {
+      if (sum.parts.empty() || sum.phi->args[back] != sum.last) return false;
+    }
+    if ((stores_.empty() && sums.empty()) || !findOverlaps()) return false;
     // All questions come before the first change.
     loop.learnLimits(facts);
     for (const Instr* instr : early) {
@@ -74,6 +107,7 @@ class Candidate {
   CountedLoop loop;
   std::vector<Instr*> early;                  // gives the same in every round
   std::vector<Instr*> work;                   // what the fast loop does with pairs
+  std::vector<Sum> sums;
   std::vector<IndexCheck> checks;             // of indexes that change
   std::set<const Instr*> neverNegative;       // indexes that `early` checks
   std::set<std::pair<Instr*, Instr*>> apart;  // arrays that must not be the same
@@ -85,12 +119,15 @@ class Candidate {
       offsets_[instr] = 0;
       return true;
     }
-    if (instr->op == Op::Phi) return false;  // a value from the round before
+    if (instr->op == Op::Phi) {  // a value from the round before
+      sums.push_back({instr, {}, instr});
+      return instr->ty == Ty::I64;
+    }
     if (instr == body_->terminator() || instr == body_->terminator()->args[0]) return true;
     if (canRunEarly(*instr)) {
       isEarly_.insert(instr);
       early.push_back(instr);
-      if (isFloatLoad(*instr)) loads_.push_back(instr);
+      if (isLoad(*instr)) loads_.push_back(instr);
       return true;
     }
     if (auto offset = offsetFromCounter(*instr, offsets_)) {
@@ -104,13 +141,14 @@ class Candidate {
       checks.push_back({instr->args[1], *offset});
       return true;
     }
-    if (isFloatLoad(*instr) || isFloatStore(*instr)) {
+    if (addToSum(instr)) return true;
+    if (isLoad(*instr) || isStore(*instr)) {
       if (!isSteady(instr->args[0]) || !isSteady(instr->args[1])) return false;
       if (!offsetOf(instr->args[2])) return false;
-      if (instr->op == Op::ItemSet && !isFloatOfLoop(instr->args[3])) return false;
+      if (instr->op == Op::ItemSet && !isPairOrSteady(instr->args[3])) return false;
       (instr->op == Op::ItemSet ? stores_ : loads_).push_back(instr);
-    } else if (isFloatWork(*instr)) {
-      if (!std::ranges::all_of(instr->args, [&](auto* arg) { return isFloatOfLoop(arg); })) {
+    } else if (isWorkForPairs(*instr)) {
+      if (!std::ranges::all_of(instr->args, [&](auto* arg) { return isPairOrSteady(arg); })) {
         return false;
       }
     } else if (instr->op != Op::IntToFloat || !offsetOf(instr->args[0])) {
@@ -124,8 +162,24 @@ class Candidate {
   bool isSteady(const Instr* instr) const {
     return instr->block != body_ || isEarly_.contains(instr);
   }
-  bool isFloatOfLoop(const Instr* instr) const {
+  bool isPairOrSteady(const Instr* instr) const {
     return isSteady(instr) || isWork_.contains(instr);
+  }
+
+  // Whether this adds something to a sum that nothing else in the loop looks at.
+  bool addToSum(Instr* instr) {
+    if (instr->op != Op::Add && instr->op != Op::Sub) return false;
+    for (Sum& sum : sums) {
+      if (instr->args[0] != sum.last && instr->args[1] != sum.last) continue;
+      bool isFirst = instr->args[0] == sum.last;
+      Instr* value = instr->args[isFirst ? 1 : 0];
+      if (uses_[sum.last] != 1 || !isPairOrSteady(value)) return false;
+      if (instr->op == Op::Sub && !isFirst) return false;
+      sum.parts.push_back({value, instr->op == Op::Sub});
+      sum.last = instr;
+      return true;
+    }
+    return false;
   }
 
   // Whether it can run once, in front of the fast loop, although the checks of the changing
@@ -144,11 +198,11 @@ class Candidate {
       case Op::ItemGet:
         if (instr.args[2]->op != Op::CheckIndex) return false;
         // What if the loop writes to the same item? See findOverlaps().
-        if (isFloatLoad(instr)) return true;
+        if (isLoad(instr)) return true;
         break;
       case Op::ArrayLen:
       case Op::ArrayData: break;
-      default: return isFloatWork(instr);
+      default: return isWorkForPairs(instr);
     }
     int kind = kinds_.of(instr);
     return std::ranges::none_of(body_->instrs, [&](const Instr* other) {
@@ -178,12 +232,13 @@ class Candidate {
   std::unordered_map<const Instr*, int64_t> offsets_;
   std::set<const Instr*> isEarly_, isWork_;
   std::vector<Instr*> loads_, stores_;
+  std::unordered_map<const Instr*, int> uses_;  // in the loop
 };
 
 class Writer {
  public:
   Writer(ir::Function& function, const Candidate& old)
-      : old_(old), fast_(function, old.loop) {}
+      : old_(old), fast_(function, old.loop, phisOf(old.sums)) {}
 
   void run() {
     for (const Instr* instr : old_.early) runEarly(*instr);
@@ -200,10 +255,33 @@ class Writer {
     for (const Instr* instr : old_.work) {
       for (int pair = 0; pair < kPairs; ++pair) join(*instr, pair);
     }
-    fast_.end({});
+    std::vector<Instr*> totals;
+    for (size_t i = 0; i < old_.sums.size(); ++i) totals.push_back(add(old_.sums[i], i));
+    fast_.end(totals);
   }
 
  private:
+  static std::vector<Instr*> phisOf(const std::vector<Sum>& sums) {
+    std::vector<Instr*> phis;
+    for (const Sum& sum : sums) phis.push_back(sum.phi);
+    return phis;
+  }
+
+  // The sum after all rounds of the fast loop.
+  Instr* add(const Sum& sum, size_t index) {
+    Block* body = fast_.body();
+    Instr* total = fast_.other(index);
+    for (auto [value, isNegative] : sum.parts) {
+      Instr* both = joined(value, 0);
+      for (int pair = 1; pair < kPairs; ++pair) {
+        both = fast_.emit(body, Op::Add, Ty::I64x2, {both, joined(value, pair)}, *sum.phi);
+      }
+      Instr* one = fast_.emit(body, Op::AddHalves, Ty::I64, {both}, *sum.phi);
+      total = fast_.emit(body, isNegative ? Op::Sub : Op::Add, Ty::I64, {total, one}, *sum.phi);
+    }
+    return total;
+  }
+
   // What gives the same in every round.
   Instr* steady(Instr* instr) const {
     auto found = steady_.find(instr);
@@ -247,7 +325,7 @@ class Writer {
     } else {
       for (Instr* arg : instr.args) args.push_back(joined(arg, pair));
     }
-    Ty ty = instr.op == Op::ItemSet ? Ty::Void : Ty::F64x2;
+    Ty ty = instr.op == Op::ItemSet ? Ty::Void : pairOf(instr.ty);
     Instr* both = fast_.emit(fast_.body(), instr.op, ty, std::move(args), instr);
     both->type = instr.type;
     pairs_[pair][&instr] = both;
@@ -270,7 +348,7 @@ class Writer {
     Instr*& same = twice_[value];
     if (!same) {
       Instr* single = steady(value);
-      same = fast_.emit(fast_.front(), Op::Pair, Ty::F64x2, {single, single}, *value);
+      same = fast_.emit(fast_.front(), Op::Pair, pairOf(value->ty), {single, single}, *value);
     }
     return same;
   }

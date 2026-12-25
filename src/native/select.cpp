@@ -237,7 +237,7 @@ class Selector {
       bool isConstant = instr->op == Op::String || instr->op == Op::ByteString ||
                         instr->op == Op::StaticClosure || instr->op == Op::EmptyVariant;
       bool isRef = instr->ty == Ty::Ref && !isConstant;
-      bool isPair = instr->ty == Ty::F64x2 || instr->ty == Ty::Bytes;
+      bool isPair = ir::isPair(instr->ty) || instr->ty == Ty::Bytes;
       found->second = out_.newRegister(instr->ty == Ty::F64, isRef, isPair);
     }
     return found->second;
@@ -310,7 +310,7 @@ class Selector {
                       user->op == Op::StringByte || user->op == Op::BytesGet;
       if (!isAccess) return false;
       bool isStore = user->op == Op::ItemSet;
-      bool isPair = (isStore ? user->args[3]->ty : user->ty) == Ty::F64x2;
+      bool isPair = ir::isPair(isStore ? user->args[3]->ty : user->ty);
       return user->args[2] == &sum && !(isStore && user->args[3] == &sum) &&
              (isPair || target_.arch == Target::Arch::X64);
     });
@@ -444,13 +444,14 @@ class Selector {
   // --- Instructions ---
 
   void binary(MOp op, const Instr& instr) {
-    if (withInnerOperand(instr, op)) return;
+    bool isPair = ir::isPair(instr.ty);
+    if (!isPair && withInnerOperand(instr, op)) return;
     const Instr* a = instr.args[0];
     const Instr* b = instr.args[1];
     bool swaps = op == MOp::Add || op == MOp::Mul || op == MOp::And || op == MOp::Or ||
                  op == MOp::Xor;
     if (swaps && a->isConst()) std::swap(a, b);
-    MInstr out{.op = op, .def = define(&instr), .a = reg(a), .isPair = instr.ty == Ty::F64x2};
+    MInstr out{.op = op, .def = define(&instr), .a = reg(a), .isPair = isPair};
     if (b->isConst() && target_.fitsImmediate(op, b->imm)) {
       out.imm = b->imm;
     } else {
@@ -494,7 +495,7 @@ class Selector {
 
   void unary(MOp op, const Instr& instr) {
     Reg a = reg(instr.args[0]);
-    emit({.op = op, .def = define(&instr), .a = a, .isPair = instr.ty == Ty::F64x2});
+    emit({.op = op, .def = define(&instr), .a = a, .isPair = ir::isPair(instr.ty)});
   }
 
   void guard(const Instr& instr, Reg a, Cond cond, Reg b, int64_t imm, Fn fail,
@@ -619,7 +620,7 @@ class Selector {
       case Op::ItemGet: {
         bool isByte = instr.op == Op::StringByte || instr.type->itemKind() == ItemKind::Byte;
         MInstr out{.op = isByte ? MOp::LoadByte : MOp::Load, .def = define(&instr),
-                   .isPair = instr.ty == Ty::F64x2};
+                   .isPair = ir::isPair(instr.ty)};
         item(out, instr);
         emit(std::move(out));
         return;
@@ -627,7 +628,7 @@ class Selector {
       case Op::ItemSet: {
         bool isByte = instr.type->itemKind() == ItemKind::Byte;
         MInstr out{.op = isByte ? MOp::StoreByte : MOp::Store,
-                   .isPair = instr.args[3]->ty == Ty::F64x2};
+                   .isPair = ir::isPair(instr.args[3]->ty)};
         item(out, instr);
         content(out, instr.args[3]);
         emit(std::move(out));
@@ -842,7 +843,7 @@ class Selector {
   void load(const Instr& instr, int64_t offset) {
     Reg object = reg(instr.args[0]);
     emit({.op = MOp::Load, .def = define(&instr), .a = object, .imm = offset,
-          .isPair = instr.ty == Ty::F64x2});
+          .isPair = ir::isPair(instr.ty)});
   }
   void store(Reg object, int64_t offset, const Instr* value, MOp op = MOp::Store) {
     MInstr out{.op = op, .a = object, .imm = offset, .isPair = value->ty == Ty::F64x2};

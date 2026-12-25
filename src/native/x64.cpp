@@ -261,8 +261,21 @@ class X64Emitter : public Emitter {
     two(std::format("{}{}", op, instr.isPair ? "pd" : "sd"), instr, operandsSwap);
   }
 
+  void makePair(const MInstr& instr) {
+    if (isFloat(instr.a)) return two("unpcklpd", instr, false);
+    line("movq {}, {}", name(instr.def), name(instr.a));
+    if (instr.a == instr.b) return line("punpcklqdq {0}, {0}", name(instr.def));
+    line("movq {}, {}", name(kFloatHelper), name(instr.b));
+    line("punpcklqdq {}, {}", name(instr.def), name(kFloatHelper));
+  }
+
   void addHalves(const MInstr& instr) {
     move(kFloatHelper, instr.a);
+    if (!isFloat(instr.def)) {
+      line("punpckhqdq {0}, {0}", name(kFloatHelper));
+      line("paddq {}, {}", name(kFloatHelper), name(instr.a));
+      return line("movq {}, {}", name(instr.def), name(kFloatHelper));
+    }
     line("unpckhpd {0}, {0}", name(kFloatHelper));
     move(instr.def, instr.a);
     line("addsd {}, {}", name(instr.def), name(kFloatHelper));
@@ -390,15 +403,15 @@ class X64Emitter : public Emitter {
       case MOp::Move: return move(instr.def, instr.a);
       case MOp::MoveImm: return moveImmediate(instr.def, instr.imm);
       case MOp::Address: return line("lea {}, {}", name(instr.def), staticPlace(instr));
-      case MOp::Add: return add(instr);
-      case MOp::Sub: return two("sub", instr, false);
+      case MOp::Add: return instr.isPair ? two("paddq", instr, true) : add(instr);
+      case MOp::Sub: return two(instr.isPair ? "psubq" : "sub", instr, false);
       case MOp::Mul: return multiply(instr);
       case MOp::Div:
       case MOp::Mod: return divide(instr);
       case MOp::MulHigh: return line("imul {}", name(instr.b));  // rdx:rax = rax * b
-      case MOp::And: return two("and", instr, true);
-      case MOp::Or: return two("or", instr, true);
-      case MOp::Xor: return two("xor", instr, true);
+      case MOp::And: return two(instr.isPair ? "pand" : "and", instr, true);
+      case MOp::Or: return two(instr.isPair ? "por" : "or", instr, true);
+      case MOp::Xor: return two(instr.isPair ? "pxor" : "xor", instr, true);
       case MOp::Shl: return shift("shl", instr);
       case MOp::Sar: return shift("sar", instr);
       case MOp::Shr: return shift("shr", instr);
@@ -412,7 +425,7 @@ class X64Emitter : public Emitter {
       case MOp::FSqrt:
         return line("{} {}, {}", instr.isPair ? "sqrtpd" : "sqrtsd", name(instr.def),
                     name(instr.a));
-      case MOp::Pair: return two("unpcklpd", instr, false);
+      case MOp::Pair: return makePair(instr);
       case MOp::SecondHalf:
         move(instr.def, instr.a);
         return line("unpckhpd {0}, {0}", name(instr.def));

@@ -23,13 +23,13 @@ Signature signature(Op op) {
   switch (op) {
     case Op::Add:
     case Op::Sub:
+    case Op::And:
+    case Op::Or:
+    case Op::Xor: return {"II", 'I'};
     case Op::Mul:
     case Op::Div:
     case Op::Mod:
     case Op::MulHigh:
-    case Op::And:
-    case Op::Or:
-    case Op::Xor:
     case Op::Shl:
     case Op::Sar:
     case Op::Shr: return {"ii", 'i'};
@@ -42,9 +42,7 @@ Signature signature(Op op) {
     case Op::FDiv: return {"FF", 'F'};
     case Op::FNeg:
     case Op::FSqrt: return {"F", 'F'};
-    case Op::Pair: return {"ff", 'p'};
-    case Op::Half:
-    case Op::AddHalves: return {"p", 'f'};
+    case Op::Half: return {"p", 'f'};
     case Op::BytesGet: return {"rii", 'B'};
     case Op::BytesOf: return {"i", 'B'};
     case Op::BytesEq:
@@ -101,12 +99,17 @@ Signature signature(Op op) {
   }
 }
 
+Ty pairOf(Ty ty) {
+  return ty == Ty::F64 ? Ty::F64x2 : ty == Ty::I64 ? Ty::I64x2 : Ty::Void;
+}
+
 bool matches(char code, Ty ty) {
   switch (code) {
     case 'i': return ty == Ty::I64;
     case 'f': return ty == Ty::F64;
     case 'p': return ty == Ty::F64x2;
     case 'F': return ty == Ty::F64 || ty == Ty::F64x2;
+    case 'I': return ty == Ty::I64 || ty == Ty::I64x2;
     case 'B': return ty == Ty::Bytes;
     case 'b': return ty == Ty::Bool;
     case 'r': return ty == Ty::Ref;
@@ -159,7 +162,7 @@ class Verifier {
       if (instr.args.size() != want.args.size()) return fail(block, &instr, "operand count");
       for (size_t i = 0; i < want.args.size(); ++i) {
         Ty ty = instr.args[i]->ty;
-        bool isSame = want.args[i] != 'F' || ty == instr.ty;
+        bool isSame = (want.args[i] != 'F' && want.args[i] != 'I') || ty == instr.ty;
         if (!matches(want.args[i], ty) || !isSame) fail(block, &instr, "operand type");
       }
       if (!matches(want.result, instr.ty)) fail(block, &instr, "result type");
@@ -174,6 +177,17 @@ class Verifier {
         break;
       case Op::Eq:
         if (instr.args.size() != 2 || instr.args[0]->ty != instr.args[1]->ty) {
+          fail(block, &instr, "operand type");
+        }
+        break;
+      case Op::Pair:
+        if (instr.args.size() != 2 || instr.args[0]->ty != instr.args[1]->ty ||
+            instr.ty != pairOf(instr.args[0]->ty)) {
+          fail(block, &instr, "operand type");
+        }
+        break;
+      case Op::AddHalves:
+        if (instr.args.size() != 1 || instr.args[0]->ty != pairOf(instr.ty)) {
           fail(block, &instr, "operand type");
         }
         break;

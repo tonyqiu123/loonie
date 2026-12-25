@@ -1,0 +1,67 @@
+// Compiled code does four rounds of these loops at once. Every length gets its turn, because the
+// last rounds are left to the ordinary loop.
+fn sum(values: [int]) -> int {
+  let total = 100;
+  for value in values { total += value; }
+  return total;
+}
+fn mix(a: [int], b: [int], key: int) -> int {
+  let up = 0;
+  let down = 0;
+  for i in 0..len(a) {
+    up += (a[i] ^ key) - b[i];
+    down = down - (a[i] & 255);
+    up += b[i] | 1;
+  }
+  return up * 31 + down;
+}
+fn differences(values: [int]) -> [int] {
+  let out = [0; len(values)];
+  for i in 1..len(values) { out[i] = values[i] - values[i - 1]; }
+  return out;
+}
+fn addTo(total: [int], values: [int], more: int) {
+  for i in 0..len(total) { total[i] += values[i] + more; }
+}
+
+let largest = 9223372036854775807;
+for n in 0..22 {
+  let a: [int] = [];
+  let b: [int] = [];
+  for i in 0..n {
+    push(a, i * i * 7919 - 1000);
+    push(b, largest - i * 12345);
+  }
+  // The second sum wraps around many times.
+  print(n, sum(a), sum(b), mix(a, b, n * 77));
+  addTo(a, b, n);
+  addTo(b, b, 1);
+  print(differences(a)[n / 2..], sum(b));
+}
+
+// The same array under two names, once shifted by one. Each round needs the one before.
+fn shifted(to: [int], from: [int]) {
+  for i in 1..len(to) { to[i] = from[i - 1] + 1; }
+}
+let line = [5; 19];
+shifted(line, line);
+print(line);
+let other = [5; 19];
+shifted(other, line);
+print(other);
+
+// Chars and bools take one byte each, so their numbers are not neighbours like ints are.
+let letters = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'];
+let codes = 0;
+for letter in letters { codes += int(letter); }
+print(codes);
+
+// A start that is not zero, and a loop that ends before it begins.
+fn part(values: [int], low: int, high: int) -> int {
+  let total = 0;
+  for i in low..high { total += values[i]; }
+  return total;
+}
+let values: [int] = [];
+for i in 0..40 { push(values, i * i); }
+print(part(values, 3, 40), part(values, 39, 40), part(values, 40, 40), part(values, 9, 2));

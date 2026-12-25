@@ -597,11 +597,17 @@ class Generator:
         return (f"{{ let {xs} = {items}[..{r.choice([0, 1, 2, 5, 9])}]; let {total} = 0; "
                 f"{loop} print({total}); }}")
 
-    def change_floats(self):
-        """Loops over arrays of floats, of which compiled code does four rounds at once. Some of the
-        arrays are the same one, some indexes are shifted, and some arrays end too early."""
+    def change_numbers(self):
+        """Loops over arrays of floats or ints, of which compiled code does four rounds at once. Some
+        of the arrays are the same one, some indexes are shifted, and some arrays end too early."""
         r = self.rng
+        type_ = r.choice(["float", "int"])
+        numbers, operators, few = {
+            "float": (["1.5", "-2.0", "0.0", "3.25", "1e300", "0.1", "7.0"], "+-*/", ["0.5", "-3.0"]),
+            "int": (["1", "-2", "0", "3", "9223372036854775807", "255", "-70000"], "+-+-&|^*", ["5", "-3"]),
+        }[type_]
         names = [self.fresh("v") for _ in range(3)]
+        sums = [self.fresh("n") for _ in range(2)]
         i, m, t = (self.fresh(kind) for kind in "imt")
         size, shifts, locals_ = r.randint(0, 14), [0], []
 
@@ -616,18 +622,22 @@ class Generator:
         def value(depth):
             kind = r.randrange(9) if depth else r.randrange(4)
             if kind < 3:
-                return r.choice([item(), item(), item(), m, "0.5", f"float({i})", *locals_])
+                return r.choice([item(), item(), item(), m, few[0],
+                                 f"float({i})" if type_ == "float" else i, *locals_])
             if kind == 3:
                 return item()
             if kind == 4:
-                return r.choice([f"-{value(depth - 1)}", f"sqrt({value(depth - 1)})"])
-            return f"({value(depth - 1)} {r.choice('+-*/')} {value(depth - 1)})"
+                name = "sqrt" if type_ == "float" else ""
+                return r.choice([f"-{value(depth - 1)}", f"{name}({value(depth - 1)})"])
+            return f"({value(depth - 1)} {r.choice(operators)} {value(depth - 1)})"
 
         steps = []
         for _ in range(r.randint(1, 3)):
             if r.random() < 0.2:
                 steps.append(f"let {t}{len(steps)} = {value(2)};")
                 locals_.append(f"{t}{len(steps) - 1}")
+            elif r.random() < 0.4:
+                steps.append(f"{r.choice(sums)} {r.choice(['+=', '+=', '+=', '-='])} {value(2)};")
             else:
                 steps.append(f"{item()} {r.choice(['=', '=', '+=', '*='])} {value(2)};")
         low, high = -min(shifts), f"{size} - {max(shifts)}" if max(shifts) else str(size)
@@ -635,11 +645,13 @@ class Generator:
             low, high = r.choice([0, 1, -1]), r.choice([f"len({names[0]})", str(size + 1)])
         arrays = []
         for name in names:
-            items = ", ".join(r.choice(["1.5", "-2.0", "0.0", "3.25", "1e300", "0.1", "7.0"])
+            items = ", ".join(r.choice(numbers)
                               for _ in range(max(0, size + r.choice([0, 0, 0, 0, 0, 0, 1, 3, -1]))))
-            arrays.append(f"let {name}: [float] = {names[0] if arrays and r.random() < 0.2 else f'[{items}]'};")
-        return (f"{{ let {m} = {r.choice(['0.5', '-3.0', self.expr('float', 1)])}; {' '.join(arrays)} "
-                f"for {i} in {low}..{high} {{ {' '.join(steps)} }} print({', '.join(names)}); }}")
+            arrays.append(f"let {name}: [{type_}] = {names[0] if arrays and r.random() < 0.2 else f'[{items}]'};")
+        starts = " ".join(f"let {name} = {r.choice(numbers)};" for name in sums)
+        return (f"{{ let {m} = {r.choice([*few, self.expr(type_, 1)])}; {' '.join(arrays)} {starts} "
+                f"for {i} in {low}..{high} {{ {' '.join(steps)} }} "
+                f"print({', '.join(names + sums)}); }}")
 
     def count_bytes(self):
         """Loops that count characters or bools, of which compiled code does sixteen rounds at once.
@@ -747,7 +759,7 @@ class Generator:
                          "const", "push", "item", "field", "block", "local", "leave", "match", "match",
                          "if let", "while let", "let else", "early", "assert",
                          "take apart", "at once", "change", "change", "build", "points", "walk",
-                         "floats", "bytes"])
+                         "numbers", "bytes"])
         depth = r.randint(1, 3)
         if kind in ("for", "while", "each", "while let") and self.loops >= 2:
             kind = "print"
@@ -872,8 +884,8 @@ class Generator:
             return self.change_points()
         if kind == "walk":
             return self.walk_items()
-        if kind == "floats":
-            return self.change_floats()
+        if kind == "numbers":
+            return self.change_numbers()
         if kind == "bytes":
             return self.count_bytes()
         if kind == "local":

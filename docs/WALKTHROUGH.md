@@ -719,7 +719,7 @@ opened, and the error waits until compiled code goes on.
 
 **43. How can a stack trace name a function that was inlined?**
 Every instruction remembers the call that it was copied in for, and calls inside of calls
-form a chain ([`struct InlineSite` src/ir/ir.h:202](../src/ir/ir.h#L202)). The table in the
+form a chain ([`struct InlineSite` src/ir/ir.h:203](../src/ir/ir.h#L203)). The table in the
 program has these chains, and the trace prints one line for each link. So the trace is the
 same with and without optimizations, and the tests compare that.
 
@@ -818,15 +818,16 @@ one register, and the loop can work on two such pairs at a time. The hard parts 
 and the end. Before the loop starts, the length of each array already tells how far every index
 is fine. So a fast loop without any checks goes that far, four rounds at a time, and the old
 loop does the rest, always at least one round ([`class Candidate`
-src/opt/vectors.cpp:47](../src/opt/vectors.cpp#L47)). If an index is out of range, the old loop
+src/opt/vectors.cpp:70](../src/opt/vectors.cpp#L70)). If an index is out of range, the old loop
 gets there and reports it, with the same text and the same place as before.
 
 In C, `x` and `y` could overlap by one item, and clang has to compare addresses. Loonie's arrays
 are the same one or have nothing in common. If all of them are read and written at the same
 index, even the same array twice is fine. Only for something like `y[i] = x[i - 1]` one
 comparison in front is needed ([`findOverlaps`
-src/opt/vectors.cpp:162](../src/opt/vectors.cpp#L162)).
-A sum of floats stays as it is: adding them in another order gives another result.
+src/opt/vectors.cpp:200](../src/opt/vectors.cpp#L200)).
+A sum of floats stays as it is: adding them in another order gives another result. Ints wrap
+around, so for them every order gives the same sum.
 
 **50. How can one instruction look at sixteen characters?**
 A register for floats has room for sixteen bytes, too. A comparison of two such registers gives a

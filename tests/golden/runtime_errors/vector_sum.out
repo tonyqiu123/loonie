@@ -1,0 +1,10 @@
+42
+runtime error: index 14 is out of range for an array of length 14
+ --> vector_sum.loonie:4:34
+  |
+4 |   for i in 0..n { total += values[i]; }
+  |                                  ^
+stack trace, most recent call first:
+  at sum (vector_sum.loonie:4:34)
+  at script (vector_sum.loonie:9:7)
+exit code 70

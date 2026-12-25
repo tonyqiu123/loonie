@@ -17,8 +17,9 @@ namespace loonie::ir {
 
 // The machine-level type of a value. The language type is gone by now, except
 // where the garbage collector or the optimizer needs it (Instr::type).
-// The last two are for calculating at once: two floats, and sixteen bytes.
-enum class Ty : uint8_t { Void, I64, F64, Bool, Ref, F64x2, Bytes };
+// The last three are for calculating at once: two floats, two ints, and sixteen bytes.
+enum class Ty : uint8_t { Void, I64, F64, Bool, Ref, F64x2, I64x2, Bytes };
+constexpr bool isPair(Ty ty) { return ty == Ty::F64x2 || ty == Ty::I64x2; }
 Ty lowered(const Type* type);
 
 // What the optimizer may assume about an instruction.

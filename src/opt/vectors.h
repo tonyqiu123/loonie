@@ -5,7 +5,7 @@
 
 namespace loonie::opt {
 
-// A loop like `for i in 0..n { y[i] = y[i] + a * x[i]; }` treats neighbouring floats alike. This
+// A loop like `for i in 0..n { y[i] = y[i] + a * x[i]; }` treats neighbouring numbers alike. This
 // puts a second version in front of it, which does four rounds at a time and checks no index:
 // how far it can go is computed before it starts, from the lengths of the arrays. The old loop
 // follows for the rest. That is at least one round, so all values that are needed behind the
@@ -13,6 +13,9 @@ namespace loonie::opt {
 //
 // C needs a promise that `x` and `y` do not overlap. Here two arrays are the same one or have
 // nothing in common, so one comparison settles it, and only if the two are not indexed alike.
+//
+// It also adds up ints. Floats have to be added in the order of the program, because each addition
+// rounds.
 void vectorizeLoops(ir::Function& function);
 
 }  // namespace loonie::opt

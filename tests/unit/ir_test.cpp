@@ -945,6 +945,33 @@ TEST(bytes_need_a_loop_that_only_counts) {
   }
 }
 
+TEST(vectors_work_on_ints_and_add_them_up) {
+  auto work = [](const std::string& loop) {
+    std::string dump = dumpOf("fn f(x: [int], y: [int], n: int, k: int) -> int { let a = 0; "
+                              "let b = 0; " + loop + " return a ^ b; }", "f");
+    auto count = [&](const std::string& what) {
+      int n = 0;
+      for (size_t at = 0; (at = dump.find(what, at)) != std::string::npos; ++at) ++n;
+      return n;
+    };
+    return std::format("{} loads, {} sums", count(": i64x2 = item.get"), count("= add_halves"));
+  };
+  CHECK_EQ(work("for v in x { a += v; }"), "2 loads, 1 sums");
+  CHECK_EQ(work("for v in x { a = a - v; b = v + b; }"), "2 loads, 2 sums");
+  CHECK_EQ(work("for i in 0..n { a += (x[i] ^ k) - y[i]; }"), "4 loads, 1 sums");
+  CHECK_EQ(work("for i in 0..n { y[i] = x[i] + k; }"), "2 loads, 0 sums");
+  CHECK_EQ(work("for i in 1..n { y[i] = x[i] - x[i - 1]; }"), "4 loads, 0 sums");
+  for (const char* loop : {
+           "for v in x { a += v; print(a); }",           // somebody looks at the sum
+           "for v in x { a = v - a; }",                   // the order matters
+           "for v in x { a += v; a = a ^ k; }",
+           "for v in x { a += v * k; }",                  // there is no such multiplication
+           "for i in 1..n { x[i] = x[i - 1] + k; }",
+           "for i in 0..n { a += i; }"}) {
+    CHECK_EQ(work(loop), "0 loads, 0 sums");
+  }
+}
+
 TEST(equal_counters_become_one) {
   auto phis = [](const std::string& loop) {
     std::string dump = dumpOf("fn f(x: [int], n: int) { let j = 0; " + loop + " }", "f");

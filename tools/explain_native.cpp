@@ -49,7 +49,7 @@ constexpr std::array kPassNotes = {
                                   "of loops that stay inside an array."},
     PassNote{"if-conversion", "Where two ways differ only in a value, both are computed and a select "
                               "picks one, so the processor has no branch to guess."},
-    PassNote{"vector-loops", "Where a loop treats all floats of an array alike, a second loop in "
+    PassNote{"vector-loops", "Where a loop treats all numbers of an array alike, a second loop in "
                              "front of it does four rounds at once, without any checks."},
     PassNote{"count-bytes", "Where a loop only counts characters, a second loop in front of it "
                             "compares sixteen at once."},

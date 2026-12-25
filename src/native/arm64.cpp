@@ -199,6 +199,26 @@ class Arm64Emitter : public Emitter {
     line("{} {}, {}{}", op, text(instr.def), text(instr.a), rest);
   }
 
+  // Calculations with two ints at a time.
+  void ints(std::string_view op, const MInstr& instr) {
+    line("{} {}, {}, {}", op, pairName(instr.def), pairName(instr.a), pairName(instr.b));
+  }
+
+  void makePair(const MInstr& instr) {
+    int to = instr.def - kFirstFloat;
+    if (instr.a >= kFirstFloat) {
+      return line("zip1 {}, {}, {}", pairName(instr.def), pairName(instr.a), pairName(instr.b));
+    }
+    line("dup v{}.2d, {}", to, name(instr.a));
+    if (instr.b != instr.a) line("ins v{}.d[1], {}", to, name(instr.b));
+  }
+
+  void addHalves(const MInstr& instr) {
+    if (instr.def >= kFirstFloat) return line("faddp {}, {}", name(instr.def), pairName(instr.a));
+    line("addp {}, {}", name(kFloatHelper), pairName(instr.a));
+    line("fmov {}, {}", name(instr.def), name(kFloatHelper));
+  }
+
   // Sixteen bytes at a time.
   void bytes(std::string_view op, Reg def, Reg a, Reg b = kNoReg) {
     auto text = [](Reg reg) { return std::format("v{}.16b", reg - kFirstFloat); };
@@ -267,6 +287,7 @@ class Arm64Emitter : public Emitter {
       case MOp::Add:
       case MOp::Sub: {
         bool add = instr.op == MOp::Add;
+        if (instr.isPair) return ints(add ? "add" : "sub", instr);
         if (instr.b != kNoReg || instr.imm >= 0) return three(add ? "add" : "sub", instr);
         return line("{} {}, {}, #{}", add ? "sub" : "add", name(instr.def), name(instr.a),
                     -instr.imm);
@@ -282,9 +303,15 @@ class Arm64Emitter : public Emitter {
       case MOp::Mod:
         line("sdiv x{}, {}, {}", kHelper, name(instr.a), name(instr.b));
         return line("msub {}, x{}, {}, {}", name(instr.def), kHelper, name(instr.b), name(instr.a));
-      case MOp::And: return three("and", instr);
-      case MOp::Or: return three("orr", instr);
-      case MOp::Xor: return three("eor", instr);
+      case MOp::And:
+        if (instr.isPair) return bytes("and", instr.def, instr.a, instr.b);
+        return three("and", instr);
+      case MOp::Or:
+        if (instr.isPair) return bytes("orr", instr.def, instr.a, instr.b);
+        return three("orr", instr);
+      case MOp::Xor:
+        if (instr.isPair) return bytes("eor", instr.def, instr.a, instr.b);
+        return three("eor", instr);
       case MOp::Shl: return three("lsl", instr);
       case MOp::Sar: return three("asr", instr);
       case MOp::Shr: return three("lsr", instr);
@@ -296,11 +323,10 @@ class Arm64Emitter : public Emitter {
       case MOp::FDiv: return floats("fdiv", instr);
       case MOp::FNeg: return floats("fneg", instr);
       case MOp::FSqrt: return floats("fsqrt", instr);
-      case MOp::Pair:
-        return line("zip1 {}, {}, {}", pairName(instr.def), pairName(instr.a), pairName(instr.b));
+      case MOp::Pair: return makePair(instr);
       case MOp::SecondHalf:
         return line("mov {}, v{}.d[1]", name(instr.def), instr.a - kFirstFloat);
-      case MOp::AddHalves: return line("faddp {}, {}", name(instr.def), pairName(instr.a));
+      case MOp::AddHalves: return addHalves(instr);
       case MOp::LoadBytes:
         return line("ldr q{}, [{}, {}]", instr.def - kFirstFloat, name(instr.a), second(instr));
       case MOp::BytesOf: return line("dup v{}.16b, w{}", instr.def - kFirstFloat, instr.a);

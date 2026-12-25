@@ -44,7 +44,8 @@ enum class MOp : uint8_t {
   And, Or, Xor, Shl, Sar, Shr,
   Neg, Not,                       // Not is for bools: def = a ^ 1
   FAdd, FSub, FMul, FDiv, FNeg, FSqrt,  // of both halves if `isPair`
-  Pair,         // def = the floats a and b in one register
+  // Add, Sub, And, Or and Xor are for two ints in such a register if `isPair`, without imm.
+  Pair,         // def = the floats a and b in one register, or two ints
   SecondHalf,   // def = the float that is the second half of a. The first one needs only a Move
   AddHalves,    // def = the first half of a + the second one
   // Sixteen bytes in a register for pairs. The comparisons give 255 or 0 for each.

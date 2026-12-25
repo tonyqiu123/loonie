@@ -1,0 +1,9 @@
+// The loop goes on behind the end of the array, after a few rounds that are done four at a time.
+fn sum(values: [int], n: int) -> int {
+  let total = 0;
+  for i in 0..n { total += values[i]; }
+  return total;
+}
+let values = [3; 14];
+print(sum(values, 14));
+print(sum(values, 15));
