@@ -8,6 +8,7 @@
 #include "ir/dominators.h"
 #include "ir/loops.h"
 #include "opt/mem2reg.h"
+#include "opt/nulls.h"
 #include "opt/rewrite.h"
 #include "runtime/abi.h"
 
@@ -61,8 +62,8 @@ class Variable {
   }
 
   // Only reads what the loop looks like, so the caller may ask for any phi.
-  bool canBeBuilt(const ir::Function& function) {
-    if (std::ranges::none_of(versions, isConcat)) return false;
+  bool canBeBuilt(const ir::Function& function, const Nulls& nulls) {
+    if (std::ranges::none_of(versions, isConcat) || mayStartWithout(nulls)) return false;
     for (const auto& block : function.blocks) {
       if (isInLoop(block.get())) blocks.push_back(block.get());
     }
@@ -83,6 +84,15 @@ class Variable {
  private:
   void add(Instr* version) {
     if (isVersion_.insert(version).second) versions.push_back(version);
+  }
+
+  // Whether there may be no string yet where one gets into the loop. Its parts are read there.
+  bool mayStartWithout(const Nulls& nulls) const {
+    return std::ranges::any_of(versions, [&](const Instr* version) {
+      return version->op == Op::Phi && std::ranges::any_of(version->args, [&](const Instr* arg) {
+               return !isVersion(arg) && nulls.isEverNull(arg);
+             });
+    });
   }
 
   std::vector<Instr*> phisOf(const Block& block) const {
@@ -532,6 +542,7 @@ std::unordered_set<const Instr*> findStrings(const ir::Function& function) {
 bool buildSome(ir::Function& function) {
   ir::Dominators dominators(function);
   ir::Loops loops(function, dominators);
+  Nulls nulls(function, dominators);
   Users users = findUsers(function);
   std::unordered_set<const Instr*> strings = findStrings(function);
   Round round{Replacements(function), {}, {}};
@@ -548,7 +559,7 @@ bool buildSome(ir::Function& function) {
       Variable variable(dominators, loops, *loop, users, strings, phi);
       auto isReused = [&](const Instr* version) { return round.reused.contains(version); };
       if (std::ranges::any_of(variable.versions, isReused)) continue;
-      if (!variable.canBeBuilt(function)) continue;
+      if (!variable.canBeBuilt(function, nulls)) continue;
       Builder(function, variable, users, round).run();
       done.push_back(loop.get());
       break;

@@ -5,6 +5,7 @@
 #include "ir/dominators.h"
 #include "ir/loops.h"
 #include "opt/memory.h"
+#include "opt/nulls.h"
 
 namespace loonie::opt {
 namespace {
@@ -49,15 +50,20 @@ void addPreheaders(ir::Function& function) {
 
 // Whether running it is harmless even if the program would not have got there. Checks
 // can have been removed because of a branch, so the operands must prove it.
-bool canRunEarly(const Instr& instr, const std::vector<bool>& canBeNull) {
+bool canRunEarly(const Instr& instr, const Block* preheader, const Nulls& nulls) {
   // Comparing null is fine, but everything else reads the object.
   if (instr.op != Op::Eq && instr.op != Op::Select &&
-      std::ranges::any_of(instr.args, [&](const Instr* arg) { return canBeNull[arg->id]; })) {
+      std::ranges::any_of(instr.args, [&](const Instr* arg) {
+        return nulls.canBeNull(arg, preheader);
+      })) {
     return false;
   }
   switch (instr.op) {
     case Op::Div:
-    case Op::Mod: return instr.args[1]->isConst() || instr.args[1]->op == Op::CheckNonZero;
+    case Op::Mod: {
+      const Instr& divisor = *instr.args[1];
+      return divisor.isConst() ? divisor.imm != 0 : divisor.op == Op::CheckNonZero;
+    }
     // Before its let statement a global contains null, and whatever reads through that
     // would be moved next. Its check has to come first.
     case Op::GlobalGet: return instr.ty != ir::Ty::Ref;
@@ -75,9 +81,10 @@ bool canRunEarly(const Instr& instr, const std::vector<bool>& canBeNull) {
 class Hoister {
  public:
   explicit Hoister(ir::Function& function)
-      : dominators_(function), loops_(function, dominators_), kinds_(function) {
-    findNulls(function);
-  }
+      : dominators_(function),
+        loops_(function, dominators_),
+        kinds_(function),
+        nulls_(function, dominators_) {}
 
   void run() {
     // Inner loops first. What leaves an inner loop can then leave the outer one too.
@@ -85,24 +92,6 @@ class Hoister {
   }
 
  private:
-  // A variable for a struct always has one. But where a merged object may be missing,
-  // scalar replacement writes null for its fields, since the program tests before it reads.
-  void findNulls(const ir::Function& function) {
-    canBeNull_.resize(function.instrCount());
-    bool changed = true;
-    while (changed) {
-      changed = false;
-      for (const auto& block : function.blocks) {
-        for (const Instr* instr : block->instrs) {
-          if (canBeNull_[instr->id] || instr->ty != ir::Ty::Ref) continue;
-          bool mergesNull = instr->op == Op::Phi && std::ranges::any_of(instr->args,
-              [&](const Instr* arg) { return canBeNull_[arg->id]; });
-          if (instr->isConst() || mergesNull) changed = canBeNull_[instr->id] = true;
-        }
-      }
-    }
-  }
-
   void hoistFrom(const Loop& loop) {
     Block* preheader = nullptr;
     for (Block* pred : loop.header->preds) {
@@ -131,7 +120,7 @@ class Hoister {
     size_t before = block->instrs.size();
     std::erase_if(block->instrs, [&](Instr* instr) {
       if (instr->op == Op::Phi) return false;
-      if (!isInvariant(loop, *instr) || !(canRunEarly(*instr, canBeNull_) || runsFirst)) {
+      if (!isInvariant(loop, *instr) || !(canRunEarly(*instr, preheader, nulls_) || runsFirst)) {
         if (instr->has(ir::kGuard | ir::kWrite | ir::kCall | ir::kAlloc)) runsFirst = false;
         return false;
       }
@@ -153,8 +142,8 @@ class Hoister {
   ir::Dominators dominators_;
   Loops loops_;
   MemoryKinds kinds_;
-  std::vector<bool> written_;    // by kind, in the current loop
-  std::vector<bool> canBeNull_;  // by Instr::id
+  Nulls nulls_;
+  std::vector<bool> written_;  // by kind, in the current loop
 };
 
 }  // namespace

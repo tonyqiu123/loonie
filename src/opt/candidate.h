@@ -13,6 +13,7 @@
 #include "opt/facts.h"
 #include "opt/fast_loop.h"
 #include "opt/memory.h"
+#include "opt/nulls.h"
 
 namespace loonie::opt {
 
@@ -40,8 +41,9 @@ std::optional<ir::Op> comparisonOfPairs(const ir::Instr& instr);
 // A loop without other loops in it, and what the fast version of it needs to know.
 class Candidate {
  public:
-  Candidate(const CountedLoop& loop, const MemoryKinds& kinds, bool comparesInts)
-      : loop(loop), kinds_(kinds), comparesInts_(comparesInts) {}
+  Candidate(const CountedLoop& loop, const MemoryKinds& kinds, const Nulls& nulls,
+            bool comparesInts)
+      : loop(loop), kinds_(kinds), nulls_(nulls), comparesInts_(comparesInts) {}
 
   bool fits(Facts& facts);
 
@@ -93,7 +95,8 @@ class Candidate {
 
   // Whether it can run once, in front of the fast loop, although the checks of the changing
   // indexes have not happened then. If a check has been removed, it may be because of those. So
-  // an item is only read early if its own check is still there and runs early as well.
+  // an item is only read early if its own check is still there and runs early as well. And an
+  // array is only read early if there certainly is one.
   bool canRunEarly(const ir::Instr& instr) const;
 
   // Several rounds at once read before the first of them has written, and what runs early is
@@ -102,6 +105,7 @@ class Candidate {
   bool findOverlaps();
 
   const MemoryKinds& kinds_;
+  const Nulls& nulls_;
   bool comparesInts_;
   std::unordered_set<const ir::Block*> inside_;
   std::unordered_set<const ir::Block*> skipped_;      // by some of the rounds

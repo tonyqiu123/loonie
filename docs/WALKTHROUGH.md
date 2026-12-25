@@ -669,10 +669,12 @@ If its operands do not change in the loop and nothing in the loop writes the kin
 it reads. A `[int]` and a `[float]` can never be the same array, so the type often settles
 that. Code that can fail may only leave if every round starts with it, because otherwise a
 loop that never gets there would now stop with an error ([`bool canRunEarly`
-src/opt/licm.cpp:52](../src/opt/licm.cpp#L52)). A read of an object that may be missing has to stay
-behind the test for it as well. Up to v0.7.0 the compiler forgot that for arrays and strings, and a
-loop that asked for the length of an array inside an `Option` could crash. The fuzzer had not found
-it, because it never wrote such a loop. Now it does.
+src/opt/licm.cpp:53](../src/opt/licm.cpp#L53)). A read of an object that may be missing has to stay
+behind the test for it as well, and `Nulls` knows which ones those are ([`bool canBeNull`
+src/opt/nulls.h:21](../src/opt/nulls.h#L21)). From v0.4.0 to v0.7.0, three passes forgot that for
+arrays and strings: this one, string building and vector loops. A loop that asked for the length of
+an array inside of an `Option` could crash if there was none. The fuzzer had not found it, because
+it never wrote such a loop. Now it does.
 
 **39. When does an object need no memory?**
 If it never leaves the function. A function that returns `int?` makes an object for every
@@ -835,7 +837,7 @@ one register, and the loop can work on two such pairs at a time. The hard parts 
 and the end. Before the loop starts, the length of each array already tells how far every index
 is fine. So a fast loop without any checks goes that far, four rounds at a time, and the old
 loop does the rest, if there is one ([`class Candidate`
-src/opt/candidate.h:41](../src/opt/candidate.h#L41)). If an index is out of range, the old loop
+src/opt/candidate.h:42](../src/opt/candidate.h#L42)). If an index is out of range, the old loop
 gets there and reports it, with the same text and the same place as before.
 
 In C, `x` and `y` could overlap by one item, and clang has to compare addresses. Loonie's arrays
@@ -860,7 +862,7 @@ src/opt/vectors.cpp:338](../src/opt/vectors.cpp#L338)).
 
 Basic x86-64 can neither compare nor multiply two ints of 64 bits at once. There such a loop does
 one number per instruction, but still eight rounds at a time with four totals that do not wait for
-each other ([`bool needsSingles` src/opt/candidate.h:64](../src/opt/candidate.h#L64)). The benchmark
+each other ([`bool needsSingles` src/opt/candidate.h:66](../src/opt/candidate.h#L66)). The benchmark
 `maximum` went from 127 to 39 ms on a Neoverse V3, where C needs 57, and from 167 to 61 ms on an EPYC
 9V74. That is 0.53 times clang -O2 there, but 0.99 times the same C without vector instructions: for
 this loop, clang's are slower than none.
@@ -902,7 +904,7 @@ Another one is what the language promises. A string never changes, so adding a c
 a new object where C stores a byte. If a loop only appends to a string and reads its bytes or
 its length, and never uses an older version again, nobody can see the difference, and the
 compiler writes into one buffer ([`canBeBuilt`
-src/opt/strings.cpp:64](../src/opt/strings.cpp#L64)). The
+src/opt/strings.cpp:65](../src/opt/strings.cpp#L65)). The
 [benchmark page](https://tonyqiu123.github.io/loonie/benchmarks.html) says which reasons were
 checked by changing the C program, and which gaps are not explained yet.
 

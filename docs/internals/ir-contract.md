@@ -170,6 +170,9 @@ Things that a pass has to respect:
 
 - A check returns the value that it has checked, and whatever relies on the check uses that
   result. So no pass can move the use in front of the check by mistake.
+- The test whether an object is there is a branch, and nothing ties the reads behind it to it.
+  Where scalar replacement has merged objects that may be missing, their fields are null. A pass
+  that reads an object earlier than the program does has to ask `opt/nulls.h` first.
 - Everything that prints, fails or stores stays in order. A new object that nobody uses may
   be dropped, so a program near its memory limit can behave differently in the VM.
 - References that live across a call that can collect are in stack slots, and the stack map

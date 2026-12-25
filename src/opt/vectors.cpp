@@ -372,12 +372,14 @@ std::optional<CountedLoop> findLoop(Block* header) {
 
 void vectorizeLoops(ir::Function& function, bool comparesPairsOfInts) {
   MemoryKinds kinds(function);
+  ir::Dominators dominators(function);
+  Nulls nulls(function, dominators);
   Facts facts(function);
   std::vector<Candidate> loops;
   for (const auto& block : function.blocks) {
     auto loop = findLoop(block.get());
     if (!loop) continue;
-    Candidate candidate(*loop, kinds, comparesPairsOfInts);
+    Candidate candidate(*loop, kinds, nulls, comparesPairsOfInts);
     if (candidate.fits(facts)) loops.push_back(std::move(candidate));
   }
   for (const Candidate& loop : loops) Writer(function, loop).run();
