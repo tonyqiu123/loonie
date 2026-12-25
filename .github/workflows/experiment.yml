@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          for v in new:bd9687f final:bbc9271 hidden:01db71a; do
+          for v in new:v0.8.0 hidden:958f87c; do
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
             cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
@@ -23,4 +23,4 @@ jobs:
           cp new/bench/sieve.loonie exp/bench_sieve.loonie
           python3 exp/build_cost.py new hidden 2>&1 | sed -u 's/^/RESULT build /'
           if [ $(uname -m) = x86_64 ]; then python3 hidden/tests/x64_places.py hidden/build/loonie exp/*.loonie hidden/examples/*.loonie hidden/selfhost/main.loonie 2>&1 | sed -u 's/^/RESULT /'; fi
-          STEP=8 python3 exp/compare.py --all new final hidden 2>&1 | sed -u 's/^/RESULT /'
+          STEP=8 python3 exp/compare.py --all new hidden 2>&1 | sed -u 's/^/RESULT /'
