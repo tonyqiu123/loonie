@@ -1,0 +1,13 @@
+// Adds one array of ints to another, and turns an array into differences.
+fn add(total: [int], values: [int]) {
+  for i in 0..len(total) { total[i] += values[i]; }
+}
+fn differences(out: [int], values: [int]) {
+  for i in 1..len(values) { out[i] = values[i] - values[i - 1]; }
+}
+let total = [0; 2000];
+let out = [0; 2000];
+let values: [int] = [];
+for i in 0..2000 { push(values, i * 37 % 1001); }
+for round in 0..20000 { add(total, values); differences(out, total); }
+print(total[1999], out[1999], total[7]);

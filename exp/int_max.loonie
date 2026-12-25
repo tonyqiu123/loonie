@@ -1,0 +1,16 @@
+// The largest number of an array, and how many are above a limit.
+fn largest(values: [int]) -> int {
+  let best = values[0];
+  for value in values { if value > best { best = value; } }
+  return best;
+}
+fn above(values: [int], limit: int) -> int {
+  let n = 0;
+  for value in values { if value > limit { n += 1; } }
+  return n;
+}
+let values: [int] = [];
+for i in 0..2000 { push(values, i * 7919 % 100003); }
+let sum = 0;
+for round in 0..30000 { sum += largest(values) + above(values, round); values[round % 2000] += 1; }
+print(sum);

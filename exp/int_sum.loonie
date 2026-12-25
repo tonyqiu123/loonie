@@ -1,0 +1,11 @@
+// The sum of an array of ints that fits the cache, many times.
+fn total(values: [int]) -> int {
+  let sum = 0;
+  for value in values { sum += value; }
+  return sum;
+}
+let values: [int] = [];
+for i in 0..2000 { push(values, i * 37 % 1001); }
+let sum = 0;
+for round in 0..60000 { sum += total(values); values[round % 2000] += 1; }
+print(sum);
