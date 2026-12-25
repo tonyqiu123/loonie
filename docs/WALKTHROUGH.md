@@ -1000,8 +1000,8 @@ which. In v0.8.0, the sum of the products of two arrays took 31 to 33% longer th
 9V45, only because it had moved.
 
 To find out what a good place is, 62 loops were measured at 16 places each on eight x86-64 machines.
-Three rules came out ([`std::vector<std::string> directivesFor`
-src/native/x64_places.cpp:89](../src/native/x64_places.cpp#L89)). A loop of up to 64 bytes must not
+Three rules came out ([`std::optional<Window> goodStarts`
+src/native/x64_places.cpp:100](../src/native/x64_places.cpp#L100)). A loop of up to 64 bytes must not
 cross into the next line: one of 26 bytes took 85% longer on a Xeon 6975P-C when it did. A straight one
 of up to 112 bytes starts at byte 16 of a line: the sum of the products, with 75 bytes, took 43% longer
 on the 9V45 from the first 12 bytes than from all others. A longer straight one should not need one line
@@ -1009,16 +1009,19 @@ more than it has to. For loops with several ways or with calls, no place was goo
 they stay where they are. To align all loops alike is no way out: at a multiple of 64 bytes, a loop that
 takes some of the items of an array took 88% longer on the 9V45.
 
-The assembler puts instructions that do nothing in front of the loop. But how many depends on how long
-the loop is, so the compiler has to know the length of each x86-64 instruction ([`int lengthOf`
-src/native/x64_length.cpp:104](../src/native/x64_length.cpp#L104)). A test looks at finished programs and
-checks that no short loop crosses a line.
+To move a loop, something has to stand in front of it, and it should not be run. A program that adds up
+ten ints per call took 14 to 18% longer on an EPYC 9V74 with 12 bytes of instructions that do nothing in
+front of its loop, and a jump over them was no better. So the compiler looks for an unconditional jump
+shortly before the loop, and what moves the loop goes behind it. How much that has to be depends on how
+long the code is up to the end of the loop, so the compiler has to know the length of each x86-64
+instruction ([`int lengthOf` src/native/x64_length.cpp:104](../src/native/x64_length.cpp#L104)). A test
+looks at finished programs and checks that no short loop crosses a line.
 
 Something like that happens with pages of 4096 bytes, too. `tak`, which is nothing but calls, was slower
 in v0.8.0 on an EPYC 9V74, with the same machine code. To see why, both versions were built with their
-code at 34 places. The new one is 5% slower at some of them, where a page ends inside of the hottest
-function, and the old one is, too, once it is moved there. The runtime library lies in front of the
-program, and it had grown by 6 KB. So the program starts on a new page of its own now.
+code at 32 places of a page. The new one is 5% slower at some of them, where the page ends inside of the
+hottest function, and the old one is, too, once it is moved there. The runtime library lies in front of
+the program, and it had grown by 6 KB. So the program starts on a new page of its own now.
 
 On arm64, a place can matter as much, but no rule was right for all loops on a Neoverse N2, so nothing
 is done there.
