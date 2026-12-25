@@ -10,11 +10,14 @@ jobs:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          git worktree add -q now 160e382
-          for size in 64 128 256 512; do
-            git worktree add -q deep$size a7f698e
-            sed -i "s/kDeepRecursion = 128/kDeepRecursion = $size/" deep$size/src/opt/inline.cpp
-          done
-          for v in now deep64 deep128 deep256 deep512; do cmake -S $v -B $v/build > /dev/null; cmake --build $v/build -j4 --target loonie loonie_runtime | tail -1; done
-      - run: sudo apt-get update -q; sudo apt-get install -qy linux-tools-common linux-tools-$(uname -r) || sudo apt-get install -qy linux-tools-azure; sudo sysctl -w kernel.perf_event_paranoid=-1
-      - run: python3 exp/compare.py --only=fib,ackermann,tak,binary_trees,search,chess,lisp,json,compiler now deep64 deep128 deep256 deep512 2>&1 | sed 's/^/RESULT /'
+          git worktree add -q now f676613
+          git worktree add -q deep 17f0561
+          for v in now deep; do cmake -S $v -B $v/build > /dev/null; cmake --build $v/build -j4 --target loonie loonie_runtime | tail -1; done
+      - run: python3 exp/recursion_c.py now deep 2>&1 | sed 's/^/RESULT /'
+      - run: python3 exp/compare.py now deep 2>&1 | sed 's/^/RESULT /'
+      - if: matrix.copy == 1
+        run: |
+          sudo apt-get update -q; sudo apt-get install -qy gdb
+          python3 -c "import sys; sys.path.insert(0, 'deep/tests'); import debug_info; open('calls.loonie', 'w').write(debug_info.PROGRAM)"
+          deep/build/loonie build -g calls.loonie -o calls
+          gdb -batch -nx -ex 'set debuginfod enabled off' -ex 'break calls.loonie:8' -ex run -ex backtrace ./calls 2>&1 | sed 's/^/RESULT /'
