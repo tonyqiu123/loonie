@@ -8,10 +8,28 @@ print(" ".join(subprocess.run("lscpu | grep 'Model name'", shell=True, capture_o
 FUNCTION = re.compile(r"^  \.p2align 6\n(?=_?loonie_fn_)", re.M)
 PLACES = (0, 16, 32, 48)
 LONG = re.compile(r"  mov(?:abs)? rdx, (-?\d+)\n  imul rdx\n")
+LABEL = re.compile(r"(\.?Lblock_\w+):$")
+JUMP = re.compile(r"  (?:j\w+|b\.\w+|b|cbn?z|tbn?z) .*?(\.?Lblock_\w+)$")
+VECTOR = re.compile(r"xmmword ptr|\b(?:ldp|ldr|stp|str) q\d+")
+def align_vector_loops(text, bytes):
+    """Puts the start of each loop of one block that reads 16 bytes at once at a multiple of BYTES."""
+    lines, starts = text.split("\n"), []
+    for i, line in enumerate(lines):
+        if not (label := LABEL.match(line)): continue
+        for j in range(i + 1, len(lines)):
+            if LABEL.match(lines[j]): break
+            jump = JUMP.match(lines[j])
+            if jump and jump[1] == label[1]:
+                if VECTOR.search("\n".join(lines[i:j])): starts.append(i)
+                break
+    for i in reversed(starts): lines.insert(i, f"  .p2align {bytes.bit_length() - 1}")
+    print(f"aligned {len(starts)} loops to {bytes}", file=sys.stderr)
+    return "\n".join(lines)
 def assembly(version, source):
     """The code of NAME, or for NAME@memory the same code with the long constants in memory."""
     compiler, _, change = version.partition("@")
     text = subprocess.run([f"{compiler}/build/loonie", "--dump-asm", source], capture_output=True, text=True, check=True).stdout
+    if change.startswith("loops"): return align_vector_loops(text, int(change[5:]))
     if change == "memory":
         numbers = dict.fromkeys(LONG.findall(text))
         text = LONG.sub(lambda m: f"  imul qword ptr [rip + .Lnumber_{list(numbers).index(m[1])}]\n", text)
