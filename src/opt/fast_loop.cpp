@@ -180,6 +180,10 @@ void FastLoop::end(std::vector<Instr*> others, Instr* again) {
   Instr* step = number(rounds_);
   Instr* end = inFront(loop_.end);
   Instr* no = constant(Ty::Bool, 0);
+  Instr* isDone = nullptr;
+  if (auto last = findLastCounter(); last && end->isConst()) {
+    isDone = constant(Ty::Bool, *last == end->imm);
+  }
   emit(front_, Op::Jump, Ty::Void, {}, at);
   connect(front_, body_);
 
@@ -196,9 +200,7 @@ void FastLoop::end(std::vector<Instr*> others, Instr* again) {
     goOn[i] = emit(exit_, Op::Select, others[i]->ty, {again, starts_[i], others[i]}, at);
   }
   if (canFinish_) {
-    auto known = findLastCounter();
-    Instr* isDone = known && end->isConst() ? constant(Ty::Bool, *known == end->imm)
-                                            : emit(exit_, Op::Eq, Ty::Bool, {next, end}, at);
+    if (!isDone) isDone = emit(exit_, Op::Eq, Ty::Bool, {next, end}, at);
     if (again) isDone = emit(exit_, Op::Select, Ty::Bool, {again, no, isDone}, at);
     finish(isDone, others);
   } else {

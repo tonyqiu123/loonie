@@ -981,7 +981,7 @@ std::string vectorWork(const std::string& loop) {
     if (line.find(": f64x2 = ") != std::string::npos) pairs.insert(line.substr(2, line.find(':') - 2));
     loads += line.find(": f64x2 = item.get") != std::string::npos;
     stores += line.find("item.set") != std::string::npos && pairs.contains(line.substr(line.rfind('%')));
-    tests += line.find(" = not %") != std::string::npos;
+    tests += line.find(" = eq %0, %1") != std::string::npos;  // the two parameters x and y
   }
   return std::format("{} loads, {} stores, {} tests", loads, stores, tests);
 }
