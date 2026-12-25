@@ -372,8 +372,9 @@ std::optional<CountedLoop> findLoop(Block* header) {
 }  // namespace
 
 void vectorizeLoops(ir::Function& function, bool comparesPairsOfInts) {
-  MemoryKinds kinds(function);
   ir::Dominators dominators(function);
+  bool hasNewPhis = addPhisBehindLoops(function, dominators);
+  MemoryKinds kinds(function);
   Nulls nulls(function, dominators);
   Facts facts(function);
   std::vector<Candidate> loops;
@@ -385,7 +386,7 @@ void vectorizeLoops(ir::Function& function, bool comparesPairsOfInts) {
   }
   for (const Candidate& loop : loops) Writer(function, loop).run();
   // Some of the conditions may be known to fail.
-  if (!loops.empty()) simplifyCfg(function);
+  if (hasNewPhis || !loops.empty()) simplifyCfg(function);
 }
 
 }  // namespace loonie::opt

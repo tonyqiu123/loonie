@@ -18,6 +18,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "ir/dominators.h"
 #include "ir/ir.h"
 #include "opt/facts.h"
 
@@ -42,6 +43,11 @@ struct CountedLoop {
   // On the way into the loop. Its own checks have not happened there.
   Facts::Point entry() const;
 };
+
+// Behind a loop that surely runs, its last values are used as they are, without phis. But a value
+// that can come from the fast loop as well needs one. So this makes them, before anybody looks at
+// the loops. simplifyCfg() removes those that nobody needed. Returns whether there are any.
+bool addPhisBehindLoops(ir::Function& function, const ir::Dominators& dominators);
 
 // The counter plus `offset` is an index of something with this length.
 struct IndexCheck {

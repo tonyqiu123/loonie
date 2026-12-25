@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <map>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <vector>
 
 #include "opt/simplify.h"
 
@@ -42,6 +44,41 @@ Facts::Point CountedLoop::entry() const {
 void CountedLoop::learnLimits(Facts& facts) {
   lowestStart = facts.lowest(start, entry());
   lowestEnd = facts.lowest(end, entry());
+}
+
+bool addPhisBehindLoops(ir::Function& function, const ir::Dominators& dominators) {
+  std::unordered_map<const Instr*, Instr*> phis;
+  std::vector<Instr*> inOrder;  // so that the code is the same every time
+  // The inner loops first: a value can be the last one of an inner and of an outer loop.
+  for (auto header = function.blocks.rbegin(); header != function.blocks.rend(); ++header) {
+    for (Block* last : (*header)->preds) {
+      if (!CountedLoop::find(header->get(), last) || last->succs[1]->preds.size() != 1) continue;
+      size_t back = (*header)->preds[0] == last ? 0 : 1;
+      for (const Instr* phi : (*header)->instrs) {
+        if (phi->op != Op::Phi) break;
+        Instr* value = phi->args[back];
+        if (value->isConst() || phis.contains(value)) continue;
+        Instr* behind = function.create(Op::Phi, value->ty, {value}, 0, value->loc);
+        behind->inlinedAt = value->inlinedAt;
+        behind->block = last->succs[1];
+        phis[value] = behind;
+        inOrder.push_back(behind);
+      }
+    }
+  }
+  for (const auto& block : function.blocks) {
+    for (Instr* instr : block->instrs) {
+      for (size_t i = 0; i < instr->args.size(); ++i) {
+        auto found = phis.find(instr->args[i]);
+        if (found == phis.end()) continue;
+        // A phi needs its value at the end of the block that it comes from.
+        const Block* user = instr->op == Op::Phi ? block->preds[i] : block.get();
+        if (dominators.dominates(found->second->block, user)) instr->args[i] = found->second;
+      }
+    }
+  }
+  for (Instr* phi : inOrder) phi->block->instrs.insert(phi->block->instrs.begin(), phi);
+  return !inOrder.empty();
 }
 
 std::optional<int64_t> offsetFromCounter(

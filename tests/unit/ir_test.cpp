@@ -1020,6 +1020,10 @@ TEST(vectors_know_how_long_a_new_array_is) {
   CHECK_EQ(branches(800), 1u);
   CHECK_EQ(branches(803), 2u);  // two loops
   CHECK_EQ(branches(3), 1u);    // only the old one
+  // The value of an inner loop goes around the outer one as well.
+  std::string sums = dumpOf("fn f(n: int) -> int { let x = [n; 800]; let a = 0; "
+                            "for i in 0..n { for v in x { a += v; } } return a; }", "f");
+  CHECK_EQ(count(sums, "branch "), 3u);  // is there a round, the inner loop, and the outer one
 }
 
 TEST(vectors_need_rounds_that_do_not_depend_on_each_other) {

@@ -337,6 +337,7 @@ class Writer {
 void countBytes(ir::Function& function) {
   function.removeUnreachable();  // also puts the blocks in reverse postorder
   ir::Dominators dominators(function);
+  bool hasNewPhis = addPhisBehindLoops(function, dominators);
   ir::Loops loops(function, dominators);
   Facts facts(function);
   std::vector<Candidate> found;
@@ -354,7 +355,7 @@ void countBytes(ir::Function& function) {
   }
   for (const Candidate& loop : found) Writer(function, loop).run();
   // Some of the conditions may be known to fail.
-  if (!found.empty()) simplifyCfg(function);
+  if (hasNewPhis || !found.empty()) simplifyCfg(function);
 }
 
 }  // namespace loonie::opt
