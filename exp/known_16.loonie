@@ -1,0 +1,11 @@
+// The same with sixteen items.
+fn sum(n: int) -> int {
+  let x = [n; 16];
+  x[n & 15] = 7;
+  let a = 0;
+  for v in x { a += v; }
+  return a;
+}
+let total = 0;
+for i in 0..3000000 { total = (total + sum(i)) & 1048575; }
+print(total);

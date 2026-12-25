@@ -1,7 +1,7 @@
 name: Experiment
-on: { push: { branches: [native/experiment-stack] } }
+on: { push: { branches: [native/experiment-known] } }
 jobs:
-  stack:
+  known:
     strategy:
       fail-fast: false
       matrix:
@@ -11,7 +11,7 @@ jobs:
           - { os: ubuntu-24.04, copy: 3 }
           - { os: ubuntu-24.04, copy: 4 }
           - { os: ubuntu-24.04-arm, copy: 1 }
-    name: stack (${{ matrix.os }}, ${{ matrix.copy }})
+    name: known (${{ matrix.os }}, ${{ matrix.copy }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     env: { CXX: clang++ }
@@ -20,13 +20,10 @@ jobs:
         with: { fetch-depth: 0 }
       - run: |
           sudo apt-get update -q; sudo apt-get install -qy strace
-          for v in main:5291f55 alone:b68e465 settled:49a31d2; do
+          for v in alone:b68e465 known:cb07ff2; do
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
             cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
           done
-          cp main/bench/sieve.loonie exp/bench_sieve.loonie; cp main/bench/sieve.c exp/bench_sieve.c
-          STEP=8 python3 exp/compare.py --all main alone settled 2>&1 | sed 's/^/RESULT /'
-          python3 exp/first_limit.py main alone settled
-          for name in main alone settled; do cmake --build $name/build -j4 --target loonie_runtime | tail -1; done
-          python3 exp/phases.py main alone settled 2>&1 | sed 's/^/RESULT phases /'
+          cp alone/bench/sieve.loonie exp/bench_sieve.loonie; cp alone/bench/sieve.c exp/bench_sieve.c
+          STEP=8 python3 exp/compare.py alone known 2>&1 | sed 's/^/RESULT /'
