@@ -305,11 +305,33 @@ class Allocator {
   // stored and loaded, but a constant is only computed once more. So it stands back behind all
   // values, except in a loop further inside.
   int nextNeed(const Interval& piece, int position) const {
+    if (!isConstant(piece.reg)) return nextRead(piece, position);
     int use = piece.nextUse(position);
-    // Even one without a use further down: it can be read in the next round of a loop.
-    if (!isConstant(piece.reg)) return std::min(use, kNever - 1);
     auto depthOf = [&](int at) { return function_.blocks[blockAt(at)].loopDepth; };
     return use == kNever || depthOf(use) <= depthOf(position) ? kNever : use;
+  }
+
+  // The next use as the program gets there: a loop goes on to its end, then once more from its
+  // start, and only then to what comes behind it. The result counts all positions on that way.
+  int nextRead(const Interval& piece, int position) const {
+    int use = piece.nextUse(position);
+    const Interval& value = live_.values[index(piece.reg)];
+    int rounds = 0;  // the lengths of the loops that have none
+    int block = blockAt(position);
+    for (int depth = function_.blocks[block].loopDepth; depth > 0; --depth) {
+      int first = block, last = block;
+      auto isInLoop = [&](size_t b) {
+        return b < function_.blocks.size() && function_.blocks[b].loopDepth >= depth;
+      };
+      while (isInLoop(first - 1)) --first;
+      while (isInLoop(last + 1)) ++last;
+      int start = live_.blockStart[first], end = live_.blockStart[last + 1];
+      if (use < end) return rounds + use;
+      int early = value.nextUse(start);
+      if (early < position) return rounds + end + early - start;
+      rounds += end - start;
+    }
+    return use == kNever ? kNever - 1 : rounds + use;
   }
 
   // `piece` has to give up its register at its end. If that is in a loop that does not use
