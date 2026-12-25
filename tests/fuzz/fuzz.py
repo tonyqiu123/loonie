@@ -1049,6 +1049,8 @@ class Generator:
         depth = r.randint(1, 3)
         if kind in ("for", "while", "each", "while let") and self.loops >= 2:
             kind = "print"
+        if kind == "peaks" and r.random() < 0.9:  # takes long, and most programs need not have it
+            kind = "print"
         if kind == "assign":
             type_ = r.choice(self.TYPES)
             name = self.pick(type_, assignable=True)
