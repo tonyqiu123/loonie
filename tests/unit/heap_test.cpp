@@ -1,5 +1,7 @@
 #include "heap.h"
 
+#include <algorithm>
+#include <cstring>
 #include <memory>
 #include <random>
 #include <utility>
@@ -292,6 +294,34 @@ TEST(heap_uses_freed_cells_again) {
   // 16 MB in total, of which nothing stays alive.
   CHECK(f.heap.stats().collections > 0);
   CHECK(f.heap.stats().peakBytes <= 2 << 20);
+}
+
+// Blocks can come from the system in groups, and only a whole group can go back.
+TEST(heap_gives_back_whole_groups_of_blocks) {
+  BlockPool pool;
+  std::vector<CellBlock*> blocks;
+  for (int i = 0; i < 200; ++i) {
+    blocks.push_back(pool.take(16));
+    std::memset(blocks.back()->begin(), i, blocks.back()->end() - blocks.back()->begin());
+  }
+  CHECK(pool.size() >= 200);
+  std::shuffle(blocks.begin(), blocks.end(), std::mt19937(1));
+  std::vector<CellBlock*> kept(blocks.begin(), blocks.begin() + 3);
+  std::vector<char> contents;
+  for (CellBlock* block : kept) contents.push_back(*block->begin());
+  for (size_t i = kept.size(); i < blocks.size(); ++i) pool.put(blocks[i]);
+
+  pool.shrink(100);
+  CHECK(pool.size() >= 103);
+  CHECK(pool.size() < 103 + 32);
+  pool.shrink(0);
+  CHECK(pool.size() <= 3 * 32);
+  for (size_t i = 0; i < kept.size(); ++i) {
+    CHECK(std::all_of(kept[i]->begin(), kept[i]->end(), [&](char c) { return c == contents[i]; }));
+    pool.put(kept[i]);
+  }
+  pool.shrink(0);
+  CHECK_EQ(pool.size(), 0u);
 }
 
 TEST(heap_reads_its_limit) {

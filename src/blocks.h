@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "huge_pages.h"
+
 namespace loonie {
 
 constexpr size_t kCellStep = 16;  // the size of every cell is a multiple of this
@@ -28,11 +30,13 @@ class CellBlock {
   static constexpr size_t kBytes = 64 << 10;
   static size_t bytesForCells() { return kBytes - kFirstCell; }
 
-  static CellBlock* create(size_t cellSize);
-  static void destroy(CellBlock* block);
+  // An empty block in this memory. It came from the system together with others, `group` in all.
+  static CellBlock* create(void* memory, size_t group);
   static CellBlock* of(const void* cell) {
     return reinterpret_cast<CellBlock*>(reinterpret_cast<uintptr_t>(cell) & ~(kBytes - 1));
   }
+
+  size_t group() const { return group_; }
 
   // Makes all cells free, and gives them a new size.
   void reset(size_t cellSize);
@@ -61,7 +65,7 @@ class CellBlock {
 
  private:
   static constexpr size_t kMarks = kBytes / kCellStep;
-  static constexpr size_t kFirstCell = cellSizeFor(kMarks + 3 * sizeof(size_t));
+  static constexpr size_t kFirstCell = cellSizeFor(kMarks + 4 * sizeof(size_t));
 
   static size_t markIndex(const void* cell) {
     return (reinterpret_cast<uintptr_t>(cell) & (kBytes - 1)) / kCellStep;
@@ -70,7 +74,36 @@ class CellBlock {
   size_t cellSize_;
   char* end_;
   size_t markedCells_;
+  size_t group_;
   uint8_t marks_[kMarks];  // one for each possible start of a cell
+};
+
+// All blocks that the heap has from the system, and among them the empty ones.
+class BlockPool {
+ public:
+  BlockPool() = default;
+  BlockPool(const BlockPool&) = delete;
+  BlockPool& operator=(const BlockPool&) = delete;
+  ~BlockPool() { shrink(0); }  // every block has to be back
+
+  // An empty block with cells of this size.
+  CellBlock* take(size_t cellSize);
+  void put(CellBlock* block) { empty_.push_back(block); }
+  // Gives empty blocks back to the system until only `keep` are left. It can be a few more,
+  // because blocks that came together also go together.
+  void shrink(size_t keep);
+
+  size_t size() const { return size_; }  // with those in use
+
+ private:
+  // As many as fill a huge page. Programs that need less memory than that get one at a time.
+  static constexpr size_t kLargestGroup =
+      kHugePage > CellBlock::kBytes ? kHugePage / CellBlock::kBytes : 1;
+
+  void grow();
+
+  std::vector<CellBlock*> empty_;
+  size_t size_ = 0;
 };
 
 // All blocks with cells of one size. After a collection the free cells are not looked
@@ -85,8 +118,8 @@ class Space {
   void add(CellBlock* block) { blocks_.push_back(block); }
   // Free cells that have not been handed out since the last collection, or an empty run.
   Run nextRun();
-  // Starts from the front. Blocks without any marks leave the space and go to `empty`.
-  void restart(std::vector<CellBlock*>& empty);
+  // Starts from the front. Blocks without any marks leave the space and go to the pool.
+  void restart(BlockPool& pool);
 
  private:
   size_t cellSize_;

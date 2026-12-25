@@ -260,7 +260,7 @@ class Heap {
   std::vector<Run> ownRuns_;
   Run* runs_;                   // the current run of each space
   std::vector<Space> spaces_;   // one for each cell size
-  std::vector<CellBlock*> empty_;   // blocks that any space may take
+  BlockPool pool_;
   std::vector<LargeHeader*> large_;
   std::vector<Object*> pending_;  // marked, but children not visited yet
   size_t nextCollection_;

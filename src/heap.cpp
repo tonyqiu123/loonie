@@ -9,6 +9,7 @@
 #include <new>
 #include <utility>
 
+#include "huge_pages.h"
 #include "text.h"
 
 namespace loonie {
@@ -49,9 +50,8 @@ Heap::Heap(std::function<void()> markRoots, Options options)
 Heap::~Heap() {
   for (LargeHeader* large : large_) std::free(large);
   for (const Space& space : spaces_) {
-    for (CellBlock* block : space.blocks()) CellBlock::destroy(block);
+    for (CellBlock* block : space.blocks()) pool_.put(block);
   }
-  for (CellBlock* block : empty_) CellBlock::destroy(block);
 }
 
 // --- Printing ---
@@ -271,6 +271,7 @@ Object* Heap::take(size_t bytes) {
 Object* Heap::takeLarge(size_t bytes) {
   auto* large = static_cast<LargeHeader*>(std::malloc(sizeof(LargeHeader) + bytes));
   if (!large) throw std::bad_alloc();
+  useHugePages(large, bytes);
   *large = {.bytes = bytes, .index = static_cast<uint32_t>(large_.size()), .isMarked = false};
   large_.push_back(large);
   used_.bytes += bytes;
@@ -283,13 +284,7 @@ void Heap::refill(size_t index) {
   Space& space = spaces_[index];
   Run run = space.nextRun();
   if (run.next == run.end) {
-    if (empty_.empty()) {
-      space.add(CellBlock::create(space.cellSize()));
-    } else {
-      empty_.back()->reset(space.cellSize());
-      space.add(empty_.back());
-      empty_.pop_back();
-    }
+    space.add(pool_.take(space.cellSize()));
     run = space.nextRun();
   }
   runs_[index] = run;
@@ -486,6 +481,7 @@ ItemsObject* Heap::growLarge(ItemsObject* items, size_t bytes) {
   used_.bytes += bytes - old->bytes;
   auto* large = static_cast<LargeHeader*>(std::realloc(old, sizeof(LargeHeader) + bytes));
   if (!large) throw std::bad_alloc();
+  useHugePages(large, bytes);
   large->bytes = bytes;
   large_[large->index] = large;
   return static_cast<ItemsObject*>(large->object());
@@ -514,11 +510,7 @@ void Heap::collect() {
   stats_.objectsFreed += objectsBefore - used_.objects;
   nextCollection_ = limitFor(used_.bytes);
   // Keep as many empty blocks as can be needed until then.
-  size_t needed = (nextCollection_ - used_.bytes) / CellBlock::bytesForCells() + 1;
-  while (empty_.size() > needed) {
-    CellBlock::destroy(empty_.back());
-    empty_.pop_back();
-  }
+  pool_.shrink((nextCollection_ - used_.bytes) / CellBlock::bytesForCells() + 1);
 }
 
 void Heap::clearMarks() {
@@ -592,7 +584,7 @@ void Heap::sweep() {
   large_ = std::move(kept);
   for (int i = 0; i < kCellSizes; ++i) {
     runs_[i] = {};
-    spaces_[i].restart(empty_);
+    spaces_[i].restart(pool_);
     for (const CellBlock* block : spaces_[i].blocks()) {
       used_.bytes += block->markedCells() * spaces_[i].cellSize();
       used_.objects += block->markedCells();

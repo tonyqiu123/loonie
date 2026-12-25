@@ -60,7 +60,8 @@ add_library(loonie_core STATIC
   src/types.cpp src/tree.cpp src/optimizer.cpp
   src/bytecode.cpp src/bytecode_file.cpp src/compile/functions.cpp src/compile/statements.cpp
   src/compile/expressions.cpp src/peephole.cpp
-  src/blocks.cpp src/heap.cpp src/library.cpp src/library_io.cpp src/vm.cpp src/session.cpp
+  src/blocks.cpp src/heap.cpp src/huge_pages.cpp src/library.cpp src/library_io.cpp src/vm.cpp
+  src/session.cpp
   src/ir/dominators.cpp src/ir/ir.cpp src/ir/loops.cpp src/ir/lower.cpp src/ir/print.cpp
   src/ir/verify.cpp
   src/native/arm64.cpp src/native/build.cpp src/native/coalesce.cpp src/native/dead_moves.cpp
@@ -113,8 +114,8 @@ endif()
 add_library(loonie_runtime STATIC
   src/runtime/library.cpp src/runtime/objects.cpp src/runtime/output.cpp src/runtime/runtime.cpp
   src/runtime/stack.cpp src/runtime/trace.cpp src/library.cpp src/library_io.cpp
-  src/diagnostics.cpp src/blocks.cpp src/heap.cpp src/runtime_error.cpp src/source.cpp src/types.cpp
-  src/value.cpp)
+  src/diagnostics.cpp src/blocks.cpp src/heap.cpp src/huge_pages.cpp src/runtime_error.cpp
+  src/source.cpp src/types.cpp src/value.cpp)
 target_include_directories(loonie_runtime PUBLIC src)
 # Stack traces and the collector follow the frame pointers.
 target_compile_options(loonie_runtime PRIVATE -fno-omit-frame-pointer)

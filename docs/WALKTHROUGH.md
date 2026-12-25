@@ -539,14 +539,25 @@ Reference counting makes every copy of a reference more expensive, and it needs 
 work for cycles, such as a list whose tail points at its head. A copying collector makes
 allocation very cheap, but it moves objects, so every pointer in the C++ code would have
 to be updated. Mark-sweep handles cycles and never moves anything; the price is a pause
-that grows with the heap ([`Heap::collect` src/heap.cpp:496](../src/heap.cpp#L496)).
+that grows with the heap ([`Heap::collect` src/heap.cpp:492](../src/heap.cpp#L492)).
 
 Allocation is still cheap. Small objects are cells in blocks of 64 KB, each block with cells
 of one size, and the heap keeps one run of free cells per size
-([`struct Run` src/blocks.h:18](../src/blocks.h#L18)). To allocate is to move the start of the
+([`struct Run` src/blocks.h:20](../src/blocks.h#L20)). To allocate is to move the start of the
 run forward, which compiled programs do without a call. The marks are in the block and not
 in the objects, so nobody ever visits a dead object: a block without marks is empty, and in
 the others the gaps are looked for when they are needed.
+
+New blocks come from the system one at a time until the heap has 2 MB, and then 32 at once
+([`void BlockPool::grow` src/blocks.cpp:47](../src/blocks.cpp#L47)). They fill one huge page. By
+itself, Linux hands out memory in pages of 4 KB, each at its first use, and the processor
+remembers the places of only a few thousand pages. With pages of 2 MB, `binary_trees` has 700 page
+faults instead of 9,700. It takes 13 to 18% less time, and the compiler written in Loonie 19 to 25%
+less. Small programs do not get them, because the system has to clear all 2 MB first. A huge page
+that goes back in pieces is split again, so blocks that came together also go together.
+
+Arrays of 2 MB or more ask for huge pages too, which takes 6 to 23% off `sieve`. That is not a
+better compiler: C gains 6 to 21% there if it asks for them, which glibc does with a setting.
 
 **23. What stops the collector from freeing an object that is still being built?**
 The order of steps. A collection can only start before the new object exists, and every
@@ -633,7 +644,7 @@ quadratic: 30 times slower than CPython at building a string of 200,000 characte
 string is a pointer, a length and an owner, and the bytes can sit in a buffer with room at
 the end. If a string ends exactly where the used part of its buffer ends, the new bytes go
 right behind it, and the result is a new, longer view of the same buffer
-([`Heap::newConcat` src/heap.cpp:342](../src/heap.cpp#L342)). The old string still sees
+([`Heap::newConcat` src/heap.cpp:337](../src/heap.cpp#L337)). The old string still sees
 only its own part, so nobody can notice. If two strings grow from the same start, the
 second one no longer ends at the used part, and it is copied. The price is memory: a short
 string can keep a long buffer alive.
