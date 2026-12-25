@@ -14,10 +14,22 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
-# Without this, SIGTERM would end the script at once, and `run` could not clean up.
-signal.signal(signal.SIGTERM, lambda *_: sys.exit("stopped"))
+# What the signal handler has to know. It runs in the main thread, and sees only the values of that.
+state = threading.local()
+
+
+def on_sigterm(*_):
+    """Without this, SIGTERM would end the script at once, and `run` could not clean up."""
+    if getattr(state, "starting", False):
+        state.stopped = True  # `run` does it, as soon as it knows the new process
+    else:
+        sys.exit("stopped")
+
+
+signal.signal(signal.SIGTERM, on_sigterm)
 
 
 def start(command, timeout, **options):
@@ -29,12 +41,19 @@ def start(command, timeout, **options):
 
 def run(command, timeout, input=None, check=False, **options):
     """Like subprocess.run with capture_output=True."""
-    process = start(command, timeout, stdin=None if input is None else subprocess.PIPE,
-                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, **options)
+    process = None
+    state.starting = True
     try:
+        process = start(command, timeout, stdin=None if input is None else subprocess.PIPE,
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, **options)
+        state.starting = False
+        if getattr(state, "stopped", False):
+            sys.exit("stopped")
         out, errors = process.communicate(input, timeout=timeout)
     except BaseException:
-        stop(process)
+        state.starting = False
+        if process:
+            stop(process)
         raise
     result = subprocess.CompletedProcess(command, process.returncode, out, errors)
     if check:
@@ -62,6 +81,17 @@ def is_gone(pid):
     return False
 
 
+# Makes it take a while until `run` knows a new process.
+SLOW_START = """
+start = programs.start
+def slow(*args, **options):
+    process = start(*args, **options)
+    time.sleep(0.5)
+    return process
+programs.start = slow
+"""
+
+
 def main():
     # A program that starts another one, which would run for ever.
     endless = ["/bin/sh", "-c", "(while true; do :; done) & echo $! > child; wait"]
@@ -75,11 +105,11 @@ def main():
                 sys.exit("a program is still there after the time was up")
 
         # The same if somebody stops the script. With SIGKILL it is the system that ends the loop.
-        for how in signal.SIGTERM, signal.SIGKILL:
+        for how, timeout, setup in ((signal.SIGTERM, 1000, ""), (signal.SIGTERM, 1000, SLOW_START),
+                                    (signal.SIGKILL, 1, "")):
             child.unlink()
-            script = f"import programs; programs.run({endless}, timeout=1, cwd={folder!r})"
-            if how == signal.SIGTERM:
-                script = script.replace("timeout=1", "timeout=1000")
+            script = (f"import programs, time\n{setup}\n"
+                      f"programs.run({endless}, timeout={timeout}, cwd={folder!r})")
             process = subprocess.Popen([sys.executable, "-c", script], stderr=subprocess.DEVNULL,
                                        cwd=pathlib.Path(__file__).parent)
             while not child.exists() or not child.read_text().endswith("\n"):
