@@ -1,6 +1,6 @@
 """Page faults, the most memory in use, and user and system time.  Usage: resident.py VERSION..."""
 import os, statistics, subprocess, sys
-for name in ("one", "binary_trees", "list", "strings", "bench_matrix", "keywords"):
+for name in ("one", "binary_trees", "list", "strings", "bench_matrix", "keywords", "bench_sieve", "hash"):
     for version in sys.argv[1:]:
         text = subprocess.run([f"{version}/build/loonie", "--dump-asm", f"exp/{name}.loonie"], capture_output=True, text=True, check=True).stdout
         open("p.s", "w").write(text)
