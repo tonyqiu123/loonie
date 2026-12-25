@@ -1,6 +1,8 @@
 #include "opt/lengths.h"
 
 #include <algorithm>
+#include <initializer_list>
+#include <iterator>
 #include <unordered_set>
 #include <vector>
 
@@ -73,10 +75,11 @@ class Keeper {
       bool isInside = std::ranges::any_of(changed, [&](const Loop* outer) {
         return loops_.contains(outer, (*loop)->header);
       });
-      if (isInside) continue;
-      std::vector<const Instr*> changes = findChanges(**loop);
-      if (changes.empty()) continue;
-      keep(**loop, changes);
+      if (isInside || isOftenLookedAt(**loop)) continue;
+      std::vector<Kept> kept = findChanged(**loop);
+      if (kept.empty()) continue;
+      findOthers(**loop, kept);
+      keep(**loop, kept);
       changed.push_back(loop->get());
     }
     return !changed.empty();
@@ -89,37 +92,77 @@ class Keeper {
     });
   }
 
-  // One new length for each array whose length the loop can keep in a register.
-  std::vector<const Instr*> findChanges(const Loop& loop) const {
-    std::vector<const Instr*> changes;
-    for (const Block* block : loop.blocks) {
-      if (block->isRare) continue;
-      for (const Instr* instr : block->instrs) {
-        if (looksAtArrays(*instr)) return {};
-        if (instr->op != Op::ArraySetLen) continue;
-        const Instr* array = instr->args[0];
-        if (loops_.contains(&loop, array->block) || nulls_.canBeNull(array, preheaderOf(loop))) continue;
-        bool isKnown = std::ranges::any_of(changes, [&](const Instr* change) {
-          return change->args[0] == array;
-        });
-        if (!isKnown) changes.push_back(instr);
-      }
-    }
-    std::erase_if(changes, [&](const Instr* change) { return !isAlone(loop, *change->args[0]); });
-    return changes;
+  // An array whose length is in a variable while the loop runs.
+  struct Kept {
+    Instr* array;
+    int64_t variable;
+    const Instr* like;  // new instructions belong to the same place in the source
+    bool isChanged;     // by the loop
+  };
+
+  static bool contains(const std::vector<Kept>& kept, const Instr* array) {
+    return std::ranges::find(kept, array, &Kept::array) != kept.end();
   }
 
-  // Whether the loop never asks for this length through another name of the array.
-  bool isAlone(const Loop& loop, const Instr& array) const {
-    std::unordered_set<const Instr*> others;
-    for (const Block* block : loop.blocks) {
-      for (const Instr* instr : block->instrs) {
-        if (instr->op != Op::ArrayLen && instr->op != Op::ArraySetLen) continue;
-        if (instr->args[0] != &array) others.insert(instr->args[0]);
-      }
+  // Then the lengths would have to go back into memory in most rounds.
+  static bool isOftenLookedAt(const Loop& loop) {
+    return std::ranges::any_of(loop.blocks, [](const Block* block) {
+      return !block->isRare && std::ranges::any_of(block->instrs, [](const Instr* instr) {
+        return looksAtArrays(*instr);
+      });
+    });
+  }
+
+  // The arrays that the loop pushes to or pops from, if it has no other name for them.
+  std::vector<Kept> findChanged(const Loop& loop) {
+    std::vector<Kept> changed;
+    for (const Instr* instr : lengthsIn(loop, {Op::ArraySetLen})) {
+      const Instr& array = *instr->args[0];
+      if (!isThereBefore(loop, array) || contains(changed, &array)) continue;
+      if (isAlone(array, loop, {Op::ArrayLen, Op::ArraySetLen})) add(changed, *instr, true);
     }
-    return std::ranges::all_of(others, [&](const Instr* other) {
-      return isUnknownTo(array, *other, loop) || isUnknownTo(*other, array, loop);
+    return changed;
+  }
+
+  // The arrays that the loop only asks for their length. That stays the same if it is none of
+  // those that change.
+  void findOthers(const Loop& loop, std::vector<Kept>& kept) {
+    std::vector<const Instr*> changes = lengthsIn(loop, {Op::ArraySetLen});
+    for (const Instr* instr : lengthsIn(loop, {Op::ArrayLen})) {
+      const Instr& array = *instr->args[0];
+      if (!isThereBefore(loop, array) || contains(kept, &array)) continue;
+      bool isChanged = std::ranges::any_of(changes, [&](const Instr* change) {
+        return change->args[0] == &array;
+      });
+      if (!isChanged && isAlone(array, loop, {Op::ArraySetLen})) add(kept, *instr, false);
+    }
+  }
+
+  static std::vector<const Instr*> lengthsIn(const Loop& loop, std::initializer_list<Op> ops) {
+    std::vector<const Instr*> found;
+    for (const Block* block : loop.blocks) {
+      std::ranges::copy_if(block->instrs, std::back_inserter(found), [&](const Instr* instr) {
+        return std::ranges::find(ops, instr->op) != ops.end();
+      });
+    }
+    return found;
+  }
+
+  void add(std::vector<Kept>& kept, const Instr& like, bool isChanged) {
+    kept.push_back({like.args[0], static_cast<int64_t>(function_.locals.size()), &like, isChanged});
+    function_.locals.push_back({"", Ty::I64});
+  }
+
+  bool isThereBefore(const Loop& loop, const Instr& array) const {
+    return !loops_.contains(&loop, array.block) && !nulls_.canBeNull(&array, preheaderOf(loop));
+  }
+
+  // Whether the loop has none of these instructions for another name of the array.
+  bool isAlone(const Instr& array, const Loop& loop, std::initializer_list<Op> ops) const {
+    return std::ranges::all_of(lengthsIn(loop, ops), [&](const Instr* instr) {
+      const Instr& other = *instr->args[0];
+      return &other == &array || isUnknownTo(array, other, loop) ||
+             isUnknownTo(other, array, loop);
     });
   }
 
@@ -153,12 +196,7 @@ class Keeper {
     });
   }
 
-  void keep(const Loop& loop, const std::vector<const Instr*>& changes) {
-    std::vector<Kept> kept;
-    for (const Instr* change : changes) {
-      kept.push_back({change->args[0], static_cast<int64_t>(function_.locals.size()), change});
-      function_.locals.push_back({"", Ty::I64});
-    }
+  void keep(const Loop& loop, const std::vector<Kept>& kept) {
     Block* before = preheaderOf(loop);
     std::vector<Instr*> loads = load(kept, before);
     before->instrs.insert(before->instrs.end() - 1, loads.begin(), loads.end());
@@ -180,12 +218,6 @@ class Keeper {
       }
     }
   }
-
-  struct Kept {
-    Instr* array;
-    int64_t variable;
-    const Instr* like;  // new instructions belong to the same place in the source
-  };
 
   static void useVariable(Instr& instr, const Kept& length) {
     if (instr.args.empty() || instr.args[0] != length.array) return;
@@ -230,6 +262,7 @@ class Keeper {
   std::vector<Instr*> store(const std::vector<Kept>& kept, Block* block) {
     std::vector<Instr*> out;
     for (const Kept& length : kept) {
+      if (!length.isChanged) continue;
       out.push_back(create(block, Op::LocalGet, Ty::I64, {}, length.variable, length));
       out.push_back(create(block, Op::ArraySetLen, Ty::Void, {length.array, out.back()}, 0, length));
     }

@@ -428,6 +428,8 @@ TEST(lengths_stay_in_registers) {
   CHECK_EQ(lengthsIn("for i in 0..n { push(zs, i); }"), 0u);
   CHECK_EQ(lengthsIn("for i in 0..n { push(xs, i); }"), 0u);
   CHECK_EQ(lengthsIn("for i in 0..n { if i % 3 == 0 { push(zs, i); } sum += len(xs); }"), 0u);
+  // A new array cannot have a second name yet.
+  CHECK_EQ(lengthsIn("for i in 0..n { push(zs, i); if len(ys) > i { sum += 1; } }"), 0u);
   // These can be the same array.
   CHECK(lengthsIn("for i in 0..n { push(xs, i); sum += len(ys); }") > 0);
   // The function can change it.

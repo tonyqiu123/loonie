@@ -47,6 +47,10 @@ constexpr std::array kPassNotes = {
     PassNote{"licm", "Work that gives the same result in every round moves out of its loop."},
     PassNote{"check-elimination", "Checks that cannot fail are gone, most of all the bounds checks "
                                   "of loops that stay inside an array."},
+    PassNote{"array-lengths", "Where a loop pushes to an array, the length stays in a register and "
+                              "goes back into the array behind the loop."},
+    PassNote{"array-room", "Where every round of a counting loop pushes, an array that has to grow "
+                           "makes room for all rounds that are left, up to 4096 bytes."},
     PassNote{"if-conversion", "Where two ways differ only in a value, both are computed and a select "
                               "picks one, so the processor has no branch to guess."},
     PassNote{"vector-loops", "Where a loop treats all numbers of an array alike, a second loop in "
