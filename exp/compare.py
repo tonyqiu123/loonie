@@ -5,6 +5,17 @@ versions = sys.argv[1:]  # the first one is the base
 print(" ".join(subprocess.run("lscpu | grep 'Model name'", shell=True, capture_output=True, text=True).stdout.split()))
 FUNCTION = re.compile(r"^  \.p2align 6\n(?=_?loonie_fn_)", re.M)
 PLACES = (0, 16, 32, 48)
+LONG = re.compile(r"  mov(?:abs)? rdx, (-?\d+)\n  imul rdx\n")
+def assembly(version, source):
+    """The code of NAME, or for NAME@memory the same code with the long constants in memory."""
+    compiler, _, change = version.partition("@")
+    text = subprocess.run([f"{compiler}/build/loonie", "--dump-asm", source], capture_output=True, text=True, check=True).stdout
+    if change == "memory":
+        numbers = dict.fromkeys(LONG.findall(text))
+        text = LONG.sub(lambda m: f"  imul qword ptr [rip + .Lnumber_{list(numbers).index(m[1])}]\n", text)
+        if numbers:
+            text += "\n  .section .rodata\n  .p2align 3\n" + "".join(f".Lnumber_{i}:\n  .quad {n}\n" for i, n in enumerate(numbers))
+    return text
 def run(command):
     child = subprocess.Popen(command, stdout=subprocess.PIPE)
     out = child.stdout.read()
@@ -26,12 +37,11 @@ raw, ratios = {}, {}
 for name, (source, arguments) in programs.items():
     commands, sizes, texts = {}, {}, {}
     for version in versions:
-        text = subprocess.run([f"{version}/build/loonie", "--dump-asm", source], capture_output=True, text=True, check=True).stdout
-        texts[version] = text
+        text = texts[version] = assembly(version, source)
         for place in PLACES:
             file = f"{name}-{version}-{place}"
             open(file + ".s", "w").write(FUNCTION.sub(f"  .p2align 6\n  .space {place}\n", text))
-            subprocess.run(["clang++", file + ".s", f"{version}/build/libloonie_runtime.a", "-o", file, "-pthread"], check=True)
+            subprocess.run(["clang++", file + ".s", f"{version.partition('@')[0]}/build/libloonie_runtime.a", "-o", file, "-pthread"], check=True)
             commands[version, place] = ["./" + file, *arguments]
         sizes[version] = int(subprocess.run(["size", f"{name}-{version}-0"], capture_output=True, text=True).stdout.split("\n")[1].split()[0])
     if len(set(texts.values())) == 1:

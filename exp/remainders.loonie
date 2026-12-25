@@ -1,0 +1,24 @@
+// Remainders of numbers without a known limit, in loops of different sizes.
+fn sevens(n: int) -> int {
+  let sum = 0;
+  for i in 0..n { sum += i % 7; }
+  return sum;
+}
+fn calendar(n: int, days: [int]) -> int {
+  let sum = 0;
+  for i in 0..n {
+    days[i % 7] += 1;
+    if i % 10 == 3 { sum += i / 60; }
+  }
+  return sum;
+}
+fn digits(n: int) -> int {
+  let sum = 0;
+  let rest = n;
+  while rest != 0 { sum += rest % 10; rest = rest / 10; }
+  return sum;
+}
+let days = [0, 0, 0, 0, 0, 0, 0];
+let sum = sevens(20000000) + calendar(20000000, days);
+for i in 0..2000000 { sum += digits(i * 977); }
+print(sum, days);
