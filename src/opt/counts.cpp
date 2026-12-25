@@ -186,13 +186,17 @@ class Writer {
     }
     fast_.begin(kRounds, old_.checks);
     size_t back = old_.loop.header->preds[0] == old_.loop.last ? 0 : 1;
-    std::vector<Instr*> next;
+    std::vector<Instr*> carried, next;
+    for (size_t i = 0; i < old_.counters.size(); ++i) {
+      carried.push_back(fast_.carry(fast_.start(i)));
+    }
     for (size_t i = 0; i < old_.counters.size(); ++i) {
       const Instr& counter = *old_.counters[i];
       Mask grown = growth(counter.args[back], &counter);
       Instr* more = grown.kind == Mask::Some ? emit(Op::BytesCount, Ty::I64, {grown.bytes})
                                              : fast_.number(grown.kind == Mask::All ? kRounds : 0);
-      next.push_back(fast_.emit(fast_.body(), Op::Add, Ty::I64, {fast_.other(i), more}, counter));
+      next.push_back(fast_.emit(fast_.body(), Op::Add, Ty::I64, {carried[i], more}, counter));
+      FastLoop::setNext(carried[i], next[i]);
     }
     fast_.end(next);
   }

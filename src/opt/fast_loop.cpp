@@ -116,9 +116,8 @@ void FastLoop::begin(int64_t rounds, const std::vector<IndexCheck>& checks) {
   lastStart_ = findLast(checks);
   require(emit(front_, Op::Le, Ty::Bool, {loop_.start, lastStart_}, *loop_.counter));
   body_ = function_.addBlock();
-  for (size_t i = 0; i < old_.size(); ++i) {
-    inBody_.push_back(emit(body_, Op::Phi, old_[i]->ty, {starts_[i]}, *old_[i]));
-  }
+  exit_ = function_.addBlock();
+  counter_ = emit(body_, Op::Phi, Ty::I64, {loop_.start}, *loop_.counter);
 }
 
 void FastLoop::end(const std::vector<Instr*>& others) {
@@ -127,18 +126,19 @@ void FastLoop::end(const std::vector<Instr*>& others) {
   emit(front_, Op::Jump, Ty::Void, {}, at);
   connect(front_, body_);
 
-  std::vector<Instr*> next = {emit(body_, Op::Add, Ty::I64, {counter(), step}, at)};
-  next.insert(next.end(), others.begin(), others.end());
-  Instr* goesOn = emit(body_, Op::Le, Ty::Bool, {next[0], lastStart_}, at);
+  Instr* next = emit(body_, Op::Add, Ty::I64, {counter_, step}, at);
+  setNext(counter_, next);
+  Instr* goesOn = emit(body_, Op::Le, Ty::Bool, {next, lastStart_}, at);
   emit(body_, Op::Branch, Ty::Void, {goesOn}, at);
   connect(body_, body_);
-  connect(body_, joined_);
+  connect(body_, exit_);
 
+  emit(exit_, Op::Jump, Ty::Void, {}, at);
+  connect(exit_, joined_);
   emit(joined_, Op::Jump, Ty::Void, {}, at);
   connect(joined_, loop_.header);
   for (size_t i = 0; i < old_.size(); ++i) {
-    inBody_[i]->args.push_back(next[i]);
-    inJoined_[i]->args.push_back(next[i]);
+    inJoined_[i]->args.push_back(i == 0 ? next : others[i - 1]);
     old_[i]->args.push_back(inJoined_[i]);
   }
 }

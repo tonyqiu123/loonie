@@ -818,14 +818,14 @@ one register, and the loop can work on two such pairs at a time. The hard parts 
 and the end. Before the loop starts, the length of each array already tells how far every index
 is fine. So a fast loop without any checks goes that far, four rounds at a time, and the old
 loop does the rest, always at least one round ([`class Candidate`
-src/opt/vectors.cpp:70](../src/opt/vectors.cpp#L70)). If an index is out of range, the old loop
+src/opt/vectors.cpp:71](../src/opt/vectors.cpp#L71)). If an index is out of range, the old loop
 gets there and reports it, with the same text and the same place as before.
 
 In C, `x` and `y` could overlap by one item, and clang has to compare addresses. Loonie's arrays
 are the same one or have nothing in common. If all of them are read and written at the same
 index, even the same array twice is fine. Only for something like `y[i] = x[i - 1]` one
 comparison in front is needed ([`findOverlaps`
-src/opt/vectors.cpp:200](../src/opt/vectors.cpp#L200)).
+src/opt/vectors.cpp:201](../src/opt/vectors.cpp#L201)).
 A sum of floats stays as it is: adding them in another order gives another result. Ints wrap
 around, so for them every order gives the same sum.
 
@@ -835,7 +835,7 @@ third one, with 255 where the answer is yes and 0 where it is no. The hard part 
 cannot send some of the sixteen characters one way and the rest another way. So every block of the
 loop gets such a mask instead, of the rounds that would get there. For `c >= 'a' && c <= 'z'` it is
 the mask of the first test AND that of the second, and where two ways meet, it is an OR
-([`Mask roundsAt` src/opt/counts.cpp:222](../src/opt/counts.cpp#L222)). A counter grows by the number
+([`Mask roundsAt` src/opt/counts.cpp:226](../src/opt/counts.cpp#L226)). A counter grows by the number
 of yes answers in the mask of its `n += 1`.
 
 This only works because nobody can tell that all blocks ran in every round. So the loop must do

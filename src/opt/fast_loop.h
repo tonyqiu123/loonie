@@ -1,8 +1,8 @@
 // A second version of a loop that does several rounds at once and stands in front of the old
 // one. This is what the passes vector-loops and count-bytes have in common:
 //
-//   outside -> conditions -> fast loop -> joined -> old loop
-//                    \______________________/
+//   outside -> conditions -> fast loop -> exit -> joined -> old loop
+//                    \______________________________/
 //
 // How far the fast loop can go is computed before it starts, from the end of the loop and the
 // lengths of the arrays, so it checks no index. The old loop does the rest. That is at least one
@@ -51,7 +51,7 @@ constexpr int64_t kFarthest = 1 << 20;
 std::optional<int64_t> offsetFromCounter(
     const ir::Instr& instr, const std::unordered_map<const ir::Instr*, int64_t>& offsets);
 
-// Writes it. First come the conditions, then begin(), the work of the fast loop, and end().
+// Writes it. First come the conditions, then begin(), what the loop carries, its work, and end().
 class FastLoop {
  public:
   // `others` are the phis of the header besides the counter.
@@ -62,15 +62,25 @@ class FastLoop {
                   const ir::Instr& like);
   ir::Block* front() const { return front_; }  // the end of the conditions
   ir::Block* body() const { return body_; }
+  ir::Block* exit() const { return exit_; }    // runs once, after the fast loop
   ir::Instr* number(int64_t value);  // in front of the loop
 
   // Unless this holds, everything is left to the old loop.
   void require(ir::Instr* condition);
   // Begins with the loop, which does so many rounds at once.
   void begin(int64_t rounds, const std::vector<IndexCheck>& checks);
-  ir::Instr* counter() const { return inBody_[0]; }
-  ir::Instr* other(size_t i) const { return inBody_[i + 1]; }
-  // What the other phis get for the next time.
+  ir::Instr* counter() const { return counter_; }
+
+  // The first value of one of the other phis.
+  ir::Instr* start(size_t other) const { return starts_[other + 1]; }
+  // A value that changes from one turn of the fast loop to the next. All of them come before
+  // anything else in the body.
+  ir::Instr* carry(ir::Instr* first) {
+    return emit(body_, ir::Op::Phi, first->ty, {first}, *first);
+  }
+  static void setNext(ir::Instr* carried, ir::Instr* next) { carried->args.push_back(next); }
+
+  // Takes the values that the other phis have after the fast loop.
   void end(const std::vector<ir::Instr*>& others);
 
  private:
@@ -82,11 +92,13 @@ class FastLoop {
   const CountedLoop& loop_;
   ir::Block* front_;
   ir::Block* body_ = nullptr;
+  ir::Block* exit_ = nullptr;
   ir::Block* joined_;
   int64_t rounds_ = 0;
+  ir::Instr* counter_ = nullptr;
   ir::Instr* lastStart_ = nullptr;  // the last value of the counter that the fast loop can take
-  // The same phis in the old header, with their first values, in the body, and in `joined_`.
-  std::vector<ir::Instr*> old_, starts_, inBody_, inJoined_;
+  // The same phis in the old header, with their first values, and in `joined_`.
+  std::vector<ir::Instr*> old_, starts_, inJoined_;
 };
 
 }  // namespace loonie::opt

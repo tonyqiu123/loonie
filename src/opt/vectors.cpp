@@ -1,6 +1,7 @@
 #include "opt/vectors.h"
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <optional>
 #include <set>
@@ -250,14 +251,20 @@ class Writer {
     std::vector<IndexCheck> checks = old_.checks;
     for (IndexCheck& check : checks) check.length = steady(check.length);
     fast_.begin(kRounds, checks);
+    std::vector<std::array<Instr*, kPairs>> totals(old_.sums.size());
+    for (auto& total : totals) {
+      for (Instr*& pair : total) pair = fast_.carry(zeros());
+    }
     // No round needs what another one does, so the order of the pairs does not matter. This one
     // puts loads next to loads.
     for (const Instr* instr : old_.work) {
       for (int pair = 0; pair < kPairs; ++pair) join(*instr, pair);
     }
-    std::vector<Instr*> totals;
-    for (size_t i = 0; i < old_.sums.size(); ++i) totals.push_back(add(old_.sums[i], i));
-    fast_.end(totals);
+    std::vector<Instr*> sums;
+    for (size_t i = 0; i < totals.size(); ++i) {
+      sums.push_back(add(old_.sums[i], totals[i], fast_.start(i)));
+    }
+    fast_.end(sums);
   }
 
  private:
@@ -267,19 +274,28 @@ class Writer {
     return phis;
   }
 
-  // The sum after all rounds of the fast loop.
-  Instr* add(const Sum& sum, size_t index) {
-    Block* body = fast_.body();
-    Instr* total = fast_.other(index);
-    for (auto [value, isNegative] : sum.parts) {
-      Instr* both = joined(value, 0);
-      for (int pair = 1; pair < kPairs; ++pair) {
-        both = fast_.emit(body, Op::Add, Ty::I64x2, {both, joined(value, pair)}, *sum.phi);
-      }
-      Instr* one = fast_.emit(body, Op::AddHalves, Ty::I64, {both}, *sum.phi);
-      total = fast_.emit(body, isNegative ? Op::Sub : Op::Add, Ty::I64, {total, one}, *sum.phi);
+  Instr* zeros() {
+    if (!zeros_) {
+      Instr* zero = fast_.number(0);
+      zeros_ = fast_.emit(fast_.front(), Op::Pair, Ty::I64x2, {zero, zero}, *old_.loop.counter);
     }
-    return total;
+    return zeros_;
+  }
+
+  // Each pair adds up its own rounds. After the loop, all of that comes together.
+  Instr* add(const Sum& sum, const std::array<Instr*, kPairs>& totals, Instr* start) {
+    Instr* all = nullptr;
+    for (int pair = 0; pair < kPairs; ++pair) {
+      Instr* total = totals[pair];
+      for (auto [value, isNegative] : sum.parts) {
+        total = fast_.emit(fast_.body(), isNegative ? Op::Sub : Op::Add, Ty::I64x2,
+                           {total, joined(value, pair)}, *sum.phi);
+      }
+      FastLoop::setNext(totals[pair], total);
+      all = all ? fast_.emit(fast_.exit(), Op::Add, Ty::I64x2, {all, total}, *sum.phi) : total;
+    }
+    Instr* one = fast_.emit(fast_.exit(), Op::AddHalves, Ty::I64, {all}, *sum.phi);
+    return fast_.emit(fast_.exit(), Op::Add, Ty::I64, {start, one}, *sum.phi);
   }
 
   // What gives the same in every round.
@@ -359,6 +375,7 @@ class Writer {
   std::unordered_map<const Instr*, Instr*> twice_;   // the same value in both halves
   std::unordered_map<const Instr*, Instr*> pairs_[kPairs];  // by the value of the old loop
   std::map<int64_t, Instr*> indexes_;                // by offset
+  Instr* zeros_ = nullptr;
 };
 
 }  // namespace
