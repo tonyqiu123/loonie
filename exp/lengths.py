@@ -14,15 +14,20 @@ def run(command):
     child.returncode = os.waitstatus_to_exitcode(status)
     assert child.returncode == 0, command
     return (usage.ru_utime + usage.ru_stime) * 1000, out
+def assembly(version, source):
+    """The code of NAME. For NAME@scalar, without the passes that do several rounds at once."""
+    compiler, _, change = version.partition("@")
+    without = ["--disable-pass", "vector-loops", "--disable-pass", "count-bytes"] if change else []
+    return subprocess.run([f"{compiler}/build/loonie", "--dump-asm", *without, source], capture_output=True, text=True, check=True).stdout
 raw = {}
 for source in sorted(pathlib.Path("exp/lengths").glob("*.loonie")):
     name = source.stem
     for version in versions:
-        text = subprocess.run([f"{version}/build/loonie", "--dump-asm", source], capture_output=True, text=True, check=True).stdout
+        text = assembly(version, source)
         for place in PLACES:
             file = f"{name}-{version}-{place}"
             open(file + ".s", "w").write(FUNCTION.sub(f"  .p2align 6\n  .space {place}\n", text))
-            subprocess.run(["clang++", file + ".s", f"{version}/build/libloonie_runtime.a", "-o", file, "-pthread"], check=True)
+            subprocess.run(["clang++", file + ".s", f"{version.partition('@')[0]}/build/libloonie_runtime.a", "-o", file, "-pthread"], check=True)
     for length in LENGTHS:
         times, outputs = {}, set()
         for _ in range(5):

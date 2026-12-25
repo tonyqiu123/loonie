@@ -1,18 +1,26 @@
 name: Experiment
 on: { push: { branches: [native/experiment-constants] } }
 jobs:
-  constants:
-    strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm], copy: [1, 2] } }
+  measure:
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm], copy: [1, 2], what: [programs, lengths] }
+    name: ${{ matrix.what }} (${{ matrix.os }}, ${{ matrix.copy }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 60
     env: { CXX: clang++ }
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          git worktree add -q ints 12fb441108efa632b81c6ae778e46cd4124c34c1
-          git worktree add -q carried c1272b014308439b0915b9604d91157e64c5b724
-          git worktree add -q wide 5dc3d24fef66f8459c5629e3bbfc3f99daaad14a
-          for v in ints carried wide; do cmake -S $v -B $v/build > /dev/null; cmake --build $v/build -j4 --target loonie loonie_runtime | tail -1; done
-      - run: sudo apt-get update -q; sudo apt-get install -qy linux-tools-common linux-tools-$(uname -r) || sudo apt-get install -qy linux-tools-azure; sudo sysctl -w kernel.perf_event_paranoid=-1
-      - run: python3 exp/compare.py --all --only=int_,letters,grid,ten,compiler ints carried wide 2>&1 | sed 's/^/RESULT /'
+          git worktree add -q main cd80e5d
+          git worktree add -q best 87eaefd
+          git worktree add -q products 52f9b16
+          git worktree add -q exact 128d66f
+          for v in main best products exact; do cmake -S $v -B $v/build > /dev/null; cmake --build $v/build -j4 --target loonie loonie_runtime | tail -1; done
+      - if: matrix.what == 'programs'
+        run: |
+          sudo apt-get update -q; sudo apt-get install -qy linux-tools-common linux-tools-$(uname -r) || sudo apt-get install -qy linux-tools-azure; sudo sysctl -w kernel.perf_event_paranoid=-1
+          python3 exp/compare.py --all --only=int_,best_,above_,float_dot,letters,matrix,short_texts,grid,ten,twenty,nbody,sieve,spectral_norm,fib,compiler,chess,lisp main best products exact 2>&1 | sed 's/^/RESULT /'
+      - if: matrix.what == 'lengths'
+        run: python3 exp/lengths.py main@scalar main exact 2>&1 | sed 's/^/RESULT /'
