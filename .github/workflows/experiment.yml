@@ -17,7 +17,11 @@ jobs:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          git worktree add -q --detach new bd9687f
-          cmake -S new -B new/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build new/build -j4 --target loonie loonie_runtime | tail -1; test -x new/build/loonie
+          for v in old:df08ca3 new:bd9687f; do
+            name=${v%%:*}
+            git worktree add -q --detach $name ${v##*:}
+            cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
+          done
           cp new/bench/sieve.loonie exp/bench_sieve.loonie
           python3 exp/loop_map.py new 2>&1 | sed -u 's/^/RESULT /'
+          for p in tak collatz int_twenty; do python3 exp/far_places.py $p old new 2>&1 | sed -u 's/^/RESULT /'; done
