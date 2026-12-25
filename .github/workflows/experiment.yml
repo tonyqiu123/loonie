@@ -7,6 +7,8 @@ jobs:
       matrix:
         os: [ubuntu-24.04]
         copy: [1, 2, 3, 4, 5, 6, 7, 8]
+        include:
+          - { os: ubuntu-24.04-arm, copy: 1 }
     name: loops (${{ matrix.os }}, ${{ matrix.copy }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 200
@@ -15,13 +17,12 @@ jobs:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          for v in old:df08ca3 new:bd9687f; do
+          for v in new:bd9687f groups:255d90f placed:0df17e1; do
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
             cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
           done
-          for v in fit lines few align32 align64 page; do ln -s new new@$v; done
           cp new/bench/sieve.loonie exp/bench_sieve.loonie
-          if grep -q 9V74 /proc/cpuinfo; then for p in tak keywords collatz; do python3 exp/far_places.py $p old new 2>&1 | sed -u 's/^/RESULT /'; done; fi
-          python3 exp/loop_starts.py new int_dot int_max best_int bench_maximum int_sum above_float above_int best_float short_texts digits strings bench_sieve matrix_exact bench_matrix push_rows push_filter remainders collatz letters twenty ten_rounds 2>&1 | sed -u 's/^/RESULT /'
-          STEP=16 python3 exp/compare.py --all new new@fit new@lines new@few new@align32 new@align64 new@page 2>&1 | sed -u 's/^/RESULT /'
+          python3 exp/build_cost.py new placed 2>&1 | sed -u 's/^/RESULT build /'
+          if [ $(uname -m) = x86_64 ]; then python3 placed/tests/x64_places.py placed/build/loonie exp/*.loonie placed/examples/*.loonie placed/selfhost/main.loonie 2>&1 | sed -u 's/^/RESULT /'; fi
+          STEP=8 python3 exp/compare.py --all new groups placed 2>&1 | sed -u 's/^/RESULT /'
