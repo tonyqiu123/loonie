@@ -568,7 +568,7 @@ each made with `push`, take 61 to 76% less time with that, and 350 page faults i
 
 But a program can also need much memory once and little for hours. So if it needs less than a quarter
 of what it once used, and has made 16 times as much since then, the free pages go back
-([`void Heap::returnMemory` src/heap.cpp:542](../src/heap.cpp#L542)).
+([`void Heap::returnMemory` src/heap.cpp:541](../src/heap.cpp#L541)).
 
 An array can grow, so its items are an object of their own. But most short arrays never do. So one
 that is made with items has them right behind it, up to 4 KB, and compiled programs make it without
