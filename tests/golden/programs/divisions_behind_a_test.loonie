@@ -1,0 +1,51 @@
+// Divisions in a loop, behind a test that the divisor is not zero. On one of the ways to the loop
+// it is the constant zero, and then nothing may divide in front of the loop: on x86-64 that would
+// stop the program.
+fn quotients(x: int, n: int, skip: bool, go: bool) -> int {
+  let divisor = 0;
+  let goes = go;
+  if skip {
+    divisor = x;
+    goes = false;
+  }
+  let total = 0;
+  if goes {
+    for i in 0..n {
+      if divisor != 0 { total += x / divisor; } else { total += 1; }
+    }
+  }
+  return total;
+}
+
+fn remainders(x: int, n: int, skip: bool, go: bool) -> int {
+  let divisor = 0;
+  let goes = go;
+  if skip {
+    divisor = x;
+    goes = false;
+  }
+  let total = 0;
+  if goes {
+    for i in 0..n {
+      if divisor == 0 { total += i; } else { total += x % divisor; }
+    }
+  }
+  return total;
+}
+
+struct Rate { per: int }
+
+fn missing(x: int, n: int) -> int {
+  let rate: Rate? = None;
+  if x > 7 { rate = Some(Rate(x - 6)); }
+  let total = 0;
+  for i in 0..n {
+    if let Some(r) = rate { total += x / r.per; } else { total -= i; }
+  }
+  return total;
+}
+
+for x in 5..11 {
+  print(quotients(x, 3, x % 2 == 0, x % 3 == 1), remainders(x, 4, x % 2 == 0, x % 3 == 1));
+  print(missing(x, 3));
+}
