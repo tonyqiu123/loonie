@@ -9,6 +9,7 @@ jobs:
         copy: [1, 2, 3, 4, 5, 6, 7, 8]
         include:
           - { os: ubuntu-24.04-arm, copy: 1 }
+          - { os: ubuntu-24.04-arm, copy: 2 }
     name: loops (${{ matrix.os }}, ${{ matrix.copy }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 200
@@ -17,13 +18,12 @@ jobs:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          for v in new:bd9687f groups:255d90f placed:0df17e1; do
+          for v in new:bd9687f final:bbc9271; do
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
             cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
           done
           cp new/bench/sieve.loonie exp/bench_sieve.loonie
-          python3 exp/build_cost.py new placed 2>&1 | sed -u 's/^/RESULT build /'
-          if [ $(uname -m) = x86_64 ]; then python3 placed/tests/x64_places.py placed/build/loonie exp/*.loonie placed/examples/*.loonie placed/selfhost/main.loonie 2>&1 | sed -u 's/^/RESULT /'; fi
-          if [ $(uname -m) = x86_64 ]; then ln -s placed placed@loads; more=placed@loads; fi
-          STEP=8 python3 exp/compare.py --all new groups placed $more 2>&1 | sed -u 's/^/RESULT /'
+          python3 exp/build_cost.py new final 2>&1 | sed -u 's/^/RESULT build /'
+          if [ $(uname -m) = x86_64 ]; then python3 final/tests/x64_places.py final/build/loonie exp/*.loonie final/examples/*.loonie final/selfhost/main.loonie 2>&1 | sed -u 's/^/RESULT /'; fi
+          STEP=8 python3 exp/compare.py --all new final 2>&1 | sed -u 's/^/RESULT /'
