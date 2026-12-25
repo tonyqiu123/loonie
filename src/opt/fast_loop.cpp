@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <map>
+#include <unordered_set>
 #include <utility>
 
 namespace loonie::opt {
@@ -51,16 +52,49 @@ std::optional<int64_t> offsetFromCounter(
   return -kFarthest <= offset && offset <= kFarthest ? std::optional(offset) : std::nullopt;
 }
 
-FastLoop::FastLoop(ir::Function& function, const CountedLoop& loop, std::vector<Instr*> others)
-    : function_(function), loop_(loop), front_(function.addBlock()), joined_(function.addBlock()),
-      old_(std::move(others)) {
+FastLoop::FastLoop(ir::Function& function, const CountedLoop& loop, int64_t rounds,
+                   std::vector<Instr*> others)
+    : function_(function), loop_(loop), rounds_(rounds), front_(function.addBlock()),
+      joined_(function.addBlock()), old_(std::move(others)) {
   old_.insert(old_.begin(), loop.counter);
-  size_t entry = loop.header->preds[0] == loop.outside ? 0 : 1;
+  // Not loop.outside and loop.start: another fast loop may have changed what comes before.
+  size_t back = loop.header->preds[0] == loop.last ? 0 : 1;
   for (const Instr* phi : old_) {
-    starts_.push_back(phi->args[entry]);
+    starts_.push_back(phi->args[1 - back]);
+    lasts_.push_back(phi->args[back]);
     inJoined_.push_back(emit(joined_, Op::Phi, phi->ty, {}, *phi));
   }
-  redirect(loop.outside, loop.header, front_, [](const Instr*) { return nullptr; });
+  canFinish_ = findCanFinish();
+  redirect(loop.header->preds[1 - back], loop.header, front_, [](const Instr*) { return nullptr; });
+
+  int64_t least = rounds_ + (canFinish_ ? 0 : 1);
+  Instr* start = starts_[0];
+  Instr* end = inFront(loop_.end);
+  isLongEnough_ = start->isConst() && 0 <= start->imm && start->imm <= kFarthest;
+  if (isLongEnough_) {
+    require(emit(front_, Op::Le, Ty::Bool, {number(start->imm + least), end}, *loop.counter));
+  } else {
+    // If the difference does not fit, this can be wrong.
+    Instr* length = emit(front_, Op::Sub, Ty::I64, {end, start}, *loop.counter);
+    require(emit(front_, Op::Le, Ty::Bool, {number(least), length}, *loop.counter));
+  }
+}
+
+bool FastLoop::findCanFinish() const {
+  std::unordered_set<const Block*> inside(loop_.blocks.begin(), loop_.blocks.end());
+  const Block* behind = loop_.last->succs[1];
+  size_t edge = std::ranges::find(behind->preds, loop_.last) - behind->preds.begin();
+  for (const auto& block : function_.blocks) {
+    if (inside.contains(block.get())) continue;
+    for (const Instr* instr : block->instrs) {
+      for (size_t i = 0; i < instr->args.size(); ++i) {
+        if (!inside.contains(instr->args[i]->block)) continue;
+        bool isOnEdge = block.get() == behind && instr->op == Op::Phi && i == edge;
+        if (!isOnEdge || !std::ranges::count(lasts_, instr->args[i])) return false;
+      }
+    }
+  }
+  return true;
 }
 
 Instr* FastLoop::emit(Block* block, Op op, Ty ty, std::vector<Instr*> args, const Instr& like) {
@@ -92,17 +126,17 @@ Instr* FastLoop::findLast(const std::vector<IndexCheck>& checks) {
     if (!isNew) entry->second = std::max(entry->second, offset);
   }
   if (loop_.lowestStart < lowest) {
-    require(emit(front_, Op::Le, Ty::Bool, {number(lowest), loop_.start}, at));
+    require(emit(front_, Op::Le, Ty::Bool, {number(lowest), starts_[0]}, at));
   }
   // A loop with its test at the end can start with a counter that is not below the end. With
   // this, no difference below can overflow, because the start is not negative.
-  if (loop_.lowestEnd < 0) {
-    require(emit(front_, Op::Lt, Ty::Bool, {loop_.start, inFront(loop_.end)}, at));
+  if (loop_.lowestEnd < 0 && !isLongEnough_) {
+    require(emit(front_, Op::Lt, Ty::Bool, {starts_[0], inFront(loop_.end)}, at));
   }
   auto minus = [&](Instr* value, int64_t by) {
     return emit(front_, Op::Add, Ty::I64, {value, number(-by)}, at);
   };
-  Instr* last = minus(inFront(loop_.end), rounds_ + 1);  // one round is for the old loop
+  Instr* last = minus(inFront(loop_.end), rounds_ + (canFinish_ ? 0 : 1));
   for (auto [length, offset] : farthest) {
     Instr* other = minus(inFront(length), rounds_ + offset);
     Instr* isLess = emit(front_, Op::Lt, Ty::Bool, {other, last}, at);
@@ -111,18 +145,21 @@ Instr* FastLoop::findLast(const std::vector<IndexCheck>& checks) {
   return last;
 }
 
-void FastLoop::begin(int64_t rounds, const std::vector<IndexCheck>& checks) {
-  rounds_ = rounds;
+void FastLoop::begin(const std::vector<IndexCheck>& checks) {
   lastStart_ = findLast(checks);
-  require(emit(front_, Op::Le, Ty::Bool, {loop_.start, lastStart_}, *loop_.counter));
+  if (!checks.empty() || !isLongEnough_) {
+    require(emit(front_, Op::Le, Ty::Bool, {starts_[0], lastStart_}, *loop_.counter));
+  }
   body_ = function_.addBlock();
   exit_ = function_.addBlock();
-  counter_ = emit(body_, Op::Phi, Ty::I64, {loop_.start}, *loop_.counter);
+  counter_ = emit(body_, Op::Phi, Ty::I64, {starts_[0]}, *loop_.counter);
 }
 
 void FastLoop::end(std::vector<Instr*> others, Instr* again) {
   const Instr& at = *loop_.counter;
   Instr* step = number(rounds_);
+  Instr* end = inFront(loop_.end);
+  Instr* no = constant(Ty::Bool, 0);
   emit(front_, Op::Jump, Ty::Void, {}, at);
   connect(front_, body_);
 
@@ -134,17 +171,48 @@ void FastLoop::end(std::vector<Instr*> others, Instr* again) {
   connect(body_, exit_);
 
   others.insert(others.begin(), next);
+  std::vector<Instr*> goOn = others;
   for (size_t i = 0; again && i < others.size(); ++i) {
-    others[i] = emit(exit_, Op::Select, others[i]->ty, {again, starts_[i], others[i]}, at);
+    goOn[i] = emit(exit_, Op::Select, others[i]->ty, {again, starts_[i], others[i]}, at);
   }
-  emit(exit_, Op::Jump, Ty::Void, {}, at);
+  if (canFinish_) {
+    Instr* isDone = emit(exit_, Op::Eq, Ty::Bool, {next, end}, at);
+    if (again) isDone = emit(exit_, Op::Select, Ty::Bool, {again, no, isDone}, at);
+    finish(isDone, others);
+  } else {
+    emit(exit_, Op::Jump, Ty::Void, {}, at);
+  }
   connect(exit_, joined_);
   emit(joined_, Op::Jump, Ty::Void, {}, at);
   connect(joined_, loop_.header);
   for (size_t i = 0; i < old_.size(); ++i) {
-    inJoined_[i]->args.push_back(others[i]);
+    inJoined_[i]->args.push_back(goOn[i]);
     old_[i]->args.push_back(inJoined_[i]);
   }
+}
+
+void FastLoop::finish(Instr* isDone, const std::vector<Instr*>& others) {
+  const Instr& at = *loop_.counter;
+  // A new block for the way out of both loops, so the one behind it has as many ways in as before.
+  Block* out = function_.addBlock();
+  Block* behind = loop_.last->succs[1];
+  size_t edge = std::ranges::find(behind->preds, loop_.last) - behind->preds.begin();
+  std::vector<Instr*> phis;
+  for (size_t i = 0; i < old_.size(); ++i) {
+    Instr* last = lasts_[i];
+    phis.push_back(emit(out, Op::Phi, last->ty, {last, others[i]}, at));
+    for (Instr* phi : behind->instrs) {
+      if (phi->op == Op::Phi && phi->args[edge] == last) phi->args[edge] = phis[i];
+    }
+  }
+  emit(out, Op::Jump, Ty::Void, {}, at);
+  loop_.last->succs[1] = out;
+  out->preds = {loop_.last};
+  behind->preds[edge] = out;
+  out->succs = {behind};
+
+  emit(exit_, Op::Branch, Ty::Void, {isDone}, at);
+  connect(exit_, out);
 }
 
 }  // namespace loonie::opt

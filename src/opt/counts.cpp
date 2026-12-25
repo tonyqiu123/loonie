@@ -33,7 +33,9 @@ bool isByteLoad(const Instr& instr) {
 class Candidate {
  public:
   Candidate(const CountedLoop& loop, std::vector<Block*> blocks)
-      : loop(loop), blocks(std::move(blocks)), inside_(this->blocks.begin(), this->blocks.end()) {}
+      : loop(loop), blocks(std::move(blocks)), inside_(this->blocks.begin(), this->blocks.end()) {
+    this->loop.blocks = this->blocks;
+  }
 
   bool fits(const ir::Dominators& dominators, Facts& facts) {
     if (!isSteady(loop.end)) return false;
@@ -175,7 +177,7 @@ struct Mask {
 class Writer {
  public:
   Writer(ir::Function& function, const Candidate& old)
-      : old_(old), fast_(function, old.loop, old.counters) {}
+      : old_(old), fast_(function, old.loop, kRounds, old.counters) {}
 
   void run() {
     for (Instr* value : old_.needRange) {
@@ -184,7 +186,7 @@ class Writer {
       fast_.require(fast_.emit(fast_.front(), Op::Le, Ty::Bool, {zero, value}, *value));
       fast_.require(fast_.emit(fast_.front(), Op::Le, Ty::Bool, {value, most}, *value));
     }
-    fast_.begin(kRounds, old_.checks);
+    fast_.begin(old_.checks);
     size_t back = old_.loop.header->preds[0] == old_.loop.last ? 0 : 1;
     std::vector<Instr*> carried, next;
     for (size_t i = 0; i < old_.counters.size(); ++i) {

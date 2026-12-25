@@ -28,10 +28,10 @@ class Writer {
  public:
   Writer(ir::Function& function, const Candidate& old)
       : old_(old),
-        fast_(function, old.loop, phisOf(old.totals)),
-        width_(old.needsSingles ? 1 : 2) {
-    bool isWide = !old.totals.empty() && old.totals.size() <= kMostWideTotals;
-    groups_.resize(isWide ? kGroupsForTotals : kGroups);
+        width_(old.needsSingles ? 1 : 2),
+        groups_(old.totals.empty() || old.totals.size() > kMostWideTotals ? kGroups
+                                                                          : kGroupsForTotals),
+        fast_(function, old.loop, width_ * std::ssize(groups_), phisOf(old.totals)) {
     for (int i = 0; i < std::ssize(groups_); ++i) groups_[i].offset = width_ * i;
   }
 
@@ -44,7 +44,7 @@ class Writer {
     }
     std::vector<IndexCheck> checks = old_.checks;
     for (IndexCheck& check : checks) check.length = steady(check.length);
-    fast_.begin(width_ * std::ssize(groups_), checks);
+    fast_.begin(checks);
     for (size_t i = 0; i < old_.totals.size(); ++i) {
       Instr* start = old_.totals[i].kind == Total::Sum ? same(0) : spread(fast_.start(i));
       for (Group& group : groups_) group.totals.push_back(fast_.carry(start));
@@ -310,9 +310,9 @@ class Writer {
   }
 
   const Candidate& old_;
-  FastLoop fast_;
   int width_;  // rounds in a group
   std::vector<Group> groups_;
+  FastLoop fast_;
   std::unordered_map<const Instr*, Instr*> steady_;  // the copies of what runs early
   std::unordered_map<const Instr*, Instr*> spread_;  // the same value for a whole group
   std::map<int64_t, Instr*> same_;                   // the same for constants

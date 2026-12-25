@@ -825,7 +825,7 @@ In C, `x` and `y` could overlap by one item, and clang has to compare addresses.
 are the same one or have nothing in common. If all of them are read and written at the same
 index, even the same array twice is fine. Only for something like `y[i] = x[i - 1]` one
 comparison in front is needed ([`findOverlaps`
-src/opt/candidate.cpp:279](../src/opt/candidate.cpp#L279)).
+src/opt/candidate.cpp:280](../src/opt/candidate.cpp#L280)).
 A sum of floats stays as it is: adding them in another order gives another result. Ints wrap
 around, so for them every order gives the same sum. Such a loop does eight rounds at a time, with
 four totals that come together at the end, because each addition to a total has to wait for the
@@ -840,7 +840,7 @@ third one, with 255 where the answer is yes and 0 where it is no. The hard part 
 cannot send some of the sixteen characters one way and the rest another way. So every block of the
 loop gets such a mask instead, of the rounds that would get there. For `c >= 'a' && c <= 'z'` it is
 the mask of the first test AND that of the second, and where two ways meet, it is an OR
-([`Mask roundsAt` src/opt/counts.cpp:226](../src/opt/counts.cpp#L226)). A counter grows by the number
+([`Mask roundsAt` src/opt/counts.cpp:228](../src/opt/counts.cpp#L228)). A counter grows by the number
 of yes answers in the mask of its `n += 1`.
 
 This only works because nobody can tell that all blocks ran in every round. So the loop must do

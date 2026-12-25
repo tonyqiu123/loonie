@@ -1,13 +1,16 @@
 // A second version of a loop that does several rounds at once and stands in front of the old
 // one. This is what the passes vector-loops and count-bytes have in common:
 //
-//   outside -> conditions -> fast loop -> exit -> joined -> old loop
-//                    \______________________________/
+//   outside -> conditions -> fast loop -> exit -> joined -> old loop -> behind
+//                  |                       |        |                     |
+//                  |                       +--------|---------------------+
+//                  +--------------------------------+
 //
 // How far the fast loop can go is computed before it starts, from the end of the loop and the
-// lengths of the arrays, so it checks no index. The old loop does the rest. That is at least one
-// round, so all values that are needed behind the loop still come from there, and so does the
-// error if an index is out of range.
+// lengths of the arrays, so it checks no index. The old loop does the rest, and the error if an
+// index is out of range comes from there. If there is no rest, control goes on behind the loop.
+// But some value of the last round may be needed there that the fast loop does not have. Then it
+// always leaves a round to the old one.
 #pragma once
 
 #include <cstdint>
@@ -28,6 +31,7 @@ struct CountedLoop {
   ir::Instr* counter;
   ir::Instr* start;
   ir::Instr* end;      // after the first round, the counter is below this
+  std::vector<ir::Block*> blocks = {};     // all of them. Whoever uses a FastLoop sets this
   int64_t lowestStart = 0, lowestEnd = 0;  // as far as is known, see learnLimits()
 
   // Null if the loop has another form.
@@ -52,10 +56,12 @@ std::optional<int64_t> offsetFromCounter(
     const ir::Instr& instr, const std::unordered_map<const ir::Instr*, int64_t>& offsets);
 
 // Writes it. First come the conditions, then begin(), what the loop carries, its work, and end().
+// The very first condition is that there are enough rounds, so that a short loop loses little.
 class FastLoop {
  public:
   // `others` are the phis of the header besides the counter.
-  FastLoop(ir::Function& function, const CountedLoop& loop, std::vector<ir::Instr*> others = {});
+  FastLoop(ir::Function& function, const CountedLoop& loop, int64_t rounds,
+           std::vector<ir::Instr*> others);
 
   // `like` gives the place in the source.
   ir::Instr* emit(ir::Block* block, ir::Op op, ir::Ty ty, std::vector<ir::Instr*> args,
@@ -68,8 +74,8 @@ class FastLoop {
 
   // Unless this holds, everything is left to the old loop.
   void require(ir::Instr* condition);
-  // Begins with the loop, which does so many rounds at once.
-  void begin(int64_t rounds, const std::vector<IndexCheck>& checks);
+  // Begins with the loop.
+  void begin(const std::vector<IndexCheck>& checks);
   ir::Instr* counter() const { return counter_; }
 
   // The first value of one of the other phis.
@@ -86,21 +92,28 @@ class FastLoop {
   void end(std::vector<ir::Instr*> others, ir::Instr* again = nullptr);
 
  private:
+  // Whether the fast loop has all values of the last round that are used behind the loop.
+  bool findCanFinish() const;
   ir::Instr* findLast(const std::vector<IndexCheck>& checks);
+  // The end of the fast loop goes on behind the old one if `isDone`.
+  void finish(ir::Instr* isDone, const std::vector<ir::Instr*>& others);
   // The end of the loop or a length. If it is a constant, it may have been made in the loop.
   ir::Instr* inFront(ir::Instr* value) { return value->isConst() ? number(value->imm) : value; }
 
   ir::Function& function_;
   const CountedLoop& loop_;
+  int64_t rounds_;       // at once
   ir::Block* front_;
   ir::Block* body_ = nullptr;
   ir::Block* exit_ = nullptr;
   ir::Block* joined_;
-  int64_t rounds_ = 0;
+  bool canFinish_;
+  bool isLongEnough_ = false;  // once the first condition is true. Otherwise it is only likely
   ir::Instr* counter_ = nullptr;
   ir::Instr* lastStart_ = nullptr;  // the last value of the counter that the fast loop can take
-  // The same phis in the old header, with their first values, and in `joined_`.
-  std::vector<ir::Instr*> old_, starts_, inJoined_;
+  // The same phis in the old header, their values at the start of the loop and at the end of a
+  // round, and the phis in `joined_`. The first one is the counter.
+  std::vector<ir::Instr*> old_, starts_, lasts_, inJoined_;
 };
 
 }  // namespace loonie::opt

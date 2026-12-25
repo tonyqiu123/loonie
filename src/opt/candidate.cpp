@@ -121,6 +121,7 @@ bool Candidate::lineUp() {
 }
 
 void Candidate::addBlock(Block* block) {
+  loop.blocks.push_back(block);
   inside_.insert(block);
   instrs_.insert(instrs_.end(), block->instrs.begin(), block->instrs.end() - 1);
 }

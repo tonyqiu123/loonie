@@ -909,7 +909,7 @@ std::string vectorWork(const std::string& loop) {
     if (line.find(": f64x2 = ") != std::string::npos) pairs.insert(line.substr(2, line.find(':') - 2));
     loads += line.find(": f64x2 = item.get") != std::string::npos;
     stores += line.find("item.set") != std::string::npos && pairs.contains(line.substr(line.rfind('%')));
-    tests += line.find(" = eq %") != std::string::npos;
+    tests += line.find(" = not %") != std::string::npos;
   }
   return std::format("{} loads, {} stores, {} tests", loads, stores, tests);
 }
@@ -921,6 +921,20 @@ TEST(vectors_do_four_rounds_at_once) {
   // Only right if x and y are different arrays.
   CHECK_EQ(vectorWork("for i in 1..n { y[i] = x[i - 1] - x[i]; }"), "4 loads, 2 stores, 1 tests");
   CHECK_EQ(vectorWork("for i in 0..n { y[i] *= x[0]; }"), "2 loads, 2 stores, 1 tests");
+}
+
+// If the fast loop has every value that is needed behind the loop, it can go there itself.
+TEST(vectors_leave_a_round_only_if_they_have_to) {
+  auto finishes = [](const std::string& loop) {
+    std::string dump = dumpOf("fn f(x: [int], y: [int], n: int) -> int { let a = 0; let b = 0; " +
+                              loop + " return a + b; }", "f");
+    CHECK(dump.find(": i64x2 = item.get") != std::string::npos);
+    return dump.find(" = eq %") != std::string::npos;
+  };
+  CHECK(finishes("for i in 0..n { y[i] = x[i] + 1; }"));
+  CHECK(finishes("for v in x { a += v; b -= v; }"));
+  CHECK(finishes("let i = 0; while i < n { a += x[i]; i += 1; } b = i;"));
+  CHECK(!finishes("for i in 0..n { y[i] = x[i] + 1; b = y[i]; }"));  // b is of the last round
 }
 
 TEST(vectors_need_rounds_that_do_not_depend_on_each_other) {
