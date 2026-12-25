@@ -4,20 +4,21 @@ jobs:
   recursion:
     strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm], copy: [1, 2, 3] } }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     env: { CXX: clang++ }
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          git worktree add -q now f676613
-          git worktree add -q deep 17f0561
-          for v in now deep; do cmake -S $v -B $v/build > /dev/null; cmake --build $v/build -j4 --target loonie loonie_runtime | tail -1; done
-      - run: python3 exp/recursion_c.py now deep 2>&1 | sed 's/^/RESULT /'
-      - run: python3 exp/compare.py now deep 2>&1 | sed 's/^/RESULT /'
+          git worktree add -q now 0df8f33
+          git worktree add -q stores 0de5945
+          git worktree add -q both c9bface
+          for v in now stores both; do cmake -S $v -B $v/build > /dev/null; cmake --build $v/build -j4 --target loonie loonie_runtime | tail -1; done
+      - run: sudo apt-get update -q; sudo apt-get install -qy gdb linux-tools-common linux-tools-$(uname -r) || sudo apt-get install -qy gdb linux-tools-azure; sudo sysctl -w kernel.perf_event_paranoid=-1
+      - run: python3 exp/compare.py now stores both 2>&1 | sed 's/^/RESULT /'
+      - run: python3 exp/recursion_c.py now both 2>&1 | sed 's/^/RESULT /'
       - if: matrix.copy == 1
         run: |
-          sudo apt-get update -q; sudo apt-get install -qy gdb
-          python3 -c "import sys; sys.path.insert(0, 'deep/tests'); import debug_info; open('calls.loonie', 'w').write(debug_info.PROGRAM)"
-          deep/build/loonie build -g calls.loonie -o calls
+          python3 -c "import sys; sys.path.insert(0, 'both/tests'); import debug_info; open('calls.loonie', 'w').write(debug_info.PROGRAM)"
+          both/build/loonie build -g calls.loonie -o calls
           gdb -batch -nx -ex 'set debuginfod enabled off' -ex 'break calls.loonie:8' -ex run -ex backtrace ./calls 2>&1 | sed 's/^/RESULT /'
