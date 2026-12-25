@@ -1,16 +1,20 @@
 name: Experiment
 on: { push: { branches: [native/experiment-fib] } }
 jobs:
-  fib:
-    strategy: { fail-fast: false, matrix: { copy: [1, 2, 3, 4, 5, 6] } }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
+  recursion:
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm], copy: [1, 2, 3] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     env: { CXX: clang++ }
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          git worktree add -q now 1a40a85
-          cmake -S now -B now/build > /dev/null; cmake --build now/build -j4 --target loonie loonie_runtime | tail -1
+          git worktree add -q now 160e382
+          for size in 64 128 256 512; do
+            git worktree add -q deep$size a7f698e
+            sed -i "s/kDeepRecursion = 128/kDeepRecursion = $size/" deep$size/src/opt/inline.cpp
+          done
+          for v in now deep64 deep128 deep256 deep512; do cmake -S $v -B $v/build > /dev/null; cmake --build $v/build -j4 --target loonie loonie_runtime | tail -1; done
       - run: sudo apt-get update -q; sudo apt-get install -qy linux-tools-common linux-tools-$(uname -r) || sudo apt-get install -qy linux-tools-azure; sudo sysctl -w kernel.perf_event_paranoid=-1
-      - run: python3 exp/fib_variants.py now 2>&1 | sed 's/^/RESULT /'
+      - run: python3 exp/compare.py --only=fib,ackermann,tak,binary_trees,search,chess,lisp,json,compiler now deep64 deep128 deep256 deep512 2>&1 | sed 's/^/RESULT /'
