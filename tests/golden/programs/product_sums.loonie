@@ -21,6 +21,27 @@ fn neighbours(values: [int]) -> int {
   for i in 1..len(values) { sum += values[i] * values[i - 1] * 3; }
   return sum;
 }
+// Several rounds at once compute what only some of them need.
+fn some(a: [int], b: [int], limit: int) -> string {
+  let above = 0;
+  let others = 0;
+  let largest = -100;
+  let smallest = limit;
+  for i in 0..len(a) {
+    let product = a[i] * b[i];
+    if product > limit && a[i] != 7 { above += product; } else { others -= 1; }
+    largest = max(product, largest);
+    if smallest >= product { smallest = product; }
+  }
+  return f"{above} {others} {largest} {smallest}";
+}
+fn squaresAbove(values: [int], limit: int) -> int {
+  let sum = 0;
+  for value in values {
+    if value > limit { sum += value * value; }
+  }
+  return sum;
+}
 
 for n in 0..19 {
   let a: [int] = [];
@@ -30,4 +51,5 @@ for n in 0..19 {
     push(b, 9223372036854775807 - i * 12345678901);  // the products do not fit, and wrap around
   }
   print(n, dot(a, a), dot(a, b), dot(b, b), moments(a, 3), neighbours(a), neighbours(b));
+  print(some(a, a, 900), "/", some(a, b, 0), "/", squaresAbove(a, 9), squaresAbove(b, 0));
 }

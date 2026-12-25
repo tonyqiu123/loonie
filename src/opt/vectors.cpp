@@ -23,6 +23,9 @@ using ir::Ty;
 constexpr int kGroups = 2;
 constexpr int kGroupsForTotals = 4;
 constexpr size_t kMostWideTotals = 2;
+// With single numbers, it takes so many rounds until less waiting makes up for putting the totals
+// together (measured on a Neoverse N2).
+constexpr int64_t kLeastForSingles = 12;
 
 class Writer {
  public:
@@ -31,7 +34,8 @@ class Writer {
         width_(old.needsSingles ? 1 : 2),
         groups_(old.totals.empty() || old.totals.size() > kMostWideTotals ? kGroups
                                                                           : kGroupsForTotals),
-        fast_(function, old.loop, width_ * std::ssize(groups_), phisOf(old.totals)) {
+        fast_(function, old.loop, width_ * std::ssize(groups_), phisOf(old.totals),
+              old.needsSingles ? kLeastForSingles : 0) {
     for (int i = 0; i < std::ssize(groups_); ++i) groups_[i].offset = width_ * i;
   }
 
@@ -47,13 +51,12 @@ class Writer {
     fast_.begin(checks);
     for (size_t i = 0; i < old_.totals.size(); ++i) {
       Instr* start = old_.totals[i].kind == Total::Sum ? same(0) : spread(fast_.start(i));
-      for (Group& group : groups_) group.totals.push_back(fast_.carry(start));
+      for (Group& group : groups_) {
+        group.totals.push_back(fast_.carry(start));
+        group.values[old_.totals[i].phi] = group.totals.back();
+      }
     }
-    // No round needs what another one does, so the order of the pairs does not matter. This one
-    // puts loads next to loads.
-    for (const Instr* instr : old_.work) {
-      for (Group& group : groups_) join(*instr, group);
-    }
+    joinAll();
     std::vector<Instr*> results;
     for (size_t i = 0; i < old_.totals.size(); ++i) {
       bool isSum = old_.totals[i].kind == Total::Sum;
@@ -143,16 +146,26 @@ class Writer {
     return fast_.emit(fast_.body(), op, ty, std::move(args), like);
   }
 
-  // Does the work of `instr` for the rounds of a group.
-  void join(const Instr& instr, Group& group) {
-    group.values[&instr] = joinedWork(instr, group);
+  // No round needs what another one does, so any order is right.
+  void joinAll() {
+    if (width_ == 1) {  // few values at a time, because x86-64 has few registers for ints
+      for (Group& group : groups_) {
+        for (const Instr* instr : old_.work) group.values[instr] = joinedWork(*instr, group);
+      }
+    } else {  // loads next to loads
+      for (const Instr* instr : old_.work) {
+        for (Group& group : groups_) group.values[instr] = joinedWork(*instr, group);
+      }
+    }
   }
 
+  // Does the work of `instr` for the rounds of a group.
   Instr* joinedWork(const Instr& instr, const Group& group) {
     if (auto pick = old_.pickOf(&instr)) {
       Instr* mask = joined(pick->condition, group);
       Instr *yes = joined(pick->yes, group), *no = joined(pick->no, group);
-      return emit(Op::PairSelect, typeOf(instr.ty), {mask, yes, no}, instr);
+      Op op = width_ == 1 ? Op::Select : Op::PairSelect;
+      return emit(op, typeOf(instr.ty), {mask, yes, no}, instr);
     }
     if (instr.op == Op::IntToFloat) {
       int64_t offset = *old_.offsetOf(instr.args[0]) + group.offset;
@@ -169,10 +182,10 @@ class Writer {
     } else {
       for (Instr* arg : instr.args) args.push_back(joined(arg, group));
     }
-    if (auto comparison = comparisonOfPairs(instr)) {
-      return emit(*comparison, Ty::I64x2, std::move(args), instr);
+    if (width_ == 2 && instr.ty == Ty::Bool) {
+      if (instr.op == Op::Not) return emit(Op::Xor, Ty::I64x2, {args[0], same(-1)}, instr);
+      return emit(*comparisonOfPairs(instr), Ty::I64x2, std::move(args), instr);
     }
-    if (instr.op == Op::Not) return emit(Op::Xor, Ty::I64x2, {args[0], same(-1)}, instr);
     Ty ty = instr.op == Op::ItemSet ? Ty::Void : typeOf(instr.ty);
     Instr* both = emit(instr.op, ty, std::move(args), instr);
     both->type = instr.type;
@@ -196,6 +209,8 @@ class Writer {
 
   // --- Sums ---
 
+  // A pair does not choose between two sums, but what is added to a sum: with 0 in place of what
+  // is not, that is one instruction.
   using Gains = std::unordered_map<const Instr*, Gain>;
 
   // What has been added between the phi and `value`.
@@ -217,15 +232,13 @@ class Writer {
 
   Gain plus(Gain a, Gain b, const Instr& like) {
     if (!a.value || !b.value) return a.value ? a : b;
-    Ty ty = typeOf(Ty::I64);
     if (a.isNegative == b.isNegative) {
-      return {emit(Op::Add, ty, {a.value, b.value}, like), a.isNegative};
+      return {emit(Op::Add, Ty::I64x2, {a.value, b.value}, like), a.isNegative};
     }
     if (a.isNegative) std::swap(a, b);
-    return {emit(Op::Sub, ty, {a.value, b.value}, like)};
+    return {emit(Op::Sub, Ty::I64x2, {a.value, b.value}, like)};
   }
 
-  // Only for pairs.
   Gain choose(Instr* mask, Gain yes, Gain no, const Instr& like) {
     if (!yes.value && !no.value) return {};
     if (yes.value && no.value) {
@@ -241,54 +254,82 @@ class Writer {
     return {emit(Op::And, Ty::I64x2, {gain.value, mask}, like), gain.isNegative};
   }
 
+  // The sum of a group after these rounds.
+  Instr* nextSum(size_t i, const Group& group) {
+    const Total& total = old_.totals[i];
+    if (width_ == 1) return joined(total.last, group);
+    Gains known;
+    Gain gain = gainOf(total.last, total.phi, group, known);
+    if (!gain.value) return group.totals[i];
+    Op op = gain.isNegative ? Op::Sub : Op::Add;
+    return emit(op, Ty::I64x2, {group.totals[i], gain.value}, *total.phi);
+  }
+
   // Each group adds up its own rounds. After the loop, all of that comes together.
   Instr* finishSum(size_t i) {
     const Total& total = old_.totals[i];
-    Ty ty = typeOf(Ty::I64);
     Instr* all = nullptr;
     for (Group& group : groups_) {
-      Gains known;
-      Gain gain = gainOf(total.last, total.phi, group, known);
-      Instr* next = group.totals[i];
-      if (gain.value) {
-        Op op = gain.isNegative ? Op::Sub : Op::Add;
-        next = emit(op, ty, {next, gain.value}, *total.phi);
-      }
+      Instr* next = nextSum(i, group);
       FastLoop::setNext(group.totals[i], next);
-      all = all ? after(Op::Add, ty, {all, next}, total) : next;
+      all = all ? after(Op::Add, typeOf(Ty::I64), {all, next}, total) : next;
     }
     if (width_ == 2) all = after(Op::AddHalves, Ty::I64, {all}, total);
-    return after(Op::Add, Ty::I64, {fast_.start(i), all}, total);
+    Instr* start = fast_.start(i);
+    bool isZero = start->isConst() && start->imm == 0;
+    return isZero ? all : after(Op::Add, Ty::I64, {start, all}, total);
   }
 
   // --- The best number ---
 
+  Instr* nextBest(size_t i, const Group& group) {
+    const Total& total = old_.totals[i];
+    if (width_ == 1) return joined(total.last, group);
+    Instr* next = group.totals[i];
+    for (Instr* item : total.items) {
+      next = emit(bestOf(total), next->ty, {joined(item, group), next}, *total.phi);
+    }
+    return next;
+  }
+
+  static Op bestOf(const Total& total) {
+    return total.kind == Total::Largest ? Op::PairMax : Op::PairMin;
+  }
+
+  // Of two single numbers behind the loop.
+  Instr* better(Instr* a, Instr* b, const Total& total) {
+    std::vector<Instr*> compared = {a, b};
+    if (total.kind == Total::Smallest) std::swap(compared[0], compared[1]);
+    Instr* takesB = after(a->ty == Ty::F64 ? Op::FLt : Op::Lt, Ty::Bool, compared, total);
+    return after(Op::Select, a->ty, {takesB, b, a}, total);
+  }
+
   Instr* finishBest(size_t i) {
     const Total& total = old_.totals[i];
-    Op best = total.kind == Total::Largest ? Op::PairMax : Op::PairMin;
     Ty ty = total.phi->ty;
     Instr* all = nullptr;
     for (Group& group : groups_) {
-      Instr* next = group.totals[i];
-      for (Instr* item : total.items) {
-        next = emit(best, typeOf(ty), {joined(item, group), next}, *total.phi);
-      }
+      Instr* next = nextBest(i, group);
       FastLoop::setNext(group.totals[i], next);
-      all = all ? after(best, typeOf(ty), {next, all}, total) : next;
+      if (!all) {
+        all = next;
+      } else {
+        all = width_ == 1 ? better(all, next, total)
+                          : after(bestOf(total), next->ty, {next, all}, total);
+      }
     }
-    Instr* first = after(Op::Half, ty, {all}, total);
-    Instr* second = after(Op::Half, ty, {all}, total);
-    second->imm = 1;
-    std::vector<Instr*> compared = {first, second};
-    if (total.kind == Total::Smallest) std::swap(compared[0], compared[1]);
-    Instr* takesSecond = after(ty == Ty::F64 ? Op::FLt : Op::Lt, Ty::Bool, compared, total);
-    Instr* result = after(Op::Select, ty, {takesSecond, second, first}, total);
+    if (width_ == 2) {
+      Instr* first = after(Op::Half, ty, {all}, total);
+      Instr* second = after(Op::Half, ty, {all}, total);
+      second->imm = 1;
+      all = better(first, second, total);
+    }
     if (ty == Ty::F64) {
-      Instr* isUnclear = isUnclearZero(i, result);
+      Instr* isUnclear = isUnclearZero(i, all);
       Instr* yes = fast_.constant(Ty::Bool, 1);
       again_ = again_ ? after(Op::Select, Ty::Bool, {again_, yes, isUnclear}, total) : isUnclear;
     }
-    return result;
+    return all;
   }
 
   // 0.0 and -0.0 are equal. If one of them is the best number, the order of the rounds decides

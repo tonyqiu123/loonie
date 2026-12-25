@@ -1024,7 +1024,8 @@ TEST(sums_of_products_have_four_totals) {
   // Four, and one in the old loop.
   CHECK_EQ(products("for v in x { a += v * k; }"), 5);
   CHECK_EQ(products("for i in 0..n { a -= x[i] * y[i] + k; }"), 5);
-  CHECK_EQ(products("for v in x { if v > k { a += v * v; } }"), 1);
+  CHECK_EQ(products("for v in x { if v > k { a += v * v; } }"), 5);
+  CHECK_EQ(products("for i in 0..n { a = max(a, x[i] * y[i]); }"), 5);
   CHECK_EQ(products("for i in 0..n { y[i] = x[i] * k; }"), 1);  // waits for nothing
   CHECK_EQ(products("for v in x { a = a * k + v; }"), 1);
 }
@@ -1061,10 +1062,28 @@ TEST(vectors_find_the_best_and_choose) {
   CHECK_EQ(work("for i in y { if i == z { a += 1; } }"), "4 eq");
   CHECK_EQ(work("for i in 0..len(y) { y[i] = max(y[i], z); }"), "2 select, 2 lt");
   CHECK_EQ(work("for i in 0..len(y) { if y[i] < z { y[i] = z; } }"), "");  // not every round writes
-  // Without such an instruction for ints, only floats.
+  // Without such an instruction for ints, pairs only for floats. See the next test.
   CHECK_EQ(work("for i in x { if i > a { a = i; } }", false), "");
   CHECK_EQ(work("for i in x { if i > k { a += 1; } }", false), "");
   CHECK_EQ(work("for i in y { if i > z { a += 1; } }", false), "4 lt");
+}
+
+// Not two rounds in one register, but four totals that do not wait for each other.
+TEST(vectors_choose_between_single_ints_without_such_pairs) {
+  native::BuildOptions options;
+  options.passes.comparesPairsOfInts = false;
+  auto comparisons = [&](const std::string& loop) {
+    std::string dump = dumpOf("fn f(x: [int], k: int) -> int { let a = 0; " + loop +
+                              " return a; }", "f", options);
+    int n = 0;
+    for (size_t at = 0; (at = dump.find("= lt %", at)) != std::string::npos; ++at) ++n;
+    return n;
+  };
+  // One and the two for the counter are in the old loop, and four in the fast one. Behind that,
+  // the four numbers become one.
+  CHECK_EQ(comparisons("for i in 0..len(x) { if x[i] > k { x[i] = k; } }"), 3);
+  CHECK_EQ(comparisons("for v in x { if v > k { a += 1; } }"), 7);
+  CHECK_EQ(comparisons("for v in x { if v > a { a = v; } }"), 10);
 }
 
 TEST(equal_counters_become_one) {

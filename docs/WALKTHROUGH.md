@@ -825,7 +825,7 @@ In C, `x` and `y` could overlap by one item, and clang has to compare addresses.
 are the same one or have nothing in common. If all of them are read and written at the same
 index, even the same array twice is fine. Only for something like `y[i] = x[i - 1]` one
 comparison in front is needed ([`findOverlaps`
-src/opt/candidate.cpp:280](../src/opt/candidate.cpp#L280)).
+src/opt/candidate.cpp:275](../src/opt/candidate.cpp#L275)).
 A sum of floats stays as it is: adding them in another order gives another result. Ints wrap
 around, so for them every order gives the same sum. Such a loop does eight rounds at a time, with
 four totals that come together at the end, because each addition to a total has to wait for the

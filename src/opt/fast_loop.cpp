@@ -53,7 +53,7 @@ std::optional<int64_t> offsetFromCounter(
 }
 
 FastLoop::FastLoop(ir::Function& function, const CountedLoop& loop, int64_t rounds,
-                   std::vector<Instr*> others)
+                   std::vector<Instr*> others, int64_t least)
     : function_(function), loop_(loop), rounds_(rounds), front_(function.addBlock()),
       joined_(function.addBlock()), old_(std::move(others)) {
   old_.insert(old_.begin(), loop.counter);
@@ -67,7 +67,7 @@ FastLoop::FastLoop(ir::Function& function, const CountedLoop& loop, int64_t roun
   canFinish_ = findCanFinish();
   redirect(loop.header->preds[1 - back], loop.header, front_, [](const Instr*) { return nullptr; });
 
-  int64_t least = rounds_ + (canFinish_ ? 0 : 1);
+  least = std::max(least, rounds_ + (canFinish_ ? 0 : 1));
   Instr* start = starts_[0];
   Instr* end = inFront(loop_.end);
   isLongEnough_ = start->isConst() && 0 <= start->imm && start->imm <= kFarthest;

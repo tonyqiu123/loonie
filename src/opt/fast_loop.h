@@ -59,9 +59,10 @@ std::optional<int64_t> offsetFromCounter(
 // The very first condition is that there are enough rounds, so that a short loop loses little.
 class FastLoop {
  public:
-  // `others` are the phis of the header besides the counter.
+  // `others` are the phis of the header besides the counter. A loop with less than `least` rounds
+  // is left to the old one, as is one that is too short for a single turn.
   FastLoop(ir::Function& function, const CountedLoop& loop, int64_t rounds,
-           std::vector<ir::Instr*> others);
+           std::vector<ir::Instr*> others, int64_t least = 0);
 
   // `like` gives the place in the source.
   ir::Instr* emit(ir::Block* block, ir::Op op, ir::Ty ty, std::vector<ir::Instr*> args,
