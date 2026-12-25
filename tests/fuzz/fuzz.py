@@ -769,6 +769,29 @@ class Generator:
                 f"if {goes} {{ for {i} in 0..{r.randint(1, 4)} {{ "
                 f"if {test} {{ {total} += {use}; }}{other} }} }} print({total}); }}")
 
+    def known_length(self):
+        """Loops over an array whose length is a constant, so that the compiler knows how many rounds
+        are left after those that it does at once. What follows uses the last values."""
+        r = self.rng
+        size = r.choice([0, 1, 3, 4, 7, 8, 9, 15, 16, 17, 24, 64, 65])
+        kind = r.choice(["int", "int", "float"])
+        items, total, last, i, j = (self.fresh(prefix) for prefix in ("v", "v", "v", "i", "i"))
+        zero = "0" if kind == "int" else "0.0"
+        end = r.choice([str(size)] * 4 + [f"len({items})", str(max(0, size - 1))])
+        work = r.sample([f"{total} += {items}[{i}];", f"{last} = {items}[{i}];",
+                         f"{total} = {r.choice(['min', 'max'])}({total}, {items}[{i}]);",
+                         f"{items}[{i}] = {items}[{i}] + {self.literal(kind)};"], r.randint(1, 2))
+        # The counter lives on after a while loop.
+        loop = r.choice([f"for {i} in 0..{end} {{ {' '.join(work)} }} let {i} = {end};",
+                         f"let {i} = 0; while {i} < {end} {{ {' '.join(work)} {i} += 1; }}"])
+        more = f"for {j} in 0..{i} {{ {total} += {items}[{j}]; }}" if r.random() < 0.5 else ""
+        body = f"{loop} {more} print({i}, {last});"
+        if self.loops == 0 and r.random() < 0.5:  # the total goes around both loops
+            body = f"for {self.fresh('i')} in 0..{r.randint(0, 3)} {{ {body} }}"
+        change = f"{items}[{r.randrange(size)}] = {self.expr(kind, 1)}; " if size else ""
+        return (f"{{ let {items} = [{self.expr(kind, 1)}; {size}]; {change}let {total} = {zero}; "
+                f"let {last} = {zero}; {body} print({total}); }}")
+
     def missing_object(self):
         """An object that can be missing, and a loop that reads it if it is there. Its fields become
         variables, with null in them if it is missing. So no read may move in front of the test."""
@@ -903,7 +926,7 @@ class Generator:
                          "const", "push", "item", "field", "block", "local", "leave", "match", "match",
                          "if let", "while let", "let else", "early", "assert",
                          "take apart", "at once", "change", "change", "build", "points", "walk",
-                         "numbers", "bytes", "missing", "tested"])
+                         "numbers", "bytes", "missing", "tested", "known"])
         depth = r.randint(1, 3)
         if kind in ("for", "while", "each", "while let") and self.loops >= 2:
             kind = "print"
@@ -1036,6 +1059,8 @@ class Generator:
             return self.missing_object()
         if kind == "tested":
             return self.tested_number()
+        if kind == "known":
+            return self.known_length()
         if kind == "local":
             name = self.fresh("g")
             function = self.lambda_(has_type=True).replace("fn(", f"fn {name}(", 1)
