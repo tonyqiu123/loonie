@@ -90,6 +90,11 @@ fn isFirst<T: Ordered>(a: T, b: T) -> bool { return a < b && !(b <= a); }
 fn identity<T>(x: T) -> T { return x; }
 fn apply<T, U>(x: T, f: fn(T) -> U) -> U { return f(x); }
 fn choose<T>(first: bool, a: T, b: T) -> T { if first { return a; } return [b][0]; }
+fn added<T>(all: [T], x: T, more: int) -> int {
+  if more > 0 { return added(all, x, more - 1); }
+  push(all, x);
+  return len(all);
+}
 """
 DECLARED = re.findall(r"^(?:struct|enum|fn) (\w+)", DECLARATIONS, re.M)
 
@@ -769,6 +774,100 @@ class Generator:
                 f"if {goes} {{ for {i} in 0..{r.randint(1, 4)} {{ "
                 f"if {test} {{ {total} += {use}; }}{other} }} }} print({total}); }}")
 
+    def growing_array(self):
+        """A loop that pushes and pops. Native code keeps the length in a register meanwhile, and
+        makes room for all rounds that are left. But the array can have a second name, a function
+        can see it or change it, and an error or a break can end the loop at any time."""
+        r = self.rng
+        a, b, i, total = (self.fresh(prefix) for prefix in ("v", "v", "i", "v"))
+        item = r.choice(["int", "int", "float", "bool", "char", "string"])
+        rounds = r.choice([0, 1, 2, 4, 5, 9, 20, 33, 60])
+        if self.loops == 0 and r.random() < 0.1:
+            rounds = r.choice([300, 520, 1100])  # more than it makes room for at once
+
+        def value():
+            if item == "int" and r.random() < 0.7:
+                return r.choice([i, f"{i} * {i}", f"{total} & 255"])
+            return self.literal(item)
+
+        def new():
+            return r.choice(["[]"] * 4 + [f"[{self.literal(item)}; {r.choice([1, 3, 4, 17])}]",
+                                          f"[{self.literal(item)}, {self.literal(item)}]"])
+
+        def step(depth):
+            x = r.choice([a, a, a, b])
+            kind = r.choice(["push"] * 5 + ["if", "if", "pop", "pop", "length", "length", "last",
+                                           "item", "call", "print", "name", "new", "loop", "break",
+                                           "slice", "error"])
+            if kind == "if" and depth:
+                other = f" else {{ {step(depth - 1)} }}" if r.random() < 0.4 else ""
+                return f"if {i} % {r.randint(2, 5)} == {r.randint(0, 2)} {{ {step(depth - 1)} }}{other}"
+            if kind == "pop":
+                return r.choice([f"if len({x}) > {r.randint(0, 3)} {{ pop({x}); }}"] * 5 +
+                                [f"pop({x});"])
+            if kind == "length":
+                return f"{total} += len({x});"
+            if kind == "last":
+                return f"if len({x}) > 0 {{ {x}[len({x}) - 1] = {x}[{i} % len({x})]; }}"
+            if kind == "item":
+                return f"if {i} < len({x}) {{ {x}[{i}] = {value()}; }}"
+            if kind == "call":
+                return f"{total} += added({x}, {value()}, {r.randint(0, 2)});"
+            if kind == "print":
+                return f"if {i} % 16 == 3 {{ print(len({x})); }}"
+            if kind == "name":  # from here on, there is one array with two names
+                return f"if {i} == {r.randint(0, 6)} {{ {b} = {a}; }}"
+            if kind == "new":
+                return f"if {i} == {r.randint(0, 9)} {{ {x} = {new()}; }}"
+            if kind == "loop" and depth:
+                j = self.fresh("i")
+                return f"for {j} in 0..{r.choice(['3', '5', f'{i} & 7'])} {{ {step(0)} }}"
+            if kind == "break":
+                return f"if {i} == {r.randint(1, 30)} {{ {r.choice(['break;', 'break;', 'continue;'])} }}"
+            if kind == "slice":
+                return f"if {i} == {r.randint(1, 9)} {{ {b} = {x}[..len({x}) / 2]; }}"
+            if kind == "error" and r.random() < 0.2:
+                return f"{x}[{i} + {r.randint(0, 9)}] = {value()};"
+            return f"push({x}, {value()});"
+
+        body = " ".join(step(2) for _ in range(r.randint(1, 4)))
+        known = [name for name in [self.pick(f"[{item}]")] if name]
+        first = r.choice([new()] * 5 + known)
+        second = r.choice([new(), new(), a] + known)
+        head = f"for {i} in 0..{rounds}"
+        if r.random() < 0.2:
+            head = f"let {i} = -1; while {i} < {rounds} && len({a}) < 2000"
+            body = f"{i} += 1; {body}"
+        return (f"{{ let {a}: [{item}] = {first}; let {b}: [{item}] = {second}; let {total} = 0; "
+                f"{head} {{ {body} }} print({total}, len({a}), len({b}), {a}[..min(len({a}), 9)], "
+                f"{b}[len({b}) - min(len({b}), 9)..]); }}")
+
+    def kept_arrays(self):
+        """Arrays of all sizes, of which some are kept and some are dropped. Short ones have their
+        items right behind them until they grow, and large ones ask the system for huge pages."""
+        r = self.rng
+        kept, new, i, total = (self.fresh(prefix) for prefix in ("v", "v", "i", "v"))
+        item = r.choice(["int", "int", "float", "char", "string"])
+        size = r.choice([0, 1, 2, 3, 7, 8, 15, 16, 17, 59, 60, 61, 100, 511, 512, 513, 4096, 4097])
+        rounds = r.choice([1, 5, 20, 40])
+        if self.loops == 0 and item in ("int", "float", "char") and r.random() < 0.15:
+            size, rounds = r.choice([262144, 300000, 700000]), r.choice([2, 4])
+        make = r.choice([f"[{self.literal(item)}; {size}]"] * 4 +
+                        [f"[{self.literal(item)}; {i} * {size} / {rounds}]",
+                         f"[{', '.join(self.literal(item) for _ in range(r.randint(1, 9)))}]"])
+        steps = [f"if len({new}) > 0 {{ {new}[{i} * 7919 % len({new})] = {self.literal(item)}; }}",
+                 f"push({new}, {self.literal(item)});",
+                 f"if len({kept}) > 2 {{ push({kept}[{i} % 3], {self.literal(item)}); }}",
+                 f"{new} = {new}[len({new}) / 3..];",
+                 f"if len({kept}) > {r.randint(1, 6)} {{ {total} += len(pop({kept})); }}"]
+        keep = r.choice([f"push({kept}, {new});", f"if {i} % 3 == 0 {{ push({kept}, {new}); }}"])
+        between = " ".join(r.sample(steps, r.randint(0, 3)))
+        return (f"{{ let {kept}: [[{item}]] = []; let {total} = 0; for {i} in 0..{rounds} {{ "
+                f"let {new} = {make}; {between} {keep} }} "
+                f"for {new} in {kept} {{ {total} = {total} * 31 + len({new}); "
+                f"if len({new}) > 0 {{ print({new}[0], {new}[len({new}) / 2], "
+                f"{new}[len({new}) - 1]); }} }} print({total}); }}")
+
     def missing_object(self):
         """An object that can be missing, and a loop that reads it if it is there. Its fields become
         variables, with null in them if it is missing. So no read may move in front of the test."""
@@ -903,7 +1002,7 @@ class Generator:
                          "const", "push", "item", "field", "block", "local", "leave", "match", "match",
                          "if let", "while let", "let else", "early", "assert",
                          "take apart", "at once", "change", "change", "build", "points", "walk",
-                         "numbers", "bytes", "missing", "tested"])
+                         "numbers", "bytes", "missing", "tested", "grow", "grow", "kept"])
         depth = r.randint(1, 3)
         if kind in ("for", "while", "each", "while let") and self.loops >= 2:
             kind = "print"
@@ -1036,6 +1135,10 @@ class Generator:
             return self.missing_object()
         if kind == "tested":
             return self.tested_number()
+        if kind == "grow":
+            return self.growing_array()
+        if kind == "kept":
+            return self.kept_arrays()
         if kind == "local":
             name = self.fresh("g")
             function = self.lambda_(has_type=True).replace("fn(", f"fn {name}(", 1)
