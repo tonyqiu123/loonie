@@ -1,6 +1,7 @@
 """Compares compilers without the luck of the place: every program of each one is built at four
 places in memory. The change is that of the means of the four medians. Also counts instructions."""
 import importlib.util, json, os, pathlib, re, statistics, subprocess, sys
+import placed
 measure_all = "--all" in sys.argv  # also where only the runtime library differs
 only = [a[7:].split(",") for a in sys.argv if a.startswith("--only=")]  # starts of names
 versions = [a for a in sys.argv[1:] if not a.startswith("--")]  # the first one is the base
@@ -68,7 +69,9 @@ for name, (source, arguments) in programs.items():
         text = texts[version] = assembly(version, source)
         for place in PLACES:
             file = f"{name}-{version}-{place}"
-            open(file + ".s", "w").write(FUNCTION.sub(f"  .p2align 6\n  .space {place}\n", text))
+            code = FUNCTION.sub(f"  .p2align 6\n  .space {place}\n" if place else "  .p2align 6\n", text)
+            if "@" in version: code = placed.place(code, version.partition("@")[2])[0]
+            open(file + ".s", "w").write(code)
             link(version, file)
             commands[version, place] = ["./" + file, *arguments]
         sizes[version] = int(subprocess.run(["size", f"{name}-{version}-0"], capture_output=True, text=True).stdout.split("\n")[1].split()[0])
