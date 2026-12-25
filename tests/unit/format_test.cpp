@@ -179,6 +179,7 @@ TEST(format_tuples) {
   std::string name(40, 'x');
   CHECK_EQ(formatted("let t: (" + name + ", " + name + ", int) = f();"),
            "let t: (\n  " + name + ",\n  " + name + ",\n  int,\n) = f();\n");
+  CHECK_EQ(formatted("print(p . 0 [ 1 ], p.1( 2 ), p.2.0 [3]);"), "print(p.0[1], p.1(2), p.2.0[3]);\n");
 }
 
 TEST(format_needs_valid_syntax) {

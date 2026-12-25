@@ -90,10 +90,12 @@ bool endsExpression(const Piece& piece) {
 }
 // The | in a pattern such as Red | Green.
 bool isAlternative(const Piece& piece) { return piece.kind == Tok::Or && piece.looseness == 0; }
-// After these, a bracket belongs to what is before it: a call, an index, parameters.
+// After these, a bracket belongs to what is before it: a call, an index, parameters. A number is
+// the place in a tuple then, as in pair.0[1].
 bool endsValue(const Piece& piece) {
-  return piece.kind == Tok::Identifier || piece.kind == Tok::String || piece.kind == Tok::Fn ||
-         piece.kind == Tok::Question || isClose(piece);
+  return piece.kind == Tok::Identifier || piece.kind == Tok::Int || piece.kind == Tok::Float ||
+         piece.kind == Tok::String || piece.kind == Tok::Fn || piece.kind == Tok::Question ||
+         isClose(piece);
 }
 
 // Looser operators get larger numbers. Operators that bind alike get the same one.
