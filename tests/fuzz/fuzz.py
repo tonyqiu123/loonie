@@ -57,6 +57,7 @@ struct Two<A, B> { first: A, second: B }
 enum Color { Red, Green, Blue }
 enum Shape { Circle(float), Rect(int, Color), Empty }
 enum Tree { Leaf, Node(Tree, int, Tree) }
+enum Thing { Numbers([int]), Label(string), Both([int], string), Nothing }
 impl Pair { fn plus(self, n: int) -> Pair { return Pair(self.a + n, self.b, Some(self)); } }
 impl Color {
   fn number(self) -> int { return match self { Red => 1, Green => 2, Blue => 3 }; }
@@ -777,7 +778,7 @@ class Generator:
         if r.random() < 0.4:  # a loop that can do several rounds at once
             item = r.choice(["int", "float", "bool", "char"])
             type_ = f"Two<[{item}], [{item}]>"
-            array = lambda: f"[{self.expr(item, 1)}; {rounds + r.choice([0, 0, 0, 3, -1])}]"
+            array = lambda: f"[{self.expr(item, 1)}; {rounds + r.choice([0] * 12 + [3, -1])}]"
             start = "0.0" if item == "float" else "0"
 
             def add():
@@ -794,33 +795,63 @@ class Generator:
                     f"if {self.expr('bool', 2)} {{ {name} = Some(Two({array()}, {array()})); }} "
                     f"for {i} in 0..{rounds} {{ {first} "
                     f"if let Some({inside}) = {name} {{ {add()} }} }} print({total}, all[0]); }}")
-        type_ = "Two<[int], string>"
-        make = lambda: f"Some(Two({self.expr('[int]', 1)}, {self.expr('string', 1)}))"
-
-        def use():
-            part = r.choice(["first", "second"])
-            number = {"first": "{}", "second": "int({})"}[part]
-            item = number.format(f"{inside}.{part}[{i}]")
-            return r.choice([
-                f"{total} += len({inside}.{part});",
-                f"if {i} < len({inside}.{part}) {{ {total} += {item}; }}",
-                f"{total} += 100 / len({inside}.{part});",
-                f"if len({inside}.{part}) != 0 {{ {total} += {i} % len({inside}.{part}); }}",
-                f"if {inside}.second == {self.literal('string')} {{ {total} += 1; }}",
-                f"for x in {inside}.{part} {{ {total} = {total} * 3 + {number.format('x')} & 65535; }}",
-                f"if {total} > {r.randint(0, 9)} {{ print(len({inside}.{part}), {inside}.second); }}",
-                f"{name} = Some(Two({inside}.first, {inside}.second + {self.literal('string')}));",
-                f"{name} = {r.choice(['None', make()])};",
-            ])
-
-        there = " ".join(use() for _ in range(r.randint(1, 2)))
-        missing = r.choice(["", f"{total} += 1;", f"{total} -= {i};"])
-        read = r.choice([
-            f"if let Some({inside}) = {name} {{ {there} }} else {{ {missing} }}",
-            f"match {name} {{ Some({inside}) => {{ {there} }}, None => {{ {missing} }} }}",
+        items = lambda: self.expr("[int]", 1)
+        text = lambda: self.expr("string", 1)
+        a, b = self.fresh("m"), self.fresh("m")
+        # The type, how to make one without the object and with it, and the patterns for what may be
+        # there: each with the names of an array and of a string, as far as it has them.
+        type_, nothing, makes, patterns = r.choice([
+            ("Two<[int], string>?", "None", [lambda: f"Some(Two({items()}, {text()}))"],
+             [(f"Some({inside})", f"{inside}.first", f"{inside}.second")]),
+            ("Two<Two<[int], string>, int>?", "None",
+             [lambda: f"Some(Two(Two({items()}, {text()}), 1))"],
+             [(f"Some({inside})", f"{inside}.first.first", f"{inside}.first.second")]),
+            ("([int], string)?", "None", [lambda: f"Some(({items()}, {text()}))"],
+             [(f"Some(({a}, {b}))", a, b)]),
+            ("Result<[int], string>", f"Err({text()})",
+             [lambda: f"Ok({items()})", lambda: f"Err({text()})"],
+             [(f"Ok({a})", a, None), (f"Err({b})", None, b)]),
+            ("Thing", "Nothing",
+             [lambda: f"Numbers({items()})", lambda: f"Label({text()})",
+              lambda: f"Both({items()}, {text()})"],
+             [(f"Numbers({a})", a, None), (f"Label({b})", None, b), (f"Both({a}, {b})", a, b)]),
         ])
+        make = lambda: r.choice(makes)()
+
+        def use(array, string):
+            part = r.choice([p for p in (array, string) if p])
+            number = "{}" if part == array else "int({})"
+            uses = [
+                f"{total} += len({part});",
+                f"if {i} < len({part}) {{ {total} += {number.format(f'{part}[{i}]')}; }}",
+                f"{total} += 100 / {r.choice(['len({0})', *['(len({0}) | 1)'] * 5]).format(part)};",
+                f"if len({part}) != 0 {{ {total} += {i} % len({part}); }}",
+                f"for x in {part} {{ {total} = {total} * 3 + {number.format('x')} & 65535; }}",
+                f"if {total} > {r.randint(0, 9)} {{ print(len({part}), {part}); }}",
+                f"{name} = {r.choice([nothing, make()])};",
+            ]
+            if string:
+                longer = f"{string} + {self.literal('string')}"
+                again = {"Two<[int], string>?": f"Some(Two({array}, {longer}))",
+                         "Two<Two<[int], string>, int>?": f"Some(Two(Two({array}, {longer}), {i}))",
+                         "([int], string)?": f"Some(({array}, {longer}))",
+                         "Result<[int], string>": f"Err({longer})",
+                         "Thing": f"Both({array}, {longer})" if array else f"Label({longer})"}
+                uses += [f"if {string} == {self.literal('string')} {{ {total} += 1; }}",
+                         f"{name} = {again[type_]};"]
+            return r.choice(uses)
+
+        arms = [(pattern, " ".join(use(array, string) for _ in range(r.randint(1, 2))))
+                for pattern, array, string in patterns]
+        missing = r.choice(["", f"{total} += 1;", f"{total} -= {i};"])
+        if r.random() < 0.5:
+            pattern, there = r.choice(arms)
+            read = f"if let {pattern} = {name} {{ {there} }} else {{ {missing} }}"
+        else:
+            arms += [] if type_.startswith("Result") else [("_", missing)]
+            read = f"match {name} {{ {', '.join(f'{p} => {{ {body} }}' for p, body in arms)} }}"
         other = f" else {{ {name} = {make()}; }}" if r.random() < 0.2 else ""
-        return (f"{{ let {name}: {type_}? = None; let {total} = 0; "
+        return (f"{{ let {name}: {type_} = {nothing}; let {total} = 0; "
                 f"if {self.expr('bool', 2)} {{ {name} = {make()}; }}{other} "
                 f"for {i} in 0..{min(rounds, 9)} {{ {read} }} print({total}); }}")
 

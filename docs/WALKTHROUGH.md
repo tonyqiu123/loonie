@@ -918,8 +918,16 @@ Both compilers do four rounds of the inner loop at once, on x86-64 even with the
 To see what the loop itself costs, let the program compute more products and count only the time outside
 of the operating system. On the Xeons 6973P-C and 6975P-C, each one more takes 1.01 to 1.03 times as
 long as in C, and 1.01 on a Neoverse V3, but 1.05 on an N2. On an EPYC 7763 it depends on where the
-loop is in memory: 1.03 at two places, and 1.21 to 1.24 at two others. Why the
-Xeon 8573C is so much slower than the other two is not found yet.
+loop is in memory: 1.03 at two places, and 1.21 to 1.24 at two others. Starting such loops at a
+multiple of 32 bytes helped there and nowhere else, so the compiler does not do it.
+
+On an EPYC 9V74 the loss is the way to the items. A row in C is a pointer to numbers, and in Loonie a
+pointer to an object that has the pointer to the numbers. The C program with such objects takes 1.08
+to 1.11 times as long as the one without, so there Loonie has no other loss. On the 7763, the 9V45
+and two Xeons the objects cost at most 3%. Looking up the next row one round early hides the step on
+the 9V74, but makes the 7763 10 to 14% slower, so the compiler does not do that either. Why one kind
+of Xeon 8573C is slower than the other processors is not found yet. The objects are not the reason:
+there they cost 2%.
 
 The rest was a fixed cost for everything around the products, 1.5 to 4.1 ms more than in C on x86-64.
 Two things made up much of it, and both are gone since v0.7.0. To find and load the shared C++ library
