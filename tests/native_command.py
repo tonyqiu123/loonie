@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Tests how compiled programs and `loonie --native` go together: whoever stops one of them stops
 both, and nothing stays behind. Both also read the limit of the heap in the same way. And on
-Linux, a compiled program is a small file that needs no shared C++ library.
+Linux, a compiled program is a small file that needs no shared C++ library, and it keeps the memory
+that the collector frees.
 
   native_command.py LOONIE
 """
 import os
 import pathlib
+import resource
 import signal
 import subprocess
 import sys
@@ -15,6 +17,15 @@ import time
 
 import programs
 
+ROWS = """fn row(n: int) -> [int] {
+  let out: [int] = [];
+  for i in 0..n { push(out, i); }
+  return out;
+}
+let sum = 0;
+for i in 0..40000 { sum += row(200)[i % 200]; }
+print(sum);
+"""
 ENDLESS = 'import std.io { writeFile };\nwriteFile("started", "");\nwhile true {}\n'
 
 
@@ -93,6 +104,29 @@ def test_file(loonie):
     return None
 
 
+def test_memory(loonie):
+    """Returns what is wrong, or None."""
+    if sys.platform != "linux":
+        return None
+    with tempfile.TemporaryDirectory() as folder:
+        program = pathlib.Path(folder) / "rows"
+        source = program.with_suffix(".loonie")
+        source.write_text(ROWS)
+        programs.run([loonie, "build", str(source), "-o", str(program)], timeout=60, check=True)
+        if b"__asan_init" in program.read_bytes():  # it has a malloc() of its own
+            return None
+        before = resource.getrusage(resource.RUSAGE_CHILDREN).ru_minflt
+        ran = programs.run([str(program)], timeout=60, text=True)
+        pages = resource.getrusage(resource.RUSAGE_CHILDREN).ru_minflt - before
+    if ran.stdout != "3980000\n":
+        return f"it prints {ran.stdout!r}"
+    # The rows take 64 MB, but only one of them is alive. About 11000 pages if each collection
+    # gives the memory back to the system, and 350 if not.
+    if pages > 3000:
+        return f"the system had to hand out {pages} pages"
+    return None
+
+
 loonie = str(pathlib.Path(sys.argv[1]).resolve())
 failed = False
 if problem := test_file(loonie):
@@ -100,6 +134,9 @@ if problem := test_file(loonie):
     failed = True
 if problem := test_limit(loonie):
     print(f"limit of the heap: {problem}")
+    failed = True
+if problem := test_memory(loonie):
+    print(f"free memory: {problem}")
     failed = True
 # While the program runs, and while the linker does.
 for sign in "started", "temporary/*/program.s":

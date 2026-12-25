@@ -559,6 +559,13 @@ that goes back in pieces is split again, so blocks that came together also go to
 Arrays of 2 MB or more ask for huge pages too, which takes 6 to 23% off `sieve`. That is not a
 better compiler: C gains 6 to 21% there if it asks for them, which glibc does with a setting.
 
+Everything larger than 512 bytes comes from `malloc`. A program with little alive needs the same few
+MB again after every collection, but glibc gave them back to the system each time and then got them
+back page by page. Now it starts with the highest limits that it would choose for itself later
+([`int main` src/runtime/runtime.cpp:70](../src/runtime/runtime.cpp#L70)). 150,000 rows of 200 ints,
+each made with `push`, take 61 to 76% less time with that, and 350 page faults instead of 41,000.
+`json` takes 4 to 10% less. The most memory that a program needs grew by 0.3 MB or less.
+
 An array can grow, so its items are an object of their own. But most short arrays never do. So one
 that is made with items has them right behind it, up to 4 KB, and compiled programs make it without
 a call. If it grows after all, the items move out

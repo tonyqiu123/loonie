@@ -72,6 +72,12 @@ int main(int argc, char** argv) {
   // The program runs on a second thread while this one waits. By itself, glibc would give that
   // thread memory of its own, which grows page by page with a system call for each.
   mallopt(M_ARENA_MAX, 1);
+  // What a collection frees is needed again before the next one. By itself, glibc would give much
+  // of it back to the system each time, only to ask for it again, page by page. These limits are
+  // the highest that it chooses for a program that has freed large pieces.
+  constexpr int kLargestPiece = 32 << 20;
+  mallopt(M_MMAP_THRESHOLD, kLargestPiece);
+  mallopt(M_TRIM_THRESHOLD, 2 * kLargestPiece);
 #endif
   argumentCount = std::max(argc - 1, 0);
   firstArgument = argv + 1;
