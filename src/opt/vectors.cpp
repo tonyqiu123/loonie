@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "opt/candidate.h"
+#include "opt/cfg.h"
 
 namespace loonie::opt {
 namespace {
@@ -105,9 +106,9 @@ class Writer {
     if (instr.op == Op::CheckIndex) {
       if (!old_.neverNegative.contains(instr.args[0])) {
         Instr* zero = fast_.number(0);
-        fast_.require(fast_.emit(fast_.front(), Op::Le, Ty::Bool, {zero, args[0]}, instr));
+        fast_.require(fast_.prepare(Op::Le, Ty::Bool, {zero, args[0]}, instr));
       }
-      fast_.require(fast_.emit(fast_.front(), Op::Lt, Ty::Bool, args, instr));
+      fast_.require(fast_.prepare(Op::Lt, Ty::Bool, args, instr));
       steady_[&instr] = args[0];
       return;
     }
@@ -383,7 +384,8 @@ void vectorizeLoops(ir::Function& function, bool comparesPairsOfInts) {
     if (candidate.fits(facts)) loops.push_back(std::move(candidate));
   }
   for (const Candidate& loop : loops) Writer(function, loop).run();
-  function.removeUnreachable();
+  // Some of the conditions may be known to fail.
+  if (!loops.empty()) simplifyCfg(function);
 }
 
 }  // namespace loonie::opt

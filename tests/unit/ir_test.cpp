@@ -1009,6 +1009,19 @@ TEST(vectors_leave_a_round_only_if_they_have_to) {
   CHECK(!finishes("for i in 0..n { y[i] = x[i] + 1; b = y[i]; }"));  // b is of the last round
 }
 
+// The length of a new array is often a constant. Then the compiler knows how many rounds the fast
+// loop does, and whether it leaves any to the old one.
+TEST(vectors_know_how_long_a_new_array_is) {
+  auto branches = [](int length) {
+    std::string dump = dumpOf(std::format("fn f(n: int) -> int {{ let x = [n; {}]; let a = 0; "
+                                          "for v in x {{ a += v; }} return a; }}", length), "f");
+    return count(dump, "branch ");
+  };
+  CHECK_EQ(branches(800), 1u);
+  CHECK_EQ(branches(803), 2u);  // two loops
+  CHECK_EQ(branches(3), 1u);    // only the old one
+}
+
 TEST(vectors_need_rounds_that_do_not_depend_on_each_other) {
   for (const char* loop : {
            "for i in 1..n { x[i] = x[i - 1] * a; }",            // each needs the one before

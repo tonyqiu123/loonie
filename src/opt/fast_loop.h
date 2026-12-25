@@ -67,6 +67,8 @@ class FastLoop {
   // `like` gives the place in the source.
   ir::Instr* emit(ir::Block* block, ir::Op op, ir::Ty ty, std::vector<ir::Instr*> args,
                   const ir::Instr& like);
+  // The same at the end of the conditions. Gives the value instead if it is known now.
+  ir::Instr* prepare(ir::Op op, ir::Ty ty, std::vector<ir::Instr*> args, const ir::Instr& like);
   ir::Block* front() const { return front_; }  // the end of the conditions
   ir::Block* body() const { return body_; }
   ir::Block* exit() const { return exit_; }    // runs once, after the fast loop
@@ -96,6 +98,8 @@ class FastLoop {
   // Whether the fast loop has all values of the last round that are used behind the loop.
   bool findCanFinish() const;
   ir::Instr* findLast(const std::vector<IndexCheck>& checks);
+  // What the counter is after the fast loop, if that is known now.
+  std::optional<int64_t> findLastCounter() const;
   // The end of the fast loop goes on behind the old one if `isDone`.
   void finish(ir::Instr* isDone, const std::vector<ir::Instr*>& others);
   // The end of the loop or a length. If it is a constant, it may have been made in the loop.

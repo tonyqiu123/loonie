@@ -5,6 +5,8 @@
 #include <unordered_set>
 #include <utility>
 
+#include "opt/simplify.h"
+
 namespace loonie::opt {
 
 using ir::Block;
@@ -72,11 +74,11 @@ FastLoop::FastLoop(ir::Function& function, const CountedLoop& loop, int64_t roun
   Instr* end = inFront(loop_.end);
   isLongEnough_ = start->isConst() && 0 <= start->imm && start->imm <= kFarthest;
   if (isLongEnough_) {
-    require(emit(front_, Op::Le, Ty::Bool, {number(start->imm + least), end}, *loop.counter));
+    require(prepare(Op::Le, Ty::Bool, {number(start->imm + least), end}, *loop.counter));
   } else {
     // If the difference does not fit, this can be wrong.
-    Instr* length = emit(front_, Op::Sub, Ty::I64, {end, start}, *loop.counter);
-    require(emit(front_, Op::Le, Ty::Bool, {number(least), length}, *loop.counter));
+    Instr* length = prepare(Op::Sub, Ty::I64, {end, start}, *loop.counter);
+    require(prepare(Op::Le, Ty::Bool, {number(least), length}, *loop.counter));
   }
 }
 
@@ -103,11 +105,22 @@ Instr* FastLoop::emit(Block* block, Op op, Ty ty, std::vector<Instr*> args, cons
   return instr;
 }
 
+Instr* FastLoop::prepare(Op op, Ty ty, std::vector<Instr*> args, const Instr& like) {
+  Instr* instr = function_.create(op, ty, std::move(args), 0, like.loc);
+  instr->inlinedAt = like.inlinedAt;
+  instr->block = front_;
+  auto makeConst = [&](Ty type, int64_t bits) { return constant(type, bits); };
+  if (Instr* known = simplify(*instr, makeConst)) return known;
+  front_->instrs.push_back(instr);
+  return instr;
+}
+
 Instr* FastLoop::constant(Ty ty, int64_t bits) {
   return function_.append(front_, Op::Const, ty, {}, bits);
 }
 
 void FastLoop::require(Instr* condition) {
+  if (condition->isConst() && condition->imm) return;
   emit(front_, Op::Branch, Ty::Void, {condition}, *condition);
   Block* next = function_.addBlock();
   connect(front_, next);
@@ -126,21 +139,21 @@ Instr* FastLoop::findLast(const std::vector<IndexCheck>& checks) {
     if (!isNew) entry->second = std::max(entry->second, offset);
   }
   if (loop_.lowestStart < lowest) {
-    require(emit(front_, Op::Le, Ty::Bool, {number(lowest), starts_[0]}, at));
+    require(prepare(Op::Le, Ty::Bool, {number(lowest), starts_[0]}, at));
   }
   // A loop with its test at the end can start with a counter that is not below the end. With
   // this, no difference below can overflow, because the start is not negative.
   if (loop_.lowestEnd < 0 && !isLongEnough_) {
-    require(emit(front_, Op::Lt, Ty::Bool, {starts_[0], inFront(loop_.end)}, at));
+    require(prepare(Op::Lt, Ty::Bool, {starts_[0], inFront(loop_.end)}, at));
   }
   auto minus = [&](Instr* value, int64_t by) {
-    return emit(front_, Op::Add, Ty::I64, {value, number(-by)}, at);
+    return prepare(Op::Add, Ty::I64, {value, number(-by)}, at);
   };
   Instr* last = minus(inFront(loop_.end), rounds_ + (canFinish_ ? 0 : 1));
   for (auto [length, offset] : farthest) {
     Instr* other = minus(inFront(length), rounds_ + offset);
-    Instr* isLess = emit(front_, Op::Lt, Ty::Bool, {other, last}, at);
-    last = emit(front_, Op::Select, Ty::I64, {isLess, other, last}, at);
+    Instr* isLess = prepare(Op::Lt, Ty::Bool, {other, last}, at);
+    last = prepare(Op::Select, Ty::I64, {isLess, other, last}, at);
   }
   return last;
 }
@@ -148,11 +161,18 @@ Instr* FastLoop::findLast(const std::vector<IndexCheck>& checks) {
 void FastLoop::begin(const std::vector<IndexCheck>& checks) {
   lastStart_ = findLast(checks);
   if (!checks.empty() || !isLongEnough_) {
-    require(emit(front_, Op::Le, Ty::Bool, {starts_[0], lastStart_}, *loop_.counter));
+    require(prepare(Op::Le, Ty::Bool, {starts_[0], lastStart_}, *loop_.counter));
   }
   body_ = function_.addBlock();
   exit_ = function_.addBlock();
   counter_ = emit(body_, Op::Phi, Ty::I64, {starts_[0]}, *loop_.counter);
+}
+
+std::optional<int64_t> FastLoop::findLastCounter() const {
+  const Instr* start = starts_[0];
+  bool isKnown = isLongEnough_ && lastStart_->isConst() && start->imm <= lastStart_->imm;
+  if (!isKnown) return std::nullopt;
+  return start->imm + ((lastStart_->imm - start->imm) / rounds_ + 1) * rounds_;
 }
 
 void FastLoop::end(std::vector<Instr*> others, Instr* again) {
@@ -176,7 +196,9 @@ void FastLoop::end(std::vector<Instr*> others, Instr* again) {
     goOn[i] = emit(exit_, Op::Select, others[i]->ty, {again, starts_[i], others[i]}, at);
   }
   if (canFinish_) {
-    Instr* isDone = emit(exit_, Op::Eq, Ty::Bool, {next, end}, at);
+    auto known = findLastCounter();
+    Instr* isDone = known && end->isConst() ? constant(Ty::Bool, *known == end->imm)
+                                            : emit(exit_, Op::Eq, Ty::Bool, {next, end}, at);
     if (again) isDone = emit(exit_, Op::Select, Ty::Bool, {again, no, isDone}, at);
     finish(isDone, others);
   } else {

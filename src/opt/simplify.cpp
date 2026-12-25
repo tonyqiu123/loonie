@@ -145,6 +145,9 @@ Instr* simplify(Instr& instr, const MakeConst& makeConst) {
       return only;
     }
     case Op::Not: return simplifyNot(instr);
+    case Op::Select:
+      if (instr.args[0]->isConst()) return instr.args[instr.args[0]->imm ? 1 : 2];
+      return instr.args[1] == instr.args[2] ? instr.args[1] : nullptr;
     case Op::Neg:
     case Op::FNeg: return instr.args[0]->op == instr.op ? instr.args[0]->args[0] : nullptr;
     case Op::Payload:

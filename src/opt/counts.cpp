@@ -9,6 +9,7 @@
 
 #include "ir/dominators.h"
 #include "ir/loops.h"
+#include "opt/cfg.h"
 #include "opt/fast_loop.h"
 #include "types.h"
 
@@ -183,8 +184,8 @@ class Writer {
     for (Instr* value : old_.needRange) {
       Instr* zero = fast_.number(0);
       Instr* most = fast_.number(255);
-      fast_.require(fast_.emit(fast_.front(), Op::Le, Ty::Bool, {zero, value}, *value));
-      fast_.require(fast_.emit(fast_.front(), Op::Le, Ty::Bool, {value, most}, *value));
+      fast_.require(fast_.prepare(Op::Le, Ty::Bool, {zero, value}, *value));
+      fast_.require(fast_.prepare(Op::Le, Ty::Bool, {value, most}, *value));
     }
     fast_.begin(old_.checks);
     size_t back = old_.loop.header->preds[0] == old_.loop.last ? 0 : 1;
@@ -352,7 +353,8 @@ void countBytes(ir::Function& function) {
     if (candidate.fits(dominators, facts)) found.push_back(std::move(candidate));
   }
   for (const Candidate& loop : found) Writer(function, loop).run();
-  function.removeUnreachable();
+  // Some of the conditions may be known to fail.
+  if (!found.empty()) simplifyCfg(function);
 }
 
 }  // namespace loonie::opt

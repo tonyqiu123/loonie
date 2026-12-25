@@ -882,7 +882,7 @@ two floats, and the best numbers of all groups come together at the end. The har
 floats have a NaN, which is neither larger nor smaller than anything, and two zeros, which are equal
 but print differently. So `if !(v <= best)` stays as it is, as it lets a NaN in, and when the best
 number is a zero, the old loop looks for it once more ([`Instr* isUnclearZero`
-src/opt/vectors.cpp:338](../src/opt/vectors.cpp#L338)).
+src/opt/vectors.cpp:339](../src/opt/vectors.cpp#L339)).
 
 Basic x86-64 can neither compare nor multiply two ints of 64 bits at once. There such a loop does
 one number per instruction, but still eight rounds at a time with four totals that do not wait for
@@ -904,7 +904,7 @@ third one, with 255 where the answer is yes and 0 where it is no. The hard part 
 cannot send some of the sixteen characters one way and the rest another way. So every block of the
 loop gets such a mask instead, of the rounds that would get there. For `c >= 'a' && c <= 'z'` it is
 the mask of the first test AND that of the second, and where two ways meet, it is an OR
-([`Mask roundsAt` src/opt/counts.cpp:228](../src/opt/counts.cpp#L228)). A counter grows by the number
+([`Mask roundsAt` src/opt/counts.cpp:229](../src/opt/counts.cpp#L229)). A counter grows by the number
 of yes answers in the mask of its `n += 1`.
 
 This only works because nobody can tell that all blocks ran in every round. So the loop must do
