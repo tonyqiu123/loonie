@@ -50,10 +50,14 @@ void addPreheaders(ir::Function& function) {
 // Whether running it is harmless even if the program would not have got there. Checks
 // can have been removed because of a branch, so the operands must prove it.
 bool canRunEarly(const Instr& instr, const std::vector<bool>& canBeNull) {
+  // Comparing null is fine, but everything else reads the object.
+  if (instr.op != Op::Eq && instr.op != Op::Select &&
+      std::ranges::any_of(instr.args, [&](const Instr* arg) { return canBeNull[arg->id]; })) {
+    return false;
+  }
   switch (instr.op) {
     case Op::Div:
     case Op::Mod: return instr.args[1]->isConst() || instr.args[1]->op == Op::CheckNonZero;
-    case Op::FieldGet: return !canBeNull[instr.args[0]->id];
     // Before its let statement a global contains null, and whatever reads through that
     // would be moved next. Its check has to come first.
     case Op::GlobalGet: return instr.ty != ir::Ty::Ref;

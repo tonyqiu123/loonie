@@ -750,6 +750,37 @@ class Generator:
                 f"{' '.join(f'let {name} = {r.choice([0, 0, 0, 5])};' for name in counters)} "
                 f"for {i} in {low}..{high} {{ {body} }} print({', '.join(counters)}); }}")
 
+    def missing_object(self):
+        """An object that can be missing, and a loop that reads it if it is there. Its fields become
+        variables, with null in them if it is missing. So no read may move in front of the test."""
+        r = self.rng
+        name, inside, total, i = (self.fresh(prefix) for prefix in ("v", "m", "v", "i"))
+        type_ = "Two<[int], string>"
+        make = lambda: f"Some(Two({self.expr('[int]', 1)}, {self.expr('string', 1)}))"
+
+        def use():
+            part = r.choice(["first", "second"])
+            number = {"first": "{}", "second": "int({})"}[part]
+            item = number.format(f"{inside}.{part}[{i}]")
+            return r.choice([
+                f"{total} += len({inside}.{part});",
+                f"if {i} < len({inside}.{part}) {{ {total} += {item}; }}",
+                f"if {inside}.second == {self.literal('string')} {{ {total} += 1; }}",
+                f"for x in {inside}.{part} {{ {total} = {total} * 3 + {number.format('x')} & 65535; }}",
+                f"if {total} > {r.randint(0, 9)} {{ print(len({inside}.{part}), {inside}.second); }}",
+            ])
+
+        there = " ".join(use() for _ in range(r.randint(1, 2)))
+        missing = r.choice(["", f"{total} += 1;", f"{total} -= {i};"])
+        read = r.choice([
+            f"if let Some({inside}) = {name} {{ {there} }} else {{ {missing} }}",
+            f"match {name} {{ Some({inside}) => {{ {there} }}, None => {{ {missing} }} }}",
+        ])
+        other = f" else {{ {name} = {make()}; }}" if r.random() < 0.2 else ""
+        return (f"{{ let {name}: {type_}? = None; let {total} = 0; "
+                f"if {self.expr('bool', 2)} {{ {name} = {make()}; }}{other} "
+                f"for {i} in 0..{r.randint(1, 4)} {{ {read} }} print({total}); }}")
+
     def recursion(self):
         """A function that calls itself, behind tests that often end it at once. Compiled code runs
         those before it makes a stack frame, with the values that the rest needs as well."""
@@ -798,7 +829,7 @@ class Generator:
                          "const", "push", "item", "field", "block", "local", "leave", "match", "match",
                          "if let", "while let", "let else", "early", "assert",
                          "take apart", "at once", "change", "change", "build", "points", "walk",
-                         "numbers", "bytes"])
+                         "numbers", "bytes", "missing"])
         depth = r.randint(1, 3)
         if kind in ("for", "while", "each", "while let") and self.loops >= 2:
             kind = "print"
@@ -927,6 +958,8 @@ class Generator:
             return self.change_numbers()
         if kind == "bytes":
             return self.count_bytes()
+        if kind == "missing":
+            return self.missing_object()
         if kind == "local":
             name = self.fresh("g")
             function = self.lambda_(has_type=True).replace("fn(", f"fn {name}(", 1)
