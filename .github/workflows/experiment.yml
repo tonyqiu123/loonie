@@ -14,15 +14,13 @@ jobs:
         with: { fetch-depth: 0 }
       - run: |
           git worktree add -q main d8df4e7
-          git worktree add -q singles dd1cbb7
           git worktree add -q now 1a40a85
-          git worktree add -q groups 1a40a85
-          sed -i 's/kGroups = 2/kGroups = 4/' groups/src/opt/vectors.cpp
-          git -C groups diff --stat
-          for v in main singles now groups; do cmake -S $v -B $v/build > /dev/null; cmake --build $v/build -j4 --target loonie loonie_runtime | tail -1; done
+          git worktree add -q aside 160e382
+          git worktree add -q deeper a7f698e
+          for v in main now aside deeper; do cmake -S $v -B $v/build > /dev/null; cmake --build $v/build -j4 --target loonie loonie_runtime | tail -1; done
       - if: matrix.what == 'programs'
         run: |
           sudo apt-get update -q; sudo apt-get install -qy linux-tools-common linux-tools-$(uname -r) || sudo apt-get install -qy linux-tools-azure; sudo sysctl -w kernel.perf_event_paranoid=-1
-          python3 exp/compare.py --all main singles now groups 2>&1 | sed 's/^/RESULT /'
+          python3 exp/compare.py --all main now aside deeper 2>&1 | sed 's/^/RESULT /'
       - if: matrix.what == 'lengths'
-        run: python3 exp/lengths.py main@scalar now groups 2>&1 | sed 's/^/RESULT /'
+        run: python3 exp/lengths.py main@scalar now aside 2>&1 | sed 's/^/RESULT /'
