@@ -1,4 +1,4 @@
-// Compiled code does four rounds of these loops at once. Every length gets its turn, because the
+// Compiled code does several rounds of these loops at once. Every length gets its turn, because the
 // last rounds are left to the ordinary loop.
 fn sum(values: [int]) -> int {
   let total = 100;

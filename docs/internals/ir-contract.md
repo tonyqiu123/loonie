@@ -161,7 +161,7 @@ listed program that starts to work fails the test too, so the list can only shri
 | `strength-reduction` | Replaces division by a constant with a multiplication or shifts. |
 | `dce` | Removes what nobody uses. |
 | `if-conversion` | Replaces a branch around a little work by a select. |
-| `vector-loops` | Does four rounds of a loop over arrays of floats or ints at once, sums of ints included, and leaves the rest to the old loop. |
+| `vector-loops` | Does four rounds of a loop over arrays of floats or ints at once, or eight if it adds up ints, and leaves the rest to the old loop. |
 | `count-bytes` | Looks at sixteen characters at once in a loop that only counts, and leaves the rest to the old loop. |
 | `float-pairs` | Calculates with two floats at once where neighbouring fields are treated alike. |
 | `bypass-checks` | Frees the remaining checks from the order that kept them safe. Always runs, last. |

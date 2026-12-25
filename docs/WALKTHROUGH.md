@@ -827,7 +827,12 @@ index, even the same array twice is fine. Only for something like `y[i] = x[i - 
 comparison in front is needed ([`findOverlaps`
 src/opt/vectors.cpp:202](../src/opt/vectors.cpp#L202)).
 A sum of floats stays as it is: adding them in another order gives another result. Ints wrap
-around, so for them every order gives the same sum.
+around, so for them every order gives the same sum. Such a loop does eight rounds at a time, with
+four totals that come together at the end, because each addition to a total has to wait for the
+one before. With two totals, the sum of 2,000 ints took 64 to 66% longer on a Neoverse N2. With
+four it takes 0.63 times as long as in C (clang -O2) there, and 1.25 times on a Xeon 6975P-C. An
+array of only ten ints pays for that: it is 5% slower on the N2 than with two totals, and 2% on
+the Xeon.
 
 **50. How can one instruction look at sixteen characters?**
 A register for floats has room for sixteen bytes, too. A comparison of two such registers gives a
@@ -840,7 +845,9 @@ of yes answers in the mask of its `n += 1`.
 
 This only works because nobody can tell that all blocks ran in every round. So the loop must do
 nothing but count: no store, no call, no `break`. The end and the errors are left to the old loop,
-as for the floats above.
+as for the floats above. A program that counts the spaces and vowels of long texts takes a fifth of
+the time of the same loops in C on both of those processors. The price is paid by short texts: the
+questions in front of the fast loop make counting in ten characters 4 to 5% slower on average.
 
 **51. Why is native code slower than C in some benchmarks?**
 One reason is gone: clang computes the x and the y of a body in `nbody` with one instruction,
