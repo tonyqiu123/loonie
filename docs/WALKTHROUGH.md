@@ -539,7 +539,7 @@ Reference counting makes every copy of a reference more expensive, and it needs 
 work for cycles, such as a list whose tail points at its head. A copying collector makes
 allocation very cheap, but it moves objects, so every pointer in the C++ code would have
 to be updated. Mark-sweep handles cycles and never moves anything; the price is a pause
-that grows with the heap ([`Heap::collect` src/heap.cpp:492](../src/heap.cpp#L492)).
+that grows with the heap ([`Heap::collect` src/heap.cpp:505](../src/heap.cpp#L505)).
 
 Allocation is still cheap. Small objects are cells in blocks of 64 KB, each block with cells
 of one size, and the heap keeps one run of free cells per size
@@ -559,6 +559,12 @@ that goes back in pieces is split again, so blocks that came together also go to
 Arrays of 2 MB or more ask for huge pages too, which takes 6 to 23% off `sieve`. That is not a
 better compiler: C gains 6 to 21% there if it asks for them, which glibc does with a setting.
 
+An array can grow, so its items are an object of their own. But most short arrays never do. So one
+that is made with items has them right behind it, up to 4 KB, and compiled programs make it without
+a call. If it grows after all, the items move out
+([`bool holdsItems` src/heap.h:98](../src/heap.h#L98)). That takes 4 to 6% off `lisp`, 3 to 5% off
+`chess` and 3 to 5% off the compiler written in Loonie.
+
 **23. What stops the collector from freeing an object that is still being built?**
 The order of steps. A collection can only start before the new object exists, and every
 operand of the instruction is still in a register at that moment. After that nothing can
@@ -567,7 +573,7 @@ needed. `--gc-stress` collects at every chance and would expose a mistake here.
 
 **24. Why does marking use a work list?**
 Recursion would use one C++ stack frame per object in a chain, so a linked list with a
-million nodes could crash the VM. The work list ([`pending_` src/heap.h:265](../src/heap.h#L265))
+million nodes could crash the VM. The work list ([`pending_` src/heap.h:279](../src/heap.h#L279))
 is on the heap and can grow. A unit test marks a chain of 300,000 cells.
 
 ## Closures and calls

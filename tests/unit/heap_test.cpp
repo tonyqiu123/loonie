@@ -360,6 +360,50 @@ TEST(heap_gives_large_objects_memory_of_their_own) {
   CHECK_EQ(f.heap.stats().bytes, 0u);
 }
 
+TEST(heap_puts_items_behind_their_array) {
+  Fixture f;
+  auto isIntact = [](ArrayObject* array, int length) {
+    for (int i = 0; i < length; ++i) {
+      if (array->get(i).asInt() != (i * 7 + length) % 100) return false;
+    }
+    return true;
+  };
+  for (ItemKind kind : {ItemKind::Word, ItemKind::Byte}) {
+    for (int length : {1, 2, 3, 15, 16, 17, 59, 60, 61, 500, 512, 4096, 4097, 5000}) {
+      ArrayObject* array = f.heap.newArray(kind, length);
+      for (int i = 0; i < length; ++i) array->set(i, Value::ofInt((i * 7 + length) % 100));
+      f.roots.push_back(array);
+    }
+  }
+  // Rounds of collections, with new objects in between that would overwrite freed memory.
+  for (int round = 0; round < 3; ++round) {
+    f.heap.collect();
+    for (int i = 0; i < 1000; ++i) f.heap.newArray(ItemKind::Byte, i)->setAll(Value::ofInt(0));
+    for (Object* root : f.roots) {
+      auto* array = static_cast<ArrayObject*>(root);
+      size_t bytes = array->size * array->itemSize();
+      if (round == 0) {
+        CHECK_EQ(array->holdsItems(), bytes <= 4096);
+        CHECK(!array->holdsItems() || reinterpret_cast<uintptr_t>(array->items) % 16 == 0);
+      }
+      CHECK(isIntact(array, static_cast<int>(array->size)));
+    }
+  }
+  // They move out when the array grows.
+  for (Object* root : f.roots) {
+    auto* array = static_cast<ArrayObject*>(root);
+    int length = static_cast<int>(array->size);
+    while (array->size < array->capacity) f.heap.push(array, Value::ofInt(0));
+    f.heap.push(array, Value::ofInt(1));
+    CHECK(!array->holdsItems());
+    CHECK(isIntact(array, length));
+  }
+  f.heap.collect();
+  f.roots.clear();
+  f.heap.collect();
+  CHECK_EQ(f.heap.stats().bytes, 0u);
+}
+
 TEST(heap_aligns_the_items_of_long_arrays) {
   Fixture f;
   ArrayObject* array = f.heap.newArray(ItemKind::Word);

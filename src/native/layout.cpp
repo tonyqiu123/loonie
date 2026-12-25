@@ -22,6 +22,7 @@ static_assert(sizeof(BufferObject) == kBufferBytes);
 static_assert(offsetof(ArrayObject, items) == kArrayItems);
 static_assert(offsetof(ArrayObject, size) == kArraySize);
 static_assert(offsetof(ArrayObject, capacity) == kArrayCapacity);
+static_assert(sizeof(ArrayObject) == kArrayBehind);
 static_assert(offsetof(StructObject, type) == kStructType);
 static_assert(sizeof(StructObject) == kStructFields);
 static_assert(offsetof(ClosureObject, code) == kClosureCode);
@@ -33,6 +34,7 @@ constexpr int64_t header(Object::Kind kind, Object::Place place = Object::Place:
   return static_cast<int64_t>(kind) | static_cast<int64_t>(place) << 8;
 }
 static_assert(header(Object::Kind::String) == kStringHeader);
+static_assert(header(Object::Kind::Array) == kArrayHeader);
 static_assert(header(Object::Kind::Struct) == kStructHeader);
 static_assert(header(Object::Kind::Closure) == kClosureHeader);
 static_assert(header(Object::Kind::Cell) == kCellHeader);

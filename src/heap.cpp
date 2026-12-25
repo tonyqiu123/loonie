@@ -259,7 +259,7 @@ Object* Heap::allocate(size_t bytes, Object header) {
 
 // The caller has called prepare(). The result has the right place in its header.
 Object* Heap::take(size_t bytes) {
-  if (bytes > kLargestCell || options_.stress) return takeLarge(bytes);
+  if (isLarge(bytes)) return takeLarge(bytes);
   Run& run = runs_[spaceFor(bytes)];
   if (run.next == run.end) refill(spaceFor(bytes));
   auto* cell = reinterpret_cast<Object*>(run.next);
@@ -414,9 +414,21 @@ ArrayObject* Heap::newSlice(ArrayObject* whole, int64_t from, int64_t to) {
 
 ArrayObject* Heap::newArray(ItemKind kind, uint64_t length) {
   length = std::min(length, kTooManyItems);
-  prepare(sizeof(ArrayObject) + length * ArrayObject(kind).itemSize());
-  auto* array = create<ArrayObject>(0, kind);
-  if (length > 0) setCapacity(array, length);
+  size_t itemSize = ArrayObject(kind).itemSize();
+  size_t bytes = (length * itemSize + 15) / 16 * 16;
+  prepare(sizeof(ArrayObject) + bytes);
+  ArrayObject* array;
+  if (bytes > 0 && bytes <= kMostBytesBehind) {
+    // Items start at a multiple of 16. So do cells, but large objects start 8 bytes later.
+    size_t start = sizeof(ArrayObject) + (isLarge(sizeof(ArrayObject) + bytes) ? 8 : 0);
+    size_t gap = start % 16;  // 0 or 8
+    array = create<ArrayObject>(gap + bytes, kind);
+    array->items = reinterpret_cast<Value*>(reinterpret_cast<char*>(array + 1) + gap);
+    array->capacity = static_cast<int64_t>(bytes / itemSize);
+  } else {
+    array = create<ArrayObject>(0, kind);
+    if (length > 0) setCapacity(array, length);
+  }
   array->size = static_cast<int64_t>(length);
   return array;
 }
@@ -463,7 +475,8 @@ void Heap::fill(ArrayObject* array, Value value, uint64_t count) {
 void Heap::setCapacity(ArrayObject* array, size_t capacity) {
   // As many as fit into the next multiple of 16 bytes, together with the header.
   size_t extra = (capacity * array->itemSize() + 7) / 16 * 16 + 8;
-  if (array->items && ItemsObject::of(array->items)->place == Object::Place::Large) {
+  bool hasObject = array->items && !array->holdsItems();
+  if (hasObject && ItemsObject::of(array->items)->place == Object::Place::Large) {
     array->items = growLarge(ItemsObject::of(array->items), sizeof(ItemsObject) + extra)->items();
   } else {
     auto* items = create<ItemsObject>(extra);
@@ -541,7 +554,7 @@ void Heap::markChildren(Object* object) {
     case Object::Kind::Items: break;  // the array knows what they are
     case Object::Kind::Array: {
       auto* array = static_cast<ArrayObject*>(object);
-      if (array->items) setMark(ItemsObject::of(array->items));
+      if (array->items && !array->holdsItems()) setMark(ItemsObject::of(array->items));
       if (array->itemKind != ItemKind::Ref) break;
       for (int64_t i = 0; i < array->size; ++i) mark(array->items[i].asRef());
       break;

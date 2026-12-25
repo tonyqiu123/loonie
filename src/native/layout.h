@@ -18,6 +18,7 @@ constexpr int64_t kBufferBytes = 24;
 constexpr int64_t kArrayItems = 8;
 constexpr int64_t kArraySize = 16;
 constexpr int64_t kArrayCapacity = 24;
+constexpr int64_t kArrayBehind = 32;  // where a new array has its items
 
 constexpr int64_t kStructType = 8;
 constexpr int64_t kStructFields = 16;
@@ -29,10 +30,11 @@ constexpr int64_t kClosureCaptures = 24;
 constexpr int64_t kCellValue = 8;
 
 // Object::kind, place and itemKind as one word.
+constexpr int64_t kArrayHeader = 0x000002;
 constexpr int64_t kStructHeader = 0x000004;
 constexpr int64_t kClosureHeader = 0x000005;
 constexpr int64_t kCellHeader = 0x000006;
-constexpr int64_t kItemIsRef = 0x010000;  // ItemKind::Ref
+constexpr int64_t kItemKind = 0x010000;  // times the ItemKind
 constexpr int64_t kConstant = 0x000200;  // for objects in the data section
 constexpr int64_t kStringHeader = 0x000000;
 

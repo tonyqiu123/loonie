@@ -92,6 +92,16 @@ struct ArrayObject : Object {
     }
   }
 
+  // An array that is made with items has them right behind it, up to a certain length. So the
+  // first item is there as soon as the array is, and not one step later. If the array grows,
+  // they move to an ItemsObject.
+  bool holdsItems() const {
+    auto start = reinterpret_cast<uintptr_t>(items);
+    // The items of an ItemsObject in the next cell are as near, but not at a multiple of 16.
+    return start - reinterpret_cast<uintptr_t>(this + 1) <= 8 &&
+           (place == Place::Large || start % 16 == 0);
+  }
+
   void setAll(Value value) {
     if (itemKind == ItemKind::Byte) {
       std::fill_n(bytes(), size, static_cast<uint8_t>(value.bits()));
@@ -100,7 +110,7 @@ struct ArrayObject : Object {
     }
   }
 
-  Value* items = nullptr;  // in an ItemsObject, or null. See itemKind
+  Value* items = nullptr;  // null if there never were any. See itemKind
   int64_t size = 0;
   int64_t capacity = 0;
 };
@@ -216,6 +226,9 @@ class Heap {
   // uses the same memory again and again than with fresh memory.
   static constexpr size_t kLeastRoom = size_t{1} << 20;
   static constexpr size_t kRoomForSmallHeaps = size_t{32} << 20;
+  // Longer arrays get an ItemsObject at once. It can often grow without being copied, and next
+  // to the work for so many items, one step more is nothing.
+  static constexpr size_t kMostBytesBehind = 4096;
   // Shorter results of newConcat and newSlice are copied and share nothing.
   static constexpr int64_t kSmallestBuffer = 64;
 
@@ -243,6 +256,7 @@ class Heap {
   StringObject* createString(std::string_view first, std::string_view second);
   void prepare(uint64_t bytes);  // 64 bits also where size_t has 32
   void makeRoom(uint64_t bytes);
+  bool isLarge(size_t bytes) const { return bytes > kLargestCell || options_.stress; }
   Object* take(size_t bytes);
   Object* takeLarge(size_t bytes);
   void refill(size_t index);

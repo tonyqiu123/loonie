@@ -961,24 +961,46 @@ class Selector {
   }
 
   void newCell(const Instr& instr) {
-    int64_t flags = instr.args[0]->ty == Ty::Ref ? layout::kItemIsRef : 0;
-    fill(allocate(instr, layout::kCellValue, layout::kCellHeader | flags), layout::kCellValue,
-         instr.args);
+    ItemKind kind = instr.args[0]->ty == Ty::Ref ? ItemKind::Ref : ItemKind::Word;
+    fill(allocate(instr, layout::kCellValue, header(layout::kCellHeader, kind)),
+         layout::kCellValue, instr.args);
   }
 
   void newArray(const Instr& instr) {
-    Reg object = newObject(instr, Fn::NewArray, static_cast<int64_t>(instr.args.size()),
-                           static_cast<int64_t>(instr.type->element->itemKind()));
-    if (instr.args.empty()) return;
-    Reg items = out_.newRegister(false);
-    emit({.op = MOp::Load, .def = items, .a = object, .imm = layout::kArrayItems});
-    bool isByte = instr.type->element->itemKind() == ItemKind::Byte;
-    fill(items, 0, instr.args, isByte ? MOp::StoreByte : MOp::Store);
+    ItemKind kind = instr.type->element->itemKind();
+    int64_t length = std::ssize(instr.args);
+    int64_t itemSize = kind == ItemKind::Byte ? 1 : layout::kWord;
+    MOp op = kind == ItemKind::Byte ? MOp::StoreByte : MOp::Store;
+    int64_t bytes = layout::cellSize(length * itemSize);  // so there may be room for a few more
+    if (layout::kArrayBehind + bytes > layout::kLargestCell) {
+      Reg object = newObject(instr, Fn::NewArray, length, static_cast<int64_t>(kind));
+      Reg items = out_.newRegister(false);
+      emit({.op = MOp::Load, .def = items, .a = object, .imm = layout::kArrayItems});
+      return fill(items, 0, instr.args, op);
+    }
+    Reg object =
+        allocateBytes(instr, layout::kArrayBehind + bytes, header(layout::kArrayHeader, kind));
+    if (length == 0) {
+      storeNumber(object, layout::kArrayItems, 0);
+    } else {
+      Reg items = out_.newRegister(false);
+      emit({.op = MOp::Add, .def = items, .a = object, .imm = layout::kArrayBehind});
+      emit({.op = MOp::Store, .a = object, .c = items, .imm = layout::kArrayItems});
+    }
+    storeNumber(object, layout::kArraySize, length);
+    storeNumber(object, layout::kArrayCapacity, bytes / itemSize);
+    fill(object, layout::kArrayBehind, instr.args, op);
+  }
+
+  static int64_t header(int64_t kind, ItemKind items) {
+    return kind | static_cast<int64_t>(items) * layout::kItemKind;
   }
 
   // An object with `offset` bytes of its own and one word for each argument.
   Reg allocate(const Instr& instr, int64_t offset, int64_t header) {
-    int64_t bytes = offset + static_cast<int64_t>(instr.args.size()) * layout::kWord;
+    return allocateBytes(instr, offset + std::ssize(instr.args) * layout::kWord, header);
+  }
+  Reg allocateBytes(const Instr& instr, int64_t bytes, int64_t header) {
     if (bytes > layout::kLargestCell) return newObject(instr, Fn::Allocate, bytes, header);
     emit({.op = MOp::Allocate, .imm = bytes, .constant = header, .clobbers = target_.callerSaved,
           .collects = true, .position = position(instr)});
@@ -996,6 +1018,16 @@ class Selector {
   Reg result(const Instr& instr) {
     emit({.op = MOp::Move, .def = define(&instr), .a = target_.intResult});
     return define(&instr);
+  }
+
+  void storeNumber(Reg object, int64_t offset, int64_t n) {
+    MInstr out{.op = MOp::Store, .a = object, .imm = offset};
+    if (target_.canStore(n)) {
+      out.constant = n;
+    } else {
+      out.c = number(n);
+    }
+    emit(std::move(out));
   }
 
   void storeAddress(Reg object, int64_t offset, std::string symbol) {
