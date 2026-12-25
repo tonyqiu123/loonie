@@ -1,0 +1,26 @@
+// The largest number of an array, and how many are above a limit: loops with an `if`.
+fn largest(values: [int]) -> int {
+  let best = values[0];
+  for value in values {
+    if value > best { best = value; }
+  }
+  return best;
+}
+
+fn countAbove(values: [int], limit: int) -> int {
+  let count = 0;
+  for value in values {
+    if value > limit { count = count + 1; }
+  }
+  return count;
+}
+
+let values = [0; 2000];
+for i in 0..len(values) { values[i] = i * 7919 % 100003; }
+let sum = 0;
+for round in 0..60000 {
+  sum = sum + largest(values) + countAbove(values, round);
+  let i = round % len(values);
+  values[i] = values[i] + 1;
+}
+print(sum);

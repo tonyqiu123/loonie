@@ -22,6 +22,8 @@ const kAbout = {
   sieve: "integer loops, 20 million flags",
   binary_trees: "allocation and garbage collection",
   strings: "building and scanning a string",
+  matrix: "float loops over two arrays",
+  maximum: "loops over ints with an if",
 };
 
 const byValue = (a, b) => a - b;

@@ -48,7 +48,8 @@ import time
 import places
 
 HERE = pathlib.Path(__file__).resolve().parent
-PROGRAMS = ["fib", "nbody", "spectral_norm", "sieve", "binary_trees", "strings"]
+PROGRAMS = ["fib", "nbody", "spectral_norm", "sieve", "binary_trees", "strings", "matrix",
+            "maximum"]
 
 
 @dataclasses.dataclass

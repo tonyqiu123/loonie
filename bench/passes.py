@@ -38,13 +38,12 @@ import sys
 import tempfile
 
 import places
-from run import HERE, commit, machine, measure, text_of
+from run import HERE, PROGRAMS as BENCHMARKS, commit, machine, measure, text_of
 
 ROOT = HERE.parent
 SELF = ROOT / "selfhost" / "main.loonie"
 PROGRAMS = {
-    **{name: (HERE / f"{name}.loonie", []) for name in
-       ("fib", "nbody", "spectral_norm", "sieve", "binary_trees", "strings")},
+    **{name: (HERE / f"{name}.loonie", []) for name in BENCHMARKS},
     **{name: (ROOT / "examples" / f"{name}.loonie", []) for name in
        ("chess", "lisp", "raytracer")},
     # The compiler that is written in Loonie, compiling itself.
