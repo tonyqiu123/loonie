@@ -1,7 +1,7 @@
 name: Experiment
-on: { push: { branches: [native/experiment-losses] } }
+on: { push: { branches: [native/experiment-kept] } }
 jobs:
-  losses:
+  kept:
     strategy:
       fail-fast: false
       matrix:
@@ -11,7 +11,7 @@ jobs:
           - { os: ubuntu-24.04, copy: 3 }
           - { os: ubuntu-24.04, copy: 4 }
           - { os: ubuntu-24.04-arm, copy: 1 }
-    name: losses (${{ matrix.os }}, ${{ matrix.copy }})
+    name: kept (${{ matrix.os }}, ${{ matrix.copy }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env: { CXX: clang++ }
@@ -30,12 +30,6 @@ jobs:
           for name in settled pushes lengths room; do
             cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
           done
-          mkdir asm
-          for name in settled pushes lengths room; do
-            for p in examples/lisp examples/json examples/chess exp/int_dot exp/matrix_exact exp/push_filter selfhost/main; do
-              $name/build/loonie --dump-asm $p.loonie > asm/$(basename $p)_$name.s
-            done
-          done
-          STEP=8 python3 exp/compare.py --only=lisp,json,chess,compiler,int_dot,matrix_exact,push_filter,grid settled pushes lengths room 2>&1 | sed 's/^/RESULT /'
-      - uses: actions/upload-artifact@v4
-        with: { name: "asm-${{ matrix.os }}-${{ matrix.copy }}", path: asm }
+          export GLIBC_TUNABLES=glibc.malloc.trim_threshold=67108864:glibc.malloc.mmap_threshold=33554432
+          STEP=8 python3 exp/compare.py --only=lisp,json,chess,raytracer,compiler,int_dot,matrix,push_,strings,search settled pushes lengths room 2>&1 | sed 's/^/RESULT /'
+          python3 exp/phases.py settled pushes lengths room 2>&1 | sed 's/^/RESULT phases /'
