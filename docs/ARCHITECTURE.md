@@ -175,5 +175,5 @@ them have to print the same, down to the position of a run-time error.
 | `std::variant` for the syntax tree | Classes with visitors | A pass that forgets a node type does not compile. |
 | Two trees, one as written and one with types | One tree that the checker fills in | The back ends see no shorthand, and one function can be checked for several sets of types. The cost is that the tree is built twice. |
 | Report every error, in stages | Stop at the first one | One run shows everything. A wrong expression gets a type that fits everywhere, so it is reported once. |
-| Checks are instructions that return a value | Flags or marks on the read itself | No pass can move a read in front of its check by mistake. The cost is a pass at the end that undoes the detour. |
+| Checks are instructions that return a value | Flags or marks on the read itself | No pass can move a read in front of its check by mistake. The cost is a pass at the end that undoes the detour. The branches of a `match` are no such checks, and up to v0.7.0 some passes read an object in front of them. |
 | Assembly text for the system's assembler | Writing object files | One format per system less to get wrong, and the output can be read. The cost is that `loonie build` needs a C++ compiler for linking. |
