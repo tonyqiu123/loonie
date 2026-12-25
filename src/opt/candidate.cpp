@@ -276,7 +276,9 @@ bool Candidate::canRunEarly(const Instr& instr) const {
       if (isLoad(instr)) return true;
       break;
     case Op::ArrayLen:
-    case Op::ArrayData: break;
+    case Op::ArrayData:
+      if (nulls_.canBeNull(instr.args[0], loop.outside)) return false;
+      break;
     default: return isWorkForPairs(instr) || comparisonOfPairs(instr);
   }
   int kind = kinds_.of(instr);

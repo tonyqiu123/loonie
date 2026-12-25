@@ -1,0 +1,53 @@
+// A string that grows in a loop, inside of an object that may be missing. In native code its
+// bytes are written in place, and that must not begin before there is a string.
+struct Entry { name: string, count: int }
+
+fn grown(n: int) -> string {
+  let entry: Entry? = None;
+  for i in 0..n {
+    match entry {
+      Some(e) => { entry = Some(Entry(e.name + "xy", e.count + 1)); }
+      None => {
+        if i > 1 { entry = Some(Entry(str(i), i)); }
+      }
+    }
+  }
+  if let Some(e) = entry { return f"{e.name} {e.count}"; }
+  return "none";
+}
+
+// The string goes away again now and then.
+fn restarted(n: int) -> int {
+  let entry: Entry? = None;
+  let total = 0;
+  for i in 0..n {
+    if let Some(e) = entry {
+      total += len(e.name);
+      entry = Some(Entry(e.name + str(i), i));
+      if len(e.name) > 6 { entry = None; }
+    } else if i % 3 == 2 {
+      entry = Some(Entry("", i));
+    }
+  }
+  return total;
+}
+
+fn copied(make: bool, n: int) -> string {
+  let entry: Entry? = None;
+  if make { entry = Some(Entry(str(n), 1)); }
+  let text = "-";
+  for i in 0..n {
+    if let Some(e) = entry {
+      let longer = e.name;
+      for _ in 0..3 { longer = longer + "a"; }
+      if i > 1 { text = longer; }
+    }
+    text = text + "b";
+  }
+  return text;
+}
+
+for n in [0, 1, 3, 4, 20] {
+  print(grown(n), restarted(n));
+  print(copied(n % 2 == 0, n), copied(n % 2 == 1, n));
+}

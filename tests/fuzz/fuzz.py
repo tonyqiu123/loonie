@@ -755,6 +755,27 @@ class Generator:
         variables, with null in them if it is missing. So no read may move in front of the test."""
         r = self.rng
         name, inside, total, i = (self.fresh(prefix) for prefix in ("v", "m", "v", "i"))
+        rounds = r.choice([1, 2, 4, 9, 20, 35])
+        if r.random() < 0.4:  # a loop that can do several rounds at once
+            item = r.choice(["int", "float", "bool", "char"])
+            type_ = f"Two<[{item}], [{item}]>"
+            array = lambda: f"[{self.expr(item, 1)}; {rounds + r.choice([0, 0, 0, 3, -1])}]"
+            start = "0.0" if item == "float" else "0"
+
+            def add():
+                where = f"{inside}.{r.choice(['first', 'second'])}[{i}]"
+                if item in ("bool", "char"):  # counted, which goes for sixteen bytes at once
+                    test = where if item == "bool" else f"{where} == {self.literal('char')}"
+                    return f"if {test} {{ {total} += 1; }}"
+                test = r.choice(["", f"if {inside}.first[{i}] < {inside}.second[{i}] "])
+                return f"{test}{{ {total} += {where}; }}"
+
+            first = (f"{total} += all[{i}];" if item in ("int", "float") else
+                     f"if all[{i}] == {self.literal(item)} {{ {total} += 1; }}")
+            return (f"{{ let {name}: {type_}? = None; let {total} = {start}; let all = {array()}; "
+                    f"if {self.expr('bool', 2)} {{ {name} = Some(Two({array()}, {array()})); }} "
+                    f"for {i} in 0..{rounds} {{ {first} "
+                    f"if let Some({inside}) = {name} {{ {add()} }} }} print({total}, all[0]); }}")
         type_ = "Two<[int], string>"
         make = lambda: f"Some(Two({self.expr('[int]', 1)}, {self.expr('string', 1)}))"
 
@@ -765,9 +786,13 @@ class Generator:
             return r.choice([
                 f"{total} += len({inside}.{part});",
                 f"if {i} < len({inside}.{part}) {{ {total} += {item}; }}",
+                f"{total} += 100 / len({inside}.{part});",
+                f"if len({inside}.{part}) != 0 {{ {total} += {i} % len({inside}.{part}); }}",
                 f"if {inside}.second == {self.literal('string')} {{ {total} += 1; }}",
                 f"for x in {inside}.{part} {{ {total} = {total} * 3 + {number.format('x')} & 65535; }}",
                 f"if {total} > {r.randint(0, 9)} {{ print(len({inside}.{part}), {inside}.second); }}",
+                f"{name} = Some(Two({inside}.first, {inside}.second + {self.literal('string')}));",
+                f"{name} = {r.choice(['None', make()])};",
             ])
 
         there = " ".join(use() for _ in range(r.randint(1, 2)))
@@ -779,7 +804,7 @@ class Generator:
         other = f" else {{ {name} = {make()}; }}" if r.random() < 0.2 else ""
         return (f"{{ let {name}: {type_}? = None; let {total} = 0; "
                 f"if {self.expr('bool', 2)} {{ {name} = {make()}; }}{other} "
-                f"for {i} in 0..{r.randint(1, 4)} {{ {read} }} print({total}); }}")
+                f"for {i} in 0..{min(rounds, 9)} {{ {read} }} print({total}); }}")
 
     def recursion(self):
         """A function that calls itself, behind tests that often end it at once. Compiled code runs

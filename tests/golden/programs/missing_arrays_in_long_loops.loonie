@@ -1,0 +1,74 @@
+// Loops that native code does several rounds of at once, over arrays inside of an object that may
+// be missing. What is the same in every round is read in front of such a loop, but not from an
+// object that is not there.
+struct Entry { xs: [int], ys: [float], bytes: [bool], name: string }
+
+fn entryFor(make: bool, n: int) -> Entry? {
+  if !make { return None; }
+  return Some(Entry([5; n], [1.5; n], [true; n], "loonie"));
+}
+
+fn sums(all: [int], make: bool) -> int {
+  let entry: Entry? = None;
+  if make { entry = Some(Entry([5; len(all)], [1.5; len(all)], [true; len(all)], "")); }
+  let total = 0;
+  for i in 0..len(all) {
+    total += all[i];
+    if let Some(e) = entry { total += e.xs[i]; }
+  }
+  return total;
+}
+
+fn below(all: [int], make: bool) -> int {
+  let entry = entryFor(make, 9);
+  let count = 0;
+  for x in all {
+    if let Some(e) = entry {
+      if x < len(e.xs) { count += 1; }
+    }
+  }
+  return count;
+}
+
+fn best(all: [float], make: bool) -> float {
+  let entry = entryFor(make, len(all));
+  let most = 0.0;
+  for i in 0..len(all) {
+    if all[i] > most { most = all[i]; }
+    if let Some(e) = entry {
+      if e.ys[i] > most { most = e.ys[i]; }
+    }
+  }
+  return most;
+}
+
+fn bytes(all: [bool], make: bool) -> int {
+  let entry = entryFor(make, len(all));
+  let count = 0;
+  for i in 0..len(all) {
+    if all[i] { count += 1; }
+    if let Some(e) = entry {
+      if e.bytes[i] { count += 1; }
+    }
+  }
+  return count;
+}
+
+fn inside(make: bool, n: int) -> int {
+  let entry = entryFor(make, n);
+  let total = 0;
+  if let Some(e) = entry {
+    for i in 0..len(e.xs) { total += e.xs[i]; }
+    for c in e.name {
+      if c == 'o' { total += 1; }
+    }
+  }
+  return total;
+}
+
+for n in [0, 3, 40, 41] {
+  for make in [n % 2 == 0, n % 2 == 1] {
+    print(sums([7; n], make), below([n % 13; n], make), best([1.25; n], make));
+    print(bytes([true; n], make), inside(make, n));
+  }
+}
