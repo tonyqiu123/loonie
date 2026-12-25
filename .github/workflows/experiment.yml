@@ -1,7 +1,7 @@
 name: Experiment
-on: { push: { branches: [native/experiment-kept] } }
+on: { push: { branches: [native/experiment-stack] } }
 jobs:
-  kept:
+  stack:
     strategy:
       fail-fast: false
       matrix:
@@ -11,28 +11,22 @@ jobs:
           - { os: ubuntu-24.04, copy: 3 }
           - { os: ubuntu-24.04, copy: 4 }
           - { os: ubuntu-24.04-arm, copy: 1 }
-    name: kept (${{ matrix.os }}, ${{ matrix.copy }})
+    name: stack (${{ matrix.os }}, ${{ matrix.copy }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 120
     env: { CXX: clang++ }
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
           sudo apt-get update -q; sudo apt-get install -qy strace
-          for v in settled:1c67c3a pushes:033303d lengths:033303d room:033303d; do
+          for v in main:5291f55 alone:b68e465 settled:49a31d2; do
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
-          done
-          sed -i '/{"array-room", expectPushes},/d' lengths/src/opt/pipeline.cpp
-          sed -i '/{"array-lengths", keepLengths},/d' room/src/opt/pipeline.cpp
-          git -C lengths diff --stat | sed 's/^/RESULT lengths /'; git -C room diff --stat | sed 's/^/RESULT room /'
-          for name in settled pushes lengths room; do
             cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
           done
-          export GLIBC_TUNABLES=glibc.malloc.trim_threshold=67108864:glibc.malloc.mmap_threshold=33554432
-          STEP=8 python3 exp/compare.py --only=lisp,json,chess,raytracer,compiler,int_dot,matrix,push_,strings,search settled pushes lengths room 2>&1 | sed 's/^/RESULT /'
-          for name in settled pushes lengths room; do
-            python3 exp/first_limit.py $name; cmake --build $name/build -j4 --target loonie_runtime | tail -1
-          done
-          python3 exp/phases.py settled pushes lengths room 2>&1 | sed 's/^/RESULT phases /'
+          cp main/bench/sieve.loonie exp/bench_sieve.loonie; cp main/bench/sieve.c exp/bench_sieve.c
+          STEP=8 python3 exp/compare.py --all main alone settled 2>&1 | sed 's/^/RESULT /'
+          python3 exp/first_limit.py main alone settled
+          for name in main alone settled; do cmake --build $name/build -j4 --target loonie_runtime | tail -1; done
+          python3 exp/phases.py main alone settled 2>&1 | sed 's/^/RESULT phases /'
