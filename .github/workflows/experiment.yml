@@ -19,7 +19,7 @@ jobs:
         with: { fetch-depth: 0 }
       - run: |
           sudo apt-get update -q; sudo apt-get install -qy strace
-          for v in old:df08ca3 new:NEW_COMMIT; do
+          for v in old:df08ca3 new:c9633f7; do
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
             cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
