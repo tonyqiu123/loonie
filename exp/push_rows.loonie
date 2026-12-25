@@ -1,0 +1,9 @@
+// Rows of 200 numbers, each made by pushing.
+fn row(n: int, start: int) -> [int] {
+  let out: [int] = [];
+  for i in 0..n { push(out, start + i * 3); }
+  return out;
+}
+let total = 0;
+for i in 0..150000 { let r = row(200, i); total = (total + r[i % 200]) & 1048575; }
+print(total);
