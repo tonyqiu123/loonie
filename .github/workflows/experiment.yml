@@ -19,7 +19,7 @@ jobs:
           - { os: ubuntu-24.04-arm, copy: 3 }
     name: eight (${{ matrix.os }}, ${{ matrix.copy }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 90
     env: { CXX: clang++ }
     steps:
       - uses: actions/checkout@v5
