@@ -1,0 +1,82 @@
+// Arrays and strings in one case of an enum, a tuple, or a Result, in a loop that asks for the case
+// first. Native code keeps the parts of such a value in registers, and the parts of the other cases
+// are null there. So nothing may read them in front of the loop.
+enum Shape { Points([int]), Label(string), Nothing }
+
+fn shapeFor(kind: int, n: int) -> Shape {
+  if kind == 1 { return Shape.Points([3; n]); }
+  if kind == 2 { return Shape.Label("ab"); }
+  return Shape.Nothing;
+}
+
+fn lengths(kind: int, n: int) -> int {
+  let shape = shapeFor(kind, n);
+  let total = 0;
+  for i in 0..n {
+    match shape {
+      Points(xs) => { total += len(xs) + xs[i]; }
+      Label(text) => { total += len(text); }
+      Nothing => { total += 1; }
+    }
+  }
+  return total;
+}
+
+fn grown(kind: int, n: int) -> string {
+  let shape = shapeFor(kind, n);
+  for i in 0..n {
+    match shape {
+      Points(xs) => { push(xs, i); }
+      Label(text) => { shape = Shape.Label(text + "x"); }
+      Nothing => {
+        if i == 3 { shape = Shape.Label("late"); }
+      }
+    }
+  }
+  match shape {
+    Points(xs) => { return f"{len(xs)} points"; }
+    Label(text) => { return text; }
+    Nothing => { return "nothing"; }
+  }
+}
+
+// Long enough for several rounds at once.
+fn sums(kind: int, all: [int]) -> int {
+  let shape = shapeFor(kind, len(all));
+  let total = 0;
+  for i in 0..len(all) {
+    total += all[i];
+    if let Points(xs) = shape { total += xs[i]; }
+  }
+  return total;
+}
+
+fn pairs(make: bool, n: int) -> int {
+  let pair: ([int], string)? = None;
+  if make { pair = Some(([n, 1], "abc")); }
+  let total = 0;
+  for i in 0..n {
+    if let Some(p) = pair { total += p.0[i % 2] + len(p.1); }
+  }
+  return total;
+}
+
+fn results(fine: bool, n: int) -> int {
+  let result: Result<[int], string> = Err("no");
+  if fine { result = Ok([n, n]); }
+  let total = 0;
+  for i in 0..n {
+    match result {
+      Ok(xs) => { total += len(xs) + xs[i % 2]; }
+      Err(text) => { total -= len(text); }
+    }
+  }
+  return total;
+}
+
+for kind in 0..3 {
+  print(lengths(kind, 5), grown(kind, 5), sums(kind, [1; 40]));
+}
+for n in 0..4 {
+  print(pairs(false, n), pairs(true, n), results(false, n), results(true, n));
+}
