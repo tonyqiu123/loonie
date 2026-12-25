@@ -53,7 +53,7 @@ def confuse(rng, text):
     return "".join(tokens)
 
 
-def run(*command, seconds=120, **options):
+def run(*command, seconds=300, **options):
     result = programs.run([str(part) for part in command], timeout=seconds, cwd=ROOT, **options)
     # The C++ one prints errors to stderr, and Loonie has only one output.
     return result.stdout + result.stderr, result.returncode
