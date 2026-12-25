@@ -7,6 +7,7 @@ Rules, by the length of the loop and the number of its instructions:
   few               as `lines`, and if it can be, at most 12 instructions are in the first line
 """
 import os, pathlib, re, subprocess, tempfile
+import loads
 LABEL = re.compile(r"(\.Lblock_\w+):$")
 JUMP = re.compile(r"  j\w+ (\.Lblock_\w+)$")
 CODE = re.compile(r"  [a-z]\w*( |$)")
@@ -43,8 +44,11 @@ def measure(text):
         else: codes.append(where)
     codes.sort()
     return [(starts[k], ends[k] - starts[k], [c - starts[k] for c in codes if starts[k] <= c < ends[k]]) for k in range(len(loops))]
-def directives(rule, length, codes):
+def directives(rule, length, codes, straight=False):
     """What goes in front of a loop."""
+    if rule == "inner":  # as in src/native/x64_places.cpp
+        if length > 64 and not straight: return []
+        if 64 < length <= 112: return ["  .p2align 6", "  nop", "  .p2align 4"]
     if rule == "align32": return ["  .p2align 5"]
     if rule == "align64": return ["  .p2align 6"]
     if rule.startswith("at"): return ["  .p2align 6"] + ([f"  .nops {rule[2:]}"] if rule != "at0" else [])
@@ -54,13 +58,21 @@ def directives(rule, length, codes):
         for start in range(room + 1):
             if sum(c < 64 - start for c in codes) <= 12: return ["  .p2align 6"] + ([f"  .nops {start}"] if start else [])
     return [f"  .p2align 6,,{(length - 1) % 64}"] if length % 64 != 1 else []
+def fold_loads(text):
+    """Of a version that places its loops: they are shorter afterwards."""
+    text = text.replace("  .p2align 6\n  nop\n  .p2align 4\n", "")
+    text = re.sub(r"  \.p2align 6,,\d+\n", "", text)
+    return place(loads.fold(text)[0], "inner")
 def place(text, rule, only=None):
     """ONLY is the number of one loop that gets another rule, as (number, rule)."""
+    if rule == "loads": return fold_loads(text)
     if rule == "page": return text.replace("  .p2align 6\n", "  .p2align 12\n", 1)
     lines = text.split("\n")
     loops = inner_loops(lines)
     found = measure(text)
     for k in reversed(range(len(loops))):
         here = only[1] if only and only[0] == k else rule
-        lines[loops[k][0]:loops[k][0]] = directives(here, *found[k][1:])
+        first, last = loops[k]
+        straight = not any(line.endswith(":") for line in lines[first + 1:last])
+        lines[first:first] = directives(here, *found[k][1:], straight)
     return "\n".join(lines)

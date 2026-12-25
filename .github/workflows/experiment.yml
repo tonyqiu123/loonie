@@ -25,4 +25,5 @@ jobs:
           cp new/bench/sieve.loonie exp/bench_sieve.loonie
           python3 exp/build_cost.py new placed 2>&1 | sed -u 's/^/RESULT build /'
           if [ $(uname -m) = x86_64 ]; then python3 placed/tests/x64_places.py placed/build/loonie exp/*.loonie placed/examples/*.loonie placed/selfhost/main.loonie 2>&1 | sed -u 's/^/RESULT /'; fi
-          STEP=8 python3 exp/compare.py --all new groups placed 2>&1 | sed -u 's/^/RESULT /'
+          if [ $(uname -m) = x86_64 ]; then ln -s placed placed@loads; more=placed@loads; fi
+          STEP=8 python3 exp/compare.py --all new groups placed $more 2>&1 | sed -u 's/^/RESULT /'
