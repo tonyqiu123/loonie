@@ -291,9 +291,11 @@ class X64Emitter : public Emitter {
   }
 
   void bytesNotAbove(const MInstr& instr) {
-    // There is only a comparison with a sign. But a <= b if a is the smaller one of both.
-    move(kFloatHelper, instr.a);
-    line("pminub {}, {}", name(kFloatHelper), name(instr.b));
+    // There is only a comparison with a sign. But a <= b if a is the smaller one of both. If both
+    // come from stack slots, b is in the helper already.
+    Reg other = instr.b == kFloatHelper ? instr.a : instr.b;
+    if (other == instr.b) move(kFloatHelper, instr.a);
+    line("pminub {}, {}", name(kFloatHelper), name(other));
     line("pcmpeqb {}, {}", name(kFloatHelper), name(instr.a));
     move(instr.def, kFloatHelper);
   }
