@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests how compiled programs and `loonie --native` go together: whoever stops one of them stops
-both, and nothing stays behind. Both also read the limit of the heap in the same way.
+both, and nothing stays behind. Both also read the limit of the heap in the same way. And on
+Linux, a compiled program is a small file that needs no shared C++ library.
 
   native_command.py LOONIE
 """
@@ -71,8 +72,32 @@ def test_limit(loonie):
     return None
 
 
+def test_file(loonie):
+    """Returns what is wrong, or None."""
+    path = subprocess.run(["c++", "-print-file-name=libstdc++.a"], capture_output=True, text=True)
+    if sys.platform != "linux" or "/" not in path.stdout:
+        return None
+    with tempfile.TemporaryDirectory() as folder:
+        program = pathlib.Path(folder) / "one"
+        source = program.with_suffix(".loonie")
+        source.write_text("print(1);\n")
+        programs.run([loonie, "build", str(source), "-o", str(program)], timeout=60, check=True)
+        contents = program.read_bytes()
+    if b"__asan_init" in contents:
+        return None
+    if b"libstdc++.so" in contents:
+        return "it needs the shared C++ library"
+    # A use of std::format or std::cin in the runtime library would add several hundred KB.
+    if len(contents) > 600 << 10 and b"__llvm_profile" not in contents:
+        return f"a program that prints 1 has {len(contents) >> 10} KB"
+    return None
+
+
 loonie = str(pathlib.Path(sys.argv[1]).resolve())
 failed = False
+if problem := test_file(loonie):
+    print(f"compiled file: {problem}")
+    failed = True
 if problem := test_limit(loonie):
     print(f"limit of the heap: {problem}")
     failed = True

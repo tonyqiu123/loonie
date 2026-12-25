@@ -7,9 +7,11 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <stdexcept>
+#include <string_view>
 
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
@@ -69,6 +71,18 @@ bool run(const std::vector<std::string>& command) {
   return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
+#if !defined(__APPLE__) && !defined(LOONIE_SANITIZED)
+// Some systems have the C++ library only as a shared one.
+bool hasStaticLibrary() {
+  // Prints a path, or only the name if there is no such file.
+  std::FILE* answer = popen("'" LOONIE_CXX "' -print-file-name=libstdc++.a", "r");
+  if (!answer) return false;
+  char text[4096] = "";
+  size_t length = std::fread(text, 1, sizeof text - 1, answer);
+  return pclose(answer) == 0 && std::string_view(text, length).find('/') != std::string_view::npos;
+}
+#endif
+
 // Waits until no process has the other end of the pipe anymore, and then deletes the directory.
 [[noreturn]] void deleteAfterwards(const fs::path& directory, int pipe) {
   setsid();  // what stops the others does not stop this one
@@ -96,6 +110,12 @@ void assembleAndLink(const std::string& assembly, const fs::path& output,
   std::vector<std::string> command = {LOONIE_CXX, file, runtimeLibrary(), "-o", output};
 #if !defined(__APPLE__)
   command.push_back("-pthread");
+#ifndef LOONIE_SANITIZED
+  // To find and load the shared library takes longer than all the rest of a small program.
+  if (hasStaticLibrary()) {
+    command.insert(command.end(), {"-static-libstdc++", "-static-libgcc", "-Wl,--gc-sections"});
+  }
+#endif
 #elif defined(__x86_64__)
   command.insert(command.end(), {"-arch", "x86_64"});  // on an arm64 Mac, for tests
 #endif

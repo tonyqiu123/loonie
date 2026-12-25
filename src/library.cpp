@@ -1,9 +1,9 @@
 #include "library.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdlib>
-#include <format>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -57,8 +57,13 @@ Value toFloat(Library&, const Value* args) {
 }
 
 Value fixed(Library& library, const Value* args) {
-  int digits = static_cast<int>(std::clamp<int64_t>(args[1].asInt(), 0, 1000));
-  return Value::ofRef(library.heap.newString(std::format("{:.{}f}", args[0].asFloat(), digits)));
+  double value = args[0].asFloat();
+  if (!std::isfinite(value)) return Value::ofRef(library.heap.newString(floatToString(value)));
+  constexpr int kMostDigits = 1000;
+  int digits = static_cast<int>(std::clamp<int64_t>(args[1].asInt(), 0, kMostDigits));
+  char buffer[kMostDigits + std::numeric_limits<double>::max_exponent10 + 3];  // with "-", "."
+  char* end = std::to_chars(buffer, std::end(buffer), value, std::chars_format::fixed, digits).ptr;
+  return Value::ofRef(library.heap.newString({buffer, end}));
 }
 
 constexpr LibraryFunction kFunctions[] = {

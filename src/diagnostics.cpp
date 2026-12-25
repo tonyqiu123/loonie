@@ -1,10 +1,11 @@
 #include "diagnostics.h"
 
 #include <algorithm>
-#include <format>
 #include <map>
 #include <tuple>
 #include <utility>
+
+#include "text.h"
 
 namespace loonie {
 namespace {
@@ -32,7 +33,7 @@ std::string underline(std::string_view line, const Marker& marker) {
   std::string_view marked = line.substr(before, marker.loc.length);
   auto length = std::max<std::ptrdiff_t>(std::ranges::count_if(marked, startsCharacter), 1);
   out += marker.first + std::string(length - 1, marker.rest);
-  if (!marker.text.empty()) out += std::format(" {}", marker.text);
+  if (!marker.text.empty()) out += joined(" ", marker.text);
   return out;
 }
 
@@ -90,25 +91,28 @@ std::string snippet(std::string_view title, Loc loc, std::string_view help,
   for (const auto& [place, marker] : markers) lastLine = std::max(lastLine, marker.loc.line);
   size_t width = std::to_string(lastLine).size();
   std::string gutter(width, ' ');
-  std::string out = std::format("{}\n", title);
+  std::string out = joined(title, "\n");
   Loc previous{.line = 0, .file = -1};
   for (const auto& [place, marker] : markers) {
     const Source& source = sourceOf(marker.loc.file);
     int number = marker.loc.line;
     if (marker.loc.file != previous.file) {
       Loc start = previous.file < 0 ? loc : marker.loc;
-      out += std::format("{}{} {}:{}:{}\n", gutter, previous.file < 0 ? "-->" : ":::",
-                         source.name, start.line, start.column);
-      out += std::format("{} |\n", gutter);
+      out += joined(gutter, previous.file < 0 ? "-->" : ":::", " ", source.name, ":", start.line,
+                    ":", start.column, "\n");
+      out += joined(gutter, " |\n");
       previous = {.line = 0, .file = marker.loc.file};
     }
     if (previous.line && number > previous.line + 1) out += "...\n";
     std::string_view line = source.line(number);
-    if (number != previous.line) out += std::format("{:>{}} | {}\n", number, width, line);
-    out += std::format("{} | {}\n", gutter, underline(line, marker));
+    if (number != previous.line) {
+      std::string text = std::to_string(number);
+      out += joined(std::string(width - text.size(), ' '), text, " | ", line, "\n");
+    }
+    out += joined(gutter, " | ", underline(line, marker), "\n");
     previous.line = number;
   }
-  if (!help.empty()) out += std::format("{} = help: {}\n", gutter, help);
+  if (!help.empty()) out += joined(gutter, " = help: ", help, "\n");
   return out;
 }
 
@@ -119,7 +123,7 @@ std::string formatSnippet(std::string_view title, const Source& source, Loc loc)
 }
 
 std::string format(const Diagnostic& d, const Sources& sources) {
-  return snippet(std::format("error[{}]: {}", codeNumber(d.code), d.message), d.loc, d.help,
+  return snippet(joined("error[", codeNumber(d.code), "]: ", d.message), d.loc, d.help,
                  d.labels, [&](int file) -> const Source& { return *sources[file]; });
 }
 
@@ -129,7 +133,7 @@ std::string format(const CompileError& error, const Sources& sources) {
   for (size_t i = 0; i < std::min(count, kMostShown); ++i) {
     out += (i ? "\n" : "") + format(error.diagnostics[i], sources);
   }
-  if (count > kMostShown) out += std::format("\nand {} more errors\n", count - kMostShown);
+  if (count > kMostShown) out += joined("\nand ", count - kMostShown, " more errors\n");
   return out;
 }
 

@@ -1,7 +1,8 @@
 #include "types.h"
 
-#include <format>
 #include <utility>
+
+#include "text.h"
 
 namespace loonie {
 namespace {
@@ -79,7 +80,7 @@ void TypeTable::finish() {
     int64_t number = 0;
     for (Variant& variant : type.variants) {
       Type layout{.kind = Type::Kind::Struct, .name = variant.name, .loc = variant.loc};
-      layout.fields.push_back({std::format("variant {}", number++), intType});
+      layout.fields.push_back({joined("variant ", number++), intType});
       for (const Type* part : variant.payload) layout.fields.push_back({"", part});
       variant.layout = add(std::move(layout));
     }

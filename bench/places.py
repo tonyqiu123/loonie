@@ -8,6 +8,7 @@ A place is the distance to a multiple of 64 bytes, the size of a cache line. Fou
 samples and not all there are: a change in front of a loop also moves the loop.
 """
 import pathlib
+import platform
 import re
 import statistics
 import subprocess
@@ -56,4 +57,7 @@ def typical(times):
 def link_loonie(loonie):
     """What `loonie build` does with its assembly."""
     runtime = pathlib.Path(loonie).resolve().parent / "libloonie_runtime.a"
-    return ["c++", "{assembly}", str(runtime), "-o", "{output}", "-pthread"]
+    command = ["c++", "{assembly}", str(runtime), "-o", "{output}", "-pthread"]
+    if platform.system() == "Linux":
+        command += ["-static-libstdc++", "-static-libgcc", "-Wl,--gc-sections"]
+    return command

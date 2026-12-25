@@ -5,10 +5,11 @@
 #include <charconv>
 #include <cstdlib>
 #include <cstring>
-#include <format>
 #include <limits>
 #include <new>
 #include <utility>
+
+#include "text.h"
 
 namespace loonie {
 
@@ -222,7 +223,7 @@ inline void Heap::prepare(uint64_t bytes) {
 void Heap::makeRoom(uint64_t bytes) {
   collect();
   if (used_.bytes + bytes > options_.maxBytes) {
-    throw OutOfMemory(std::format("out of memory (the limit is {} MB)", options_.maxBytes >> 20));
+    throw OutOfMemory(joined("out of memory (the limit is ", options_.maxBytes >> 20, " MB)"));
   }
 }
 

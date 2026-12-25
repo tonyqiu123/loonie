@@ -2,6 +2,9 @@
 #include <algorithm>
 #include <charconv>
 #include <chrono>
+#if __has_include(<malloc.h>)
+#include <malloc.h>
+#endif
 
 #include "runtime/objects.h"
 #include "runtime/output.h"
@@ -65,6 +68,11 @@ std::vector<std::string> runtime::programArguments() {
 }
 
 int main(int argc, char** argv) {
+#ifdef M_ARENA_MAX
+  // The program runs on a second thread while this one waits. By itself, glibc would give that
+  // thread memory of its own, which grows page by page with a system call for each.
+  mallopt(M_ARENA_MAX, 1);
+#endif
   argumentCount = std::max(argc - 1, 0);
   firstArgument = argv + 1;
   runtime::startHeap();

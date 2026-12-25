@@ -452,7 +452,7 @@ Every struct variable could be `nil`, so every access to a field needed a check 
 the type said nothing about where it could fail. When enums came, `Option` could do the job
 better: a `Node` is always there, a `Node?` has to be matched first, and the VM and the native
 code lost their checks. It costs no memory, because an `Option` of a reference is stored as a
-pointer that can be null ([`TypeTable::decideForm` src/types.cpp:99](../src/types.cpp#L99)). The
+pointer that can be null ([`TypeTable::decideForm` src/types.cpp:100](../src/types.cpp#L100)). The
 price is that a list needs `Some(...)` around its parts. It also made a new mistake possible to
 find: a struct that contains itself without an `Option` can never be made, and that is an error
 now ([`Checker::canExist` src/check/types.cpp:148](../src/check/types.cpp#L148)).
@@ -498,7 +498,7 @@ It is Loonie code in `std/` that the build puts into the binary. The seven files
 `std/prelude/` belong to every program: `Option`, `Map`, `sort` and the methods of strings are
 declared there, not in the compiler. What the language cannot say, such as reading a file, is
 an `extern fn` in Loonie and a C++ function with the same name in a table
-([`libraryFunctions` src/library.cpp:99](../src/library.cpp#L99)). Parsing and declaring all of it
+([`libraryFunctions` src/library.cpp:104](../src/library.cpp#L104)). Parsing and declaring all of it
 takes 0.7 ms at each start. Checking the bodies took another 0.4 ms, so a normal run skips it and
 a unit test checks them all; a body that a program uses is still checked when it is copied.
 
@@ -530,7 +530,7 @@ an int that happens to look like an address is never followed.
 Only right before memory is taken, when the heap would pass a threshold: what survived the
 last collection, and three times as much again for new objects. That second part is at
 least 1 MB and at most 32 MB, or as much as survived if that is more
-([`Heap::prepare` src/heap.cpp:218](../src/heap.cpp#L218)). The roots are the reference
+([`Heap::prepare` src/heap.cpp:219](../src/heap.cpp#L219)). The roots are the reference
 registers of all active calls, the closures they run, and the globals that hold
 references ([`VM::markRoots` src/vm.cpp:51](../src/vm.cpp#L51)).
 
@@ -539,7 +539,7 @@ Reference counting makes every copy of a reference more expensive, and it needs 
 work for cycles, such as a list whose tail points at its head. A copying collector makes
 allocation very cheap, but it moves objects, so every pointer in the C++ code would have
 to be updated. Mark-sweep handles cycles and never moves anything; the price is a pause
-that grows with the heap ([`Heap::collect` src/heap.cpp:495](../src/heap.cpp#L495)).
+that grows with the heap ([`Heap::collect` src/heap.cpp:496](../src/heap.cpp#L496)).
 
 Allocation is still cheap. Small objects are cells in blocks of 64 KB, each block with cells
 of one size, and the heap keeps one run of free cells per size
@@ -633,7 +633,7 @@ quadratic: 30 times slower than CPython at building a string of 200,000 characte
 string is a pointer, a length and an owner, and the bytes can sit in a buffer with room at
 the end. If a string ends exactly where the used part of its buffer ends, the new bytes go
 right behind it, and the result is a new, longer view of the same buffer
-([`Heap::newConcat` src/heap.cpp:341](../src/heap.cpp#L341)). The old string still sees
+([`Heap::newConcat` src/heap.cpp:342](../src/heap.cpp#L342)). The old string still sees
 only its own part, so nobody can notice. If two strings grow from the same start, the
 second one no longer ends at the used part, and it is copied. The price is memory: a short
 string can keep a long buffer alive.
@@ -899,7 +899,15 @@ long as in C, and 1.01 on a Neoverse V3, but 1.05 on an N2. On an EPYC 7763 it d
 loop is in memory: 1.03 at two places, and 1.21 to 1.24 at two others. Why the
 Xeon 8573C is so much slower than the other two is not found yet.
 
-The rest is a fixed cost for everything around the products, 1.5 to 4.1 ms more than in C on x86-64.
+The rest was a fixed cost for everything around the products, 1.5 to 4.1 ms more than in C on x86-64.
+Two things made up much of it, and both are gone since v0.7.0. To find and load the shared C++ library
+took longer than all the rest of a small program, so its parts are in the program now
+([`bool hasStaticLibrary` src/native/toolchain.cpp:76](../src/native/toolchain.cpp#L76)). And the
+program runs on a second thread, whose memory glibc extended in tiny steps, with 897 system calls in
+`matrix`. Now all threads share one pool ([`int main`
+src/runtime/runtime.cpp:70](../src/runtime/runtime.cpp#L70)), and there are 7. `matrix` takes 4 to 6%
+less time, and a program that prints one number 36 to 46% less. The price is a file of 450 KB instead
+of 230.
 
 On arm64, Loonie stored the four floats with two instructions. One that stores both halves made
 `matrix` 18% faster on a Neoverse V3, but only 2% on an N2 ([`bool emitJoined`

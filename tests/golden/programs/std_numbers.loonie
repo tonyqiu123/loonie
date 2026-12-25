@@ -5,6 +5,9 @@ print(255.toBase(16), 10.toBase(2), (-35).toBase(36), 0.toBase(2));
 print((-9223372036854775807 - 1).toBase(16), 9223372036854775807.toBase(36));
 print(3.14159.fixed(2), 2.0.fixed(0), (-0.005).fixed(1), 1e21.fixed(1), 1.5.fixed(-3));
 print((0.0 / 0.0).isNaN(), 1.0.isNaN());
+let nan = 0.0 / 0.0;
+print(nan.fixed(2), (-nan).fixed(2), (1.0 / 0.0).fixed(0), (-1.0 / 0.0).fixed(3));
+print(len((-1.7976931348623157e308).fixed(2000)), len(5e-324.fixed(1000)));
 
 enum Level { Low, Middle, High }
 print(max(Low, High), [High, Low, Middle].sorted(), min(Some(1).or(3), 2));

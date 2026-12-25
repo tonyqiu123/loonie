@@ -3,7 +3,6 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
-#include <iostream>
 #include <memory>
 
 #include "library.h"
@@ -62,7 +61,9 @@ Value writeFile(Library& library, const Value* args) {
 Value readLine(Library& library, const Value*) {
   library.flush();  // a question has to be on the screen before the answer
   std::string line;
-  bool isAtEnd = !std::getline(std::cin, line);
+  int c;  // not from std::cin, which would add the streams of C++ to every compiled program
+  while ((c = std::getchar()) != EOF && c != '\n') line += static_cast<char>(c);
+  bool isAtEnd = c == EOF && line.empty();
   library.error = isAtEnd ? "the input has ended" : "";
   return newString(library, line);
 }
