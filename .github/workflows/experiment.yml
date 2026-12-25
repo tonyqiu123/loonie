@@ -1,16 +1,15 @@
 name: Experiment
-on: { push: { branches: [native/experiment-release] } }
+on: { push: { branches: [native/experiment-loops] } }
 jobs:
-  release:
+  loops:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04]
-        copy: [1, 2, 3, 4, 5, 6, 7, 8]
+        copy: [1, 2, 3, 4, 5, 6]
         include:
           - { os: ubuntu-24.04-arm, copy: 1 }
-          - { os: ubuntu-24.04-arm, copy: 2 }
-    name: release (${{ matrix.os }}, ${{ matrix.copy }})
+    name: loops (${{ matrix.os }}, ${{ matrix.copy }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 200
     env: { CXX: clang++ }
@@ -18,15 +17,7 @@ jobs:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          sudo apt-get update -q; sudo apt-get install -qy strace
-          for v in old:df08ca3 again:df08ca3 new:c9633f7; do
-            name=${v%%:*}
-            git worktree add -q --detach $name ${v##*:}
-            cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
-          done
-          cp old/bench/sieve.loonie exp/bench_sieve.loonie; cp old/bench/sieve.c exp/bench_sieve.c
-          python3 exp/build_cost.py old new 2>&1 | sed -u 's/^/RESULT build /'
-          STEP=8 python3 exp/compare.py --all old again new 2>&1 | sed -u 's/^/RESULT /'
-          python3 exp/first_limit.py old again new
-          for name in old again new; do cmake --build $name/build -j4 --target loonie_runtime | tail -1; done
-          python3 exp/phases.py old again new 2>&1 | sed -u 's/^/RESULT phases /'
+          git worktree add -q --detach new bd9687f
+          cmake -S new -B new/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build new/build -j4 --target loonie loonie_runtime | tail -1; test -x new/build/loonie
+          cp new/bench/sieve.loonie exp/bench_sieve.loonie
+          python3 exp/loop_map.py new 2>&1 | sed -u 's/^/RESULT /'
