@@ -16,4 +16,4 @@ jobs:
       - run: |
           git worktree add -q --detach new 01db71a
           cmake -S new -B new/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build new/build -j4 --target loonie loonie_runtime | tail -1; test -x new/build/loonie
-          cp new/bench/matrix.loonie exp/bench.loonie; python3 exp/matrix_starts.py new matrix bench_matrix bench prices matrix_exact 2>&1 | sed -u 's/^/RESULT /'
+          python3 exp/every_start.py new collatz:0 halves:0 halves:6 ackermann:5 short_loops:0 strings:1 2>&1 | sed -u 's/^/RESULT /'
