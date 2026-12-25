@@ -872,7 +872,7 @@ In C, `x` and `y` could overlap by one item, and clang has to compare addresses.
 are the same one or have nothing in common. If all of them are read and written at the same
 index, even the same array twice is fine. Only for something like `y[i] = x[i - 1]` one
 comparison in front is needed ([`findOverlaps`
-src/opt/candidate.cpp:275](../src/opt/candidate.cpp#L275)).
+src/opt/candidate.cpp:309](../src/opt/candidate.cpp#L309)).
 A sum of floats stays as it is: adding them in another order gives another result. Ints wrap
 around, so for them every order gives the same sum. Such a loop does eight rounds at a time, with
 four totals that come together at the end, because each addition to a total has to wait for the
@@ -890,10 +890,18 @@ src/opt/vectors.cpp:345](../src/opt/vectors.cpp#L345)).
 
 Basic x86-64 can neither compare nor multiply two ints of 64 bits at once. There such a loop does
 one number per instruction, but still eight rounds at a time with four totals that do not wait for
-each other ([`bool needsSingles` src/opt/candidate.h:66](../src/opt/candidate.h#L66)). The benchmark
+each other ([`bool needsSingles` src/opt/candidate.h:70](../src/opt/candidate.h#L70)). The benchmark
 `maximum` went from 127 to 39 ms on a Neoverse V3, where C needs 57, and from 167 to 61 ms on an EPYC
 9V74. That is 0.53 times clang -O2 there, but 0.99 times the same C without vector instructions: for
 this loop, clang's are slower than none.
+
+All four pairs do a step before the next step begins, with loads next to loads. That needs many
+registers, and basic x86-64 has sixteen for floats. A loop that counts the floats above a limit and adds
+something up for each had to store two of its eight totals in every round and load them again. So the
+pass counts how many values there are at once ([`int Candidate::pairsAtOnce`
+src/opt/candidate.cpp:103](../src/opt/candidate.cpp#L103)). If there are too many, each pair does all of its
+steps before the next pair begins. That loop takes 16 to 62% less time since then on five x86-64
+processors. To do it always would be wrong as well: `matrix` would take 13% longer on a Xeon 8370C.
 
 Short loops pay for all of this. The first question in front of the old loop is whether there are
 enough rounds. To find the largest of four floats, a call takes 3.8 nanoseconds on a Neoverse N2, and
@@ -974,7 +982,7 @@ puts the loop at a worse place there. On average over eight places, it is faster
 
 On arm64, Loonie stored the four floats with two instructions. One that stores both halves made
 `matrix` 18% faster on a Neoverse V3, but only 2% on an N2 ([`bool emitJoined`
-src/native/arm64.cpp:316](../src/native/arm64.cpp#L316)). The same for loads made short loops slower
+src/native/arm64.cpp:315](../src/native/arm64.cpp#L315)). The same for loads made short loops slower
 and nothing faster, so they stay apart.
 
 Another one is what the language promises. A string never changes, so adding a character makes
@@ -985,9 +993,39 @@ src/opt/strings.cpp:65](../src/opt/strings.cpp#L65)). The
 [benchmark page](https://tonyqiu123.github.io/loonie/benchmarks.html) says which reasons were
 checked by changing the C program, and which gaps are not explained yet.
 
+**53. Why does it matter where a loop is in memory?**
+The processor reads code by cache lines of 64 bytes, and in every round it has to start over at the
+head of the loop. So the same loop can be fast or slow, and a change anywhere in front of it decides
+which. In v0.8.0, the sum of the products of two arrays took 31 to 33% longer than in v0.7.1 on an EPYC
+9V45, only because it had moved.
+
+To find out what a good place is, 62 loops were measured at 16 places each on eight x86-64 machines.
+Three rules came out ([`std::vector<std::string> directivesFor`
+src/native/x64_places.cpp:89](../src/native/x64_places.cpp#L89)). A loop of up to 64 bytes must not
+cross into the next line: one of 26 bytes took 85% longer on a Xeon 6975P-C when it did. A straight one
+of up to 112 bytes starts at byte 16 of a line: the sum of the products, with 75 bytes, took 43% longer
+on the 9V45 from the first 12 bytes than from all others. A longer straight one should not need one line
+more than it has to. For loops with several ways or with calls, no place was good on every processor, so
+they stay where they are. To align all loops alike is no way out: at a multiple of 64 bytes, a loop that
+takes some of the items of an array took 88% longer on the 9V45.
+
+The assembler puts instructions that do nothing in front of the loop. But how many depends on how long
+the loop is, so the compiler has to know the length of each x86-64 instruction ([`int lengthOf`
+src/native/x64_length.cpp:104](../src/native/x64_length.cpp#L104)). A test looks at finished programs and
+checks that no short loop crosses a line.
+
+Something like that happens with pages of 4096 bytes, too. `tak`, which is nothing but calls, was slower
+in v0.8.0 on an EPYC 9V74, with the same machine code. To see why, both versions were built with their
+code at 34 places. The new one is 5% slower at some of them, where a page ends inside of the hottest
+function, and the old one is, too, once it is moved there. The runtime library lies in front of the
+program, and it had grown by 6 KB. So the program starts on a new page of its own now.
+
+On arm64, a place can matter as much, but no rule was right for all loops on a Neoverse N2, so nothing
+is done there.
+
 ## The compiler in Loonie
 
-**53. What does it prove that all three generations are the same?**
+**54. What does it prove that all three generations are the same?**
 That the compiler in Loonie does the same as the one in C++ on 9,000 lines. Usually the first
 generation comes from another compiler and looks different, so only the second and the third can
 be compared. Here both compilers write the same format, and the proof is already that the first
@@ -995,7 +1033,7 @@ two are equal. The third only adds that the compiler does the same every time. N
 proves that the bytecode is right: a mistake that both compilers make would be in all three. For
 that there are the programs whose output is known.
 
-**54. May you run bytecode that somebody else has saved?**
+**55. May you run bytecode that somebody else has saved?**
 Only if you would run an executable of theirs. The reader checks that the file is complete and
 that registers, constants, types, functions and jumps exist
 ([`LoadedProgram readBytecode` src/bytecode_file.cpp:427](../src/bytecode_file.cpp#L427)).
@@ -1008,20 +1046,20 @@ compilers, so that would be a lot of code for little.
 
 ## Tools
 
-**55. How does the formatter keep comments, if they are not in the tree?**
+**56. How does the formatter keep comments, if they are not in the tree?**
 It prints tokens and not the tree. The tree only says what a token means, for example
 whether a `<` starts type arguments. Comments hang on the token next to them. How to break
 long lines is decided by groups: a group goes on one line if it fits, and otherwise all of
 its breaks become new lines ([`bool fits` tools/doc.cpp:108](../tools/doc.cpp#L108)).
 
-**56. How do you know that the formatter never changes a program?**
+**57. How do you know that the formatter never changes a program?**
 It checks itself on every run. It reads its own output again, and if the tokens or the
 comments are not the same as before, it stops and writes nothing ([`std::string essence`
 tools/format.cpp:666](../tools/format.cpp#L666)). The tests also format programs whose line
 breaks and comments were scattered at random, and format the result again, which must not
 change it.
 
-**57. Why does the language server compile the whole program after every change?**
+**58. Why does the language server compile the whole program after every change?**
 Because it is fast enough. From a change to the new errors it takes 3 ms for a file of 1,100
 lines, 28 ms for one of 11,000, and 16 ms for a file of `selfhost/`, a program of 14 files
 (Apple M4). It has to be the whole program: the methods of a type can be in other files than
@@ -1032,7 +1070,7 @@ and it is where such servers get their bugs. One detail matters more: editors co
 in UTF-16 units, and the compiler counts bytes ([`class Positions`
 tools/lsp/positions.h:13](../tools/lsp/positions.h#L13)).
 
-**58. How does it know where a name is declared?**
+**59. How does it know where a name is declared?**
 It asks the checker, which finds out anyway. If a tool wants to know, the checker writes down
 every name together with its declaration ([`struct Uses` src/check/uses.h:32](../src/check/uses.h#L32)).
 A second search in the server would be a second set of rules for scopes, methods and
@@ -1041,14 +1079,14 @@ side: it puts a name that does not exist at the cursor, and the names that the c
 suggest are the ones that can stand there ([`Json completions`
 tools/lsp/completion.cpp:128](../tools/lsp/completion.cpp#L128)).
 
-**59. Can a rename break a program?**
+**60. Can a rename break a program?**
 Two declarations can end up with the same name, and then the program may still compile and do
 something else. So the server tries the change first and compares what every name stands for
 before and after. If one of them moved to another declaration, it refuses
 ([`Renaming::problemWith` tools/lsp/rename.cpp:64](../tools/lsp/rename.cpp#L64)). It does this
 for every program that has the file, such as a program and its tests.
 
-**60. How does the playground run without a server?**
+**61. How does the playground run without a server?**
 The compiler and the VM are compiled to WebAssembly and run in a worker, so an endless loop
 does not freeze the page, and Stop simply ends the worker. The stage explorer reads the
 output of `loonie explain`, which prints every stage as JSON with the place in the source
@@ -1056,7 +1094,7 @@ for each row. Machine code is only shown there: a page cannot run it.
 
 ## Trust
 
-**61. How do you know it is correct?**
+**62. How do you know it is correct?**
 Every golden program runs eight ways and must print the same text, errors included: in the
 VM and as machine code, each time also with `--no-opt` and with `--gc-stress`, as machine code
 with few registers, and from a file with its bytecode. Almost all tests also run under
