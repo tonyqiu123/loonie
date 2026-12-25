@@ -807,8 +807,8 @@ branches for gcc and 157 million for the other two: gcc copies much more.
 There is a limit, because more copies need more values at once than there are registers. That hits
 functions with a loop first. With 256 instructions, a nested recursion took 33% longer on a Neoverse
 N2 than before, and with 128 it takes 4% less. So functions with a loop stop at 128, others at 256.
-`fib` takes 0.53 to 0.78 times as long as with clang -O2 now, and 0.69 to 1.14 times as long as with
-gcc -O2, on five processors.
+In v0.7.0, `fib` takes 0.53 to 0.83 times as long as with clang -O2, and 0.70 to 1.33 times as long as
+with gcc -O2, on seven processors. Both of the higher values are from an Intel Xeon 8573C.
 
 **47. When is it better to compute both sides of an `if`?**
 When both are cheap, cannot fail, and the processor cannot guess which one it will be. A
@@ -888,12 +888,23 @@ One reason is gone: clang computes the x and the y of a body in `nbody` with one
 and Loonie does the same now ([`class Pairing` src/opt/pairs.cpp:48](../src/opt/pairs.cpp#L48)).
 On a Neoverse N2, that took it from 1.54 to 1.12 times the time of C.
 
-The largest gap that is left is in `matrix`, with 1.04 to 1.19 times the time of C. Both compilers do
-four rounds of the inner loop at once. On x86-64 they even use the same 13 instructions, so the
-difference there has another reason that is not found yet. On arm64, Loonie stored the four floats
-with two instructions, and one that stores both halves made `matrix` 18% faster on a Neoverse V3, but
-only 2% on an N2 ([`bool emitJoined` src/native/arm64.cpp:315](../src/native/arm64.cpp#L315)). The same
-for loads made short loops slower and nothing faster, so they stay apart.
+The largest gap that is left is in `matrix`. In v0.7.0 it takes 1.02 to 1.19 times as long as in C on
+seven processors: AMD EPYC 7763, 9V45 and 9V74, Intel Xeon 6973P-C and 6975P-C, Neoverse N2 and V3. An
+eighth one differs from machine to machine: one Intel Xeon 8573C gave 1.09, and another one 1.29.
+
+Both compilers do four rounds of the inner loop at once, on x86-64 even with the same 13 instructions.
+To see what the loop itself costs, let the program compute more products and count only the time outside
+of the operating system. On the Xeons 6973P-C and 6975P-C, each one more takes 1.01 to 1.03 times as
+long as in C, and 1.01 on a Neoverse V3, but 1.05 on an N2. On an EPYC 7763 it depends on where the
+loop is in memory: 1.03 at two places, and 1.21 to 1.24 at two others. Why the
+Xeon 8573C is so much slower than the other two is not found yet.
+
+The rest is a fixed cost for everything around the products, 1.5 to 4.1 ms more than in C on x86-64.
+
+On arm64, Loonie stored the four floats with two instructions. One that stores both halves made
+`matrix` 18% faster on a Neoverse V3, but only 2% on an N2 ([`bool emitJoined`
+src/native/arm64.cpp:315](../src/native/arm64.cpp#L315)). The same for loads made short loops slower
+and nothing faster, so they stay apart.
 
 Another one is what the language promises. A string never changes, so adding a character makes
 a new object where C stores a byte. If a loop only appends to a string and reads its bytes or
