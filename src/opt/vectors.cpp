@@ -29,11 +29,12 @@ constexpr int64_t kLeastForSingles = 12;
 
 class Writer {
  public:
-  Writer(ir::Function& function, const Candidate& old)
+  Writer(ir::Function& function, const Candidate& old, int pairRegisters)
       : old_(old),
         width_(old.needsSingles ? 1 : 2),
         groups_(old.totals.empty() || old.totals.size() > kMostWideTotals ? kGroups
                                                                           : kGroupsForTotals),
+        isGroupByGroup_(old.needsSingles || old.pairsAtOnce(std::ssize(groups_)) > pairRegisters),
         fast_(function, old.loop, width_ * std::ssize(groups_), phisOf(old.totals),
               old.needsSingles ? kLeastForSingles : 0) {
     for (int i = 0; i < std::ssize(groups_); ++i) groups_[i].offset = width_ * i;
@@ -56,7 +57,7 @@ class Writer {
         group.values[old_.totals[i].phi] = group.totals.back();
       }
     }
-    joinAll();
+    doRounds();
     std::vector<Instr*> results;
     for (size_t i = 0; i < old_.totals.size(); ++i) {
       bool isSum = old_.totals[i].kind == Total::Sum;
@@ -69,7 +70,7 @@ class Writer {
   // The rounds whose values share registers: two neighbours, or one alone.
   struct Group {
     int64_t offset = 0;
-    std::vector<Instr*> totals;                         // when the rounds begin
+    std::vector<Instr*> totals, nextTotals;             // when the rounds begin, and at their end
     std::unordered_map<const Instr*, Instr*> values;    // by the value of the old loop
   };
   // What a round adds to a sum. Null if that is nothing.
@@ -146,15 +147,23 @@ class Writer {
     return fast_.emit(fast_.body(), op, ty, std::move(args), like);
   }
 
-  // No round needs what another one does, so any order is right.
-  void joinAll() {
-    if (width_ == 1) {  // few values at a time, because x86-64 has few registers for ints
-      for (Group& group : groups_) {
-        for (const Instr* instr : old_.work) group.values[instr] = joinedWork(*instr, group);
-      }
-    } else {  // loads next to loads
+  // No round needs what another one does, so any order is right. One group after the other needs
+  // the fewest registers. But `y[i] = y[i] + a * x[i]` takes 13 to 16% longer that way on a Xeon
+  // 8370C, and one instruction of arm64 can do two loads that are next to each other.
+  void doRounds() {
+    if (!isGroupByGroup_) {
       for (const Instr* instr : old_.work) {
         for (Group& group : groups_) group.values[instr] = joinedWork(*instr, group);
+      }
+    }
+    for (Group& group : groups_) {
+      if (isGroupByGroup_) {
+        for (const Instr* instr : old_.work) group.values[instr] = joinedWork(*instr, group);
+      }
+      for (size_t i = 0; i < old_.totals.size(); ++i) {
+        bool isSum = old_.totals[i].kind == Total::Sum;
+        group.nextTotals.push_back(isSum ? nextSum(i, group) : nextBest(i, group));
+        FastLoop::setNext(group.totals[i], group.nextTotals.back());
       }
     }
   }
@@ -269,9 +278,8 @@ class Writer {
   Instr* finishSum(size_t i) {
     const Total& total = old_.totals[i];
     Instr* all = nullptr;
-    for (Group& group : groups_) {
-      Instr* next = nextSum(i, group);
-      FastLoop::setNext(group.totals[i], next);
+    for (const Group& group : groups_) {
+      Instr* next = group.nextTotals[i];
       all = all ? after(Op::Add, typeOf(Ty::I64), {all, next}, total) : next;
     }
     if (width_ == 2) all = after(Op::AddHalves, Ty::I64, {all}, total);
@@ -308,9 +316,8 @@ class Writer {
     const Total& total = old_.totals[i];
     Ty ty = total.phi->ty;
     Instr* all = nullptr;
-    for (Group& group : groups_) {
-      Instr* next = nextBest(i, group);
-      FastLoop::setNext(group.totals[i], next);
+    for (const Group& group : groups_) {
+      Instr* next = group.nextTotals[i];
       if (!all) {
         all = next;
       } else {
@@ -353,6 +360,7 @@ class Writer {
   const Candidate& old_;
   int width_;  // rounds in a group
   std::vector<Group> groups_;
+  bool isGroupByGroup_;
   FastLoop fast_;
   std::unordered_map<const Instr*, Instr*> steady_;  // the copies of what runs early
   std::unordered_map<const Instr*, Instr*> spread_;  // the same value for a whole group
@@ -370,7 +378,7 @@ std::optional<CountedLoop> findLoop(Block* header) {
 
 }  // namespace
 
-void vectorizeLoops(ir::Function& function, bool comparesPairsOfInts) {
+void vectorizeLoops(ir::Function& function, const PassOptions& options) {
   MemoryKinds kinds(function);
   ir::Dominators dominators(function);
   Nulls nulls(function, dominators);
@@ -379,10 +387,10 @@ void vectorizeLoops(ir::Function& function, bool comparesPairsOfInts) {
   for (const auto& block : function.blocks) {
     auto loop = findLoop(block.get());
     if (!loop) continue;
-    Candidate candidate(*loop, kinds, nulls, comparesPairsOfInts);
+    Candidate candidate(*loop, kinds, nulls, options.comparesPairsOfInts);
     if (candidate.fits(facts)) loops.push_back(std::move(candidate));
   }
-  for (const Candidate& loop : loops) Writer(function, loop).run();
+  for (const Candidate& loop : loops) Writer(function, loop, options.pairRegisters).run();
   function.removeUnreachable();
 }
 

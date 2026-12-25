@@ -2,6 +2,7 @@
 #pragma once
 
 #include "ir/ir.h"
+#include "opt/pipeline.h"
 
 namespace loonie::opt {
 
@@ -20,6 +21,6 @@ namespace loonie::opt {
 //
 // A choice as in `if x > limit { n += 1; }` is not a problem: all rounds compute both ways, and a
 // comparison gives a mask that picks the right one. Only stores have to happen in every round.
-void vectorizeLoops(ir::Function& function, bool comparesPairsOfInts);
+void vectorizeLoops(ir::Function& function, const PassOptions& options);
 
 }  // namespace loonie::opt

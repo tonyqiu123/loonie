@@ -36,10 +36,6 @@ struct Pass {
   void (*runWithOptions)(ir::Function&, const PassOptions&) = nullptr;
 };
 
-void vectorize(ir::Function& function, const PassOptions& options) {
-  vectorizeLoops(function, options.comparesPairsOfInts);
-}
-
 // A pass can appear more than once: one pass often makes work for another.
 const std::vector<Pass> kPipeline = {
     // Make functions small, so that more of them can be inlined.
@@ -80,7 +76,7 @@ const std::vector<Pass> kPipeline = {
     {"if-conversion", convertBranches},
     {"simplify-cfg", simplifyCfg},
     // Last, so that no other pass has to know about pairs, or about sixteen bytes at once.
-    {.name = "vector-loops", .runWithOptions = vectorize},
+    {.name = "vector-loops", .runWithOptions = vectorizeLoops},
     {"count-bytes", countBytes},
     {"float-pairs", pairFloats},
     {"dce", removeDeadInstructions},

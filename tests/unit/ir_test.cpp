@@ -922,22 +922,58 @@ TEST(early_exit_makes_no_frame) {
   }
 }
 
+// The machine code of the function `f`, without labels and directives.
+std::vector<std::string> instructionsOf(const std::string& text, const native::Target& target) {
+  Session session({}, std::cout);
+  native::BuildOptions options;
+  options.passes.disabled = {"inline"};
+  native::Listing listing =
+      native::compileToAssembly(session, session.add("test", text), options, target);
+  std::vector<std::string> instructions;
+  for (const auto& part : listing.functions) {
+    if (part.name != "f") continue;
+    for (const ir::Line& line : part.lines) {
+      bool isInstruction = line.text.starts_with("  ") && !line.text.starts_with("  .");
+      if (isInstruction) instructions.push_back(line.text.substr(2));
+    }
+  }
+  return instructions;
+}
+
+// x86-64 has 16 registers for floats and pairs. This loop needs a limit, eight totals, and what one
+// group of rounds works with. So the groups have to follow each other.
+TEST(vector_loops_keep_everything_in_registers) {
+  std::string text = "fn f(x: [float], sizes: [int], limit: float) -> int {"
+                     " let n = 0; let total = 0;"
+                     " for i in 0..len(x) { if x[i] > limit { n += 1; total += sizes[i]; } }"
+                     " return total - n; } print(f([1.0], [2], 0.5));";
+  int comparisons = 0, slots = 0;
+  for (const auto& instr : instructionsOf(text, native::x64(native::Target::System::Linux))) {
+    comparisons += instr.starts_with("cmpltpd");
+    slots += instr.find("xmmword ptr [rsp") != std::string::npos;
+  }
+  CHECK_EQ(comparisons, 4);
+  CHECK_EQ(slots, 0);
+}
+
+// This one has room for the values of all groups.
+TEST(vector_loops_load_all_groups_first) {
+  std::string text = "fn f(y: [float], x: [float], a: float) {"
+                     " for i in 0..len(y) { y[i] = y[i] + a * x[i]; } } f([1.0], [2.0], 0.5);";
+  std::string order;
+  for (const auto& instr : instructionsOf(text, native::x64(native::Target::System::Linux))) {
+    if (instr.starts_with("movupd xmm")) order += 'l';
+    if (instr.starts_with("mulpd")) order += 'm';
+    if (instr.starts_with("movupd xmmword")) order.back() = 's';
+  }
+  CHECK_EQ(order, "llllmmss");
+}
+
 TEST(select_multiplies_with_an_addition) {
   auto instructions = [](const std::string& result, const native::Target& target) {
-    Session session({}, std::cout);
-    std::string text = "fn f(x: int, y: int) -> int { return " + result + "; } print(f(1, 2));";
-    native::BuildOptions options;
-    options.passes.disabled = {"inline"};
-    native::Listing listing =
-        native::compileToAssembly(session, session.add("test", text), options, target);
     std::string out;
-    for (const auto& part : listing.functions) {
-      if (part.name != "f") continue;
-      for (const ir::Line& line : part.lines) {
-        bool isInstruction = line.text.starts_with("  ") && !line.text.starts_with("  .");
-        if (isInstruction) out += line.text.substr(2) + "\n";
-      }
-    }
+    std::string text = "fn f(x: int, y: int) -> int { return " + result + "; } print(f(1, 2));";
+    for (const std::string& instr : instructionsOf(text, target)) out += instr + "\n";
     return out;
   };
   const native::Target& arm = native::arm64(native::Target::System::Linux);

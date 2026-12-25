@@ -1,5 +1,6 @@
 #include "native/build.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <stdexcept>
 
@@ -35,12 +36,15 @@ std::unique_ptr<ir::Module> compileToIr(Session& session, const Source& source,
 
 Listing compileToAssembly(Session& session, const Source& source, const BuildOptions& options,
                           const Target& target) {
+  const Target used = options.fewRegisters ? target.withFewRegisters() : target;
   BuildOptions forTarget = options;
-  forTarget.passes.comparesPairsOfInts = target.comparesPairsOfInts;
+  forTarget.passes.comparesPairsOfInts = used.comparesPairsOfInts;
+  forTarget.passes.pairRegisters = static_cast<int>(
+      std::ranges::count_if(used.allocatable, [](Reg reg) { return reg >= kFirstFloat; }));
   std::unique_ptr<ir::Module> module = compileToIr(session, source, forTarget);
-  Listing listing = generate(*module, options.fewRegisters ? target.withFewRegisters() : target);
+  Listing listing = generate(*module, used);
   if (options.debugInfo) {
-    addDebugInfo(listing, *module, target, std::filesystem::current_path().string());
+    addDebugInfo(listing, *module, used, std::filesystem::current_path().string());
   }
   return listing;
 }

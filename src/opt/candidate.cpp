@@ -100,6 +100,35 @@ std::optional<Pick> Candidate::pickOf(const Instr* instr) const {
   return found == picks_.end() ? std::nullopt : std::optional(found->second);
 }
 
+int Candidate::pairsAtOnce(int groups) const {
+  std::unordered_map<const Instr*, const Instr*> lastUser;  // null: a total, after all the work
+  std::unordered_set<const Instr*> steady;
+  for (const Instr* instr : instrs_) {
+    bool isForTotal = carried_.contains(instr) && owner_.at(instr) != instr;
+    if (!isForTotal && !isWork_.contains(instr)) continue;
+    for (const Instr* arg : pairsFor(instr)) {
+      if (isWork_.contains(arg)) {
+        const Instr*& last = lastUser.try_emplace(arg, instr).first->second;
+        if (last) last = isForTotal ? nullptr : instr;
+      } else if (!carried_.contains(arg)) {
+        steady.insert(arg);
+      }
+    }
+  }
+  int alive = 0, most = 0;  // of one group
+  for (const Instr* instr : work) {
+    for (const Instr* arg : pairsFor(instr)) {
+      auto last = lastUser.find(arg);
+      if (last == lastUser.end() || last->second != instr) continue;
+      lastUser.erase(last);
+      --alive;
+    }
+    if (instr->ty != Ty::Void) ++alive;
+    most = std::max(most, alive);
+  }
+  return groups * (static_cast<int>(totals.size()) + most) + static_cast<int>(steady.size());
+}
+
 bool Candidate::lineUp() {
   Block* block = loop.header;
   addBlock(block);
@@ -196,6 +225,11 @@ bool Candidate::classify(Instr* instr) {
 std::vector<Instr*> Candidate::operandsOf(const Instr* instr) const {
   auto pick = pickOf(instr);
   return pick ? std::vector{pick->condition, pick->yes, pick->no} : instr->args;
+}
+
+std::vector<Instr*> Candidate::pairsFor(const Instr* instr) const {
+  if (instr->op == Op::ItemGet || instr->op == Op::IntToFloat) return {};
+  return instr->op == Op::ItemSet ? std::vector{instr->args[3]} : operandsOf(instr);
 }
 
 bool Candidate::isPairOrSteady(const Instr* instr) const {

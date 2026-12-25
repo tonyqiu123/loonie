@@ -886,7 +886,7 @@ two floats, and the best numbers of all groups come together at the end. The har
 floats have a NaN, which is neither larger nor smaller than anything, and two zeros, which are equal
 but print differently. So `if !(v <= best)` stays as it is, as it lets a NaN in, and when the best
 number is a zero, the old loop looks for it once more ([`Instr* isUnclearZero`
-src/opt/vectors.cpp:338](../src/opt/vectors.cpp#L338)).
+src/opt/vectors.cpp:345](../src/opt/vectors.cpp#L345)).
 
 Basic x86-64 can neither compare nor multiply two ints of 64 bits at once. There such a loop does
 one number per instruction, but still eight rounds at a time with four totals that do not wait for
@@ -974,7 +974,7 @@ puts the loop at a worse place there. On average over eight places, it is faster
 
 On arm64, Loonie stored the four floats with two instructions. One that stores both halves made
 `matrix` 18% faster on a Neoverse V3, but only 2% on an N2 ([`bool emitJoined`
-src/native/arm64.cpp:315](../src/native/arm64.cpp#L315)). The same for loads made short loops slower
+src/native/arm64.cpp:316](../src/native/arm64.cpp#L316)). The same for loads made short loops slower
 and nothing faster, so they stay apart.
 
 Another one is what the language promises. A string never changes, so adding a character makes

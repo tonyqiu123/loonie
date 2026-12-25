@@ -56,6 +56,10 @@ class Candidate {
   // If it is one.
   std::optional<Pick> pickOf(const ir::Instr* instr) const;
 
+  // About how many pairs there are at once if the fast loop does each step for all groups of
+  // rounds before the next step. Not for one that needs singles.
+  int pairsAtOnce(int groups) const;
+
   CountedLoop loop;
   std::vector<ir::Instr*> early;               // gives the same in every round
   std::vector<ir::Instr*> work;                // what the fast loop does with the items
@@ -79,6 +83,8 @@ class Candidate {
   // Whether the fast version can deal with it.
   bool classify(ir::Instr* instr);
   std::vector<ir::Instr*> operandsOf(const ir::Instr* instr) const;
+  // Those that are in pairs. Indexes and the addresses of items are not.
+  std::vector<ir::Instr*> pairsFor(const ir::Instr* instr) const;
 
   bool isSteady(const ir::Instr* instr) const {
     return !isInside(instr) || isEarly_.contains(instr);
