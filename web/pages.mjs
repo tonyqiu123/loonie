@@ -6,7 +6,7 @@ import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { loadPasses, renderPassTable } from "../bench/passes.mjs";
-import { charted, kPanel, loadReports, machineOf, panelHeight, renderPanel, renderTable, verdict } from "../bench/report.mjs";
+import { charted, kPanel, loadMachines, loadReports, machineOf, panelHeight, renderPanel, renderTable, verdict } from "../bench/report.mjs";
 import { renderMarkdown } from "./markdown.mjs";
 import { escapeHtml, highlight } from "./site/js/highlight.js";
 import { pack } from "./site/js/text.js";
@@ -150,7 +150,7 @@ function benchmarkPage() {
       path,
       title: "Benchmarks - Loonie",
       description: "Loonie's native code and its virtual machine next to C, Go, LuaJIT, Node.js and CPython, with the losses and the method.",
-      main: fill(template("benchmarks"), { verdict: verdict(reports), charts: charts.join("\n"), passes: passes.join("\n"), runs: reports[0].runs }),
+      main: fill(template("benchmarks"), { verdict: verdict(reports, loadMachines()), charts: charts.join("\n"), passes: passes.join("\n"), runs: reports[0].runs }),
     }),
   };
 }

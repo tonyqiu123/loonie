@@ -941,9 +941,10 @@ One reason is gone: clang computes the x and the y of a body in `nbody` with one
 and Loonie does the same now ([`class Pairing` src/opt/pairs.cpp:48](../src/opt/pairs.cpp#L48)).
 On a Neoverse N2, that took it from 1.54 to 1.12 times the time of C.
 
-The largest gap that is left is in `matrix`. In v0.7.0 it takes 1.02 to 1.19 times as long as in C on
-seven processors: AMD EPYC 7763, 9V45 and 9V74, Intel Xeon 6973P-C and 6975P-C, Neoverse N2 and V3. An
-eighth one differs from machine to machine: one Intel Xeon 8573C gave 1.09, and another one 1.29.
+The largest gap that is left is in `matrix`. In v0.8.0 it takes 1.01 to 1.18 times as long as in C on
+eight processors: AMD EPYC 7763, 9V45 and 9V74, Intel Xeon 8370C, 6973P-C and 6975P-C, Neoverse N2 and
+V3. A ninth one differs from machine to machine: an Intel Xeon 8573C gave 1.22 now, and with v0.7.0 one
+gave 1.09 and another one 1.29.
 
 Both compilers do four rounds of the inner loop at once, on x86-64 even with the same 13 instructions.
 To see what the loop itself costs, let the program compute more products and count only the time outside
@@ -968,7 +969,8 @@ program runs on a second thread, whose memory glibc extended in tiny steps, with
 `matrix`. Now all threads share one pool ([`int main`
 src/runtime/runtime.cpp:70](../src/runtime/runtime.cpp#L70)), and there are 7. `matrix` takes 4 to 6%
 less time, and a program that prints one number 36 to 46% less. The price is a file of 450 KB instead
-of 230.
+of 230. On the EPYC 7763, `matrix` takes 7 to 8% longer than in v0.7.1 all the same: `loonie build` now
+puts the loop at a worse place there. On average over eight places, it is faster on that processor, too.
 
 On arm64, Loonie stored the four floats with two instructions. One that stores both halves made
 `matrix` 18% faster on a Neoverse V3, but only 2% on an N2 ([`bool emitJoined`

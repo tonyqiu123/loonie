@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { change } from "../../bench/passes.mjs";
-import { loadReports, mean, median, medians, renderPicture, renderTable } from "../../bench/report.mjs";
+import { loadReports, mean, median, medians, renderPicture, renderTable, worstOf } from "../../bench/report.mjs";
 import { renderMarkdown, slug } from "../../web/markdown.mjs";
 import { renderPages } from "../../web/pages.mjs";
 import { unpack } from "../../web/site/js/text.js";
@@ -86,6 +86,17 @@ test("C without vector instructions is in the table and not in the chart", () =>
   };
   assert.equal(renderPicture(both, "dark"), renderPicture({ ...report, columns: others }, "dark"));
   assert.match(renderTable(both), /C without vectors/);
+});
+
+test("the worst value is that of the worst machine", () => {
+  const machine = (cpu, native, cpython) => ({
+    machine: `${cpu}, Linux 7.0`, date: "2026-12-26", places: 1,
+    columns: [{ id: "native", name: "" }, { id: "c", name: "" }, { id: "cpython", name: "", version: "Python 3.12.3" }],
+    benchmarks: [{ name: "fib", wall: { native: [native], c: [2], cpython: [cpython] }, cpu: { native: [native], c: [2], cpython: [cpython] } }],
+  });
+  assert.equal(worstOf([machine("A", 1, 90), machine("B", 3, 90), machine("A", 2, 43)]),
+    "On 3 machines with 2 models of processors (2026-12-26), the worst value is 1.50 times clang -O2, for fib on B, " +
+    "and the smallest gain over CPython 3.12 is 21.5 times, for fib on A. Two machines of the same model can differ.");
 });
 
 test("the table of passes counts like bench/passes.py", () => {

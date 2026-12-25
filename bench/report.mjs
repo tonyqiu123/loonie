@@ -46,18 +46,27 @@ export const charted = (report) => report.columns.filter(({ id }) => id !== "sca
 
 export const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
 
+const jsonFiles = (folder) => readdirSync(folder).filter((name) => name.endsWith(".json")).sort();
+
 // The newest results of each kind of machine. Files are named by date and architecture.
 export function loadReports() {
   const newest = new Map();
-  for (const file of readdirSync(results).filter((name) => name.endsWith(".json")).sort()) {
-    newest.set(file.slice("2026-12-24-".length, -".json".length), file);
-  }
+  for (const file of jsonFiles(results)) newest.set(file.slice("2026-12-24-".length, -".json".length), file);
   return [...newest].sort().reverse().map(([arch, file]) => {
     const report = JSON.parse(readFileSync(join(results, file), "utf8"));
     // An older version of Loonie says something about a change, not about the languages.
     const columns = report.columns.filter(({ id }) => id !== "before");
     return { ...report, columns, arch, file };
   });
+}
+
+// The same commit on more machines. They have no charts, but they count for the worst value.
+export function loadMachines() {
+  const folder = join(results, "machines");
+  const machines = [...loadReports(), ...jsonFiles(folder).map((file) => JSON.parse(readFileSync(join(folder, file), "utf8")))];
+  const commits = new Set(machines.map(({ commit }) => commit));
+  if (commits.size > 1) throw new Error(`the results are from different commits: ${[...commits].join(", ")}`);
+  return machines;
 }
 
 // "INTEL(R) XEON(R) PLATINUM 8573C, Linux 7.0" shouts, others add "CPU @ 2.80GHz" or "64-Core
@@ -197,10 +206,25 @@ function besideC(report) {
     `stays below 1.5 times on ${programs}, and loses most on ${worst.name} and ${second.name}.`;
 }
 
+// The machines with charts may have been lucky ones, so this looks at all of them.
+export function worstOf(machines) {
+  const values = machines.flatMap((report) => report.benchmarks.map((benchmark) => {
+    const ratio = Object.fromEntries(rowsOf(report, benchmark).map((row) => [row.id, row.ratio]));
+    return { where: `for ${benchmark.name} on ${processorOf(report)}`, besideC: ratio.native, gain: ratio.cpython / ratio.native };
+  }));
+  const slowest = values.reduce((a, b) => (b.besideC > a.besideC ? b : a));
+  const smallest = values.reduce((a, b) => (b.gain < a.gain ? b : a));
+  const models = new Set(machines.map(processorOf)).size;
+  const python = machines[0].columns.find(({ id }) => id === "cpython").version.match(/\d+\.\d+/)[0];
+  return `On ${machines.length} machines with ${models} models of processors (${machines[0].date}), ` +
+    `the worst value is ${slowest.besideC.toFixed(2)} times clang -O2, ${slowest.where}, and the smallest gain over ` +
+    `CPython ${python} is ${(Math.floor(smallest.gain * 10) / 10).toFixed(1)} times, ${smallest.where}. Two machines of the same model can differ.`;
+}
+
 // Loonie's native code next to C in words, on every machine: a loss on one of them must not
 // hide behind the other. The website and the README use this.
-export function verdict(reports) {
-  return ["The measure for native code is C, compiled with clang -O2.", ...reports.map(besideC)].join(" ");
+export function verdict(reports, machines) {
+  return ["The measure for native code is C, compiled with clang -O2.", ...reports.map(besideC), worstOf(machines)].join(" ");
 }
 
 // The files that are made from the results: path and content.
@@ -213,7 +237,7 @@ function* outputs() {
   }
   const readme = join(results, "../../README.md");
   yield [readme, readFileSync(readme, "utf8")
-    .replace(/(<!-- numbers[^>]*-->\n)[^]*?(\n<!-- end -->)/, (_, start, end) => start + verdict(reports) + end)];
+    .replace(/(<!-- numbers[^>]*-->\n)[^]*?(\n<!-- end -->)/, (_, start, end) => start + verdict(reports, loadMachines()) + end)];
 }
 
 function main() {
