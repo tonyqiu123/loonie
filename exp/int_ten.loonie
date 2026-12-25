@@ -1,0 +1,10 @@
+// The sum of an array of 10 ints.
+fn total(values: [int]) -> int {
+  let sum = 0;
+  for value in values { sum += value; }
+  return sum;
+}
+let values = [3; 10];
+let sum = 0;
+for round in 0..8000000 { sum += total(values); values[round % 10] += 1; }
+print(sum);

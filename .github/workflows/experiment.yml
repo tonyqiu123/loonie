@@ -12,6 +12,7 @@ jobs:
       - run: |
           git worktree add -q ints 12fb441108efa632b81c6ae778e46cd4124c34c1
           git worktree add -q carried c1272b014308439b0915b9604d91157e64c5b724
-          for v in ints carried; do cmake -S $v -B $v/build > /dev/null; cmake --build $v/build -j4 --target loonie loonie_runtime | tail -1; done
+          git worktree add -q wide 5dc3d24fef66f8459c5629e3bbfc3f99daaad14a
+          for v in ints carried wide; do cmake -S $v -B $v/build > /dev/null; cmake --build $v/build -j4 --target loonie loonie_runtime | tail -1; done
       - run: sudo apt-get update -q; sudo apt-get install -qy linux-tools-common linux-tools-$(uname -r) || sudo apt-get install -qy linux-tools-azure; sudo sysctl -w kernel.perf_event_paranoid=-1
-      - run: python3 exp/compare.py ints carried 2>&1 | sed 's/^/RESULT /'
+      - run: python3 exp/compare.py --all --only=int_,letters,grid,ten,compiler ints carried wide 2>&1 | sed 's/^/RESULT /'

@@ -2,7 +2,8 @@
 places in memory. The change is that of the means of the four medians. Also counts instructions."""
 import json, os, pathlib, re, statistics, subprocess, sys
 measure_all = "--all" in sys.argv  # also where only the runtime library differs
-versions = [a for a in sys.argv[1:] if a != "--all"]  # the first one is the base
+only = [a[7:].split(",") for a in sys.argv if a.startswith("--only=")]  # starts of names
+versions = [a for a in sys.argv[1:] if not a.startswith("--")]  # the first one is the base
 print(" ".join(subprocess.run("lscpu | grep 'Model name'", shell=True, capture_output=True, text=True).stdout.split()))
 FUNCTION = re.compile(r"^  \.p2align 6\n(?=_?loonie_fn_)", re.M)
 PLACES = (0, 16, 32, 48)
@@ -34,6 +35,7 @@ main = pathlib.Path(versions[0] + "/selfhost/main.loonie")
 programs = {p.stem: (p, []) for p in sorted(pathlib.Path("exp").glob("*.loonie"))}
 programs |= {n: (examples / f"{n}.loonie", []) for n in ("chess", "json", "lisp", "raytracer")}
 programs["compiler"] = main, ["save-bytecode", str(main)]
+if only: programs = {n: p for n, p in programs.items() if n.startswith(tuple(only[0]))}
 raw, ratios = {}, {}
 for name, (source, arguments) in programs.items():
     commands, sizes, texts = {}, {}, {}
