@@ -10,9 +10,8 @@ jobs:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          git worktree add -q division cf51bebb75109b9b28d2820bfad81661b331d8a3
-          git worktree add -q long fb1ef6c8be2239bc57283c0ecf393043a717310b
-          git worktree add -q ints 10597fdcb4324f13522d1738e646f2c8e135bb39
-          for v in division long ints; do cmake -S $v -B $v/build > /dev/null; cmake --build $v/build -j4 --target loonie loonie_runtime | tail -1; done
+          git worktree add -q ints 12fb441108efa632b81c6ae778e46cd4124c34c1
+          git worktree add -q carried c1272b014308439b0915b9604d91157e64c5b724
+          for v in ints carried; do cmake -S $v -B $v/build > /dev/null; cmake --build $v/build -j4 --target loonie loonie_runtime | tail -1; done
       - run: sudo apt-get update -q; sudo apt-get install -qy linux-tools-common linux-tools-$(uname -r) || sudo apt-get install -qy linux-tools-azure; sudo sysctl -w kernel.perf_event_paranoid=-1
-      - run: python3 exp/compare.py --all division long ints 2>&1 | sed 's/^/RESULT /'
+      - run: python3 exp/compare.py ints carried 2>&1 | sed 's/^/RESULT /'

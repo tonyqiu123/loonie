@@ -49,7 +49,7 @@ for name, (source, arguments) in programs.items():
         print(f"{name:14} the same code"); continue
     in_c = source.with_suffix(".c")
     if in_c.exists():
-        for flags in (["-O2"], ["-O2", "-ffp-contract=off"]):
+        for flags in (["-O2"], ["-O2", "-ffp-contract=off", "-DFLAT"]):
             file = f"{name}-c{len(flags)}"
             subprocess.run(["clang", *flags, in_c, "-o", file], check=True)
             commands[f"C {' '.join(flags)}", 0] = ["./" + file]

@@ -1,18 +1,26 @@
-// The same as letters.loonie.
+// The same as letters.loonie. With -DFLAT, without a jump in any loop, which helps clang.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 static long spaces(const char* text, long length) {
   long n = 0;
+#ifdef FLAT
+  for (long i = 0; i < length; i++) n += (text[i] == ' ') | (text[i] == '\n');
+#else
   for (long i = 0; i < length; i++) if (text[i] == ' ' || text[i] == '\n') n++;
+#endif
   return n;
 }
 static long vowels(const char* text, long length) {
   long n = 0;
   for (long i = 0; i < length; i++) {
     char c = text[i];
+#ifdef FLAT
+    n += (c == 'a') | (c == 'e') | (c == 'i') | (c == 'o') | (c == 'u');
+#else
     if (c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u') n++;
+#endif
   }
   return n;
 }
