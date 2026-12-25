@@ -1,7 +1,6 @@
 #include "opt/vectors.h"
 
 #include <algorithm>
-#include <array>
 #include <map>
 #include <optional>
 #include <set>
@@ -21,13 +20,15 @@ using ir::Instr;
 using ir::Op;
 using ir::Ty;
 
-// The fast loop calculates with two pairs at a time, so the next one can start while the
-// processor still works on the first, and there are fewer jumps.
+// The fast loop calculates with several pairs at a time, so the next one can start while the
+// processor still works on the first, and there are fewer jumps. Each total of a sum has to wait
+// for its own last addition, so a loop with sums gets more of them.
 constexpr int kPairs = 2;
-constexpr int64_t kRounds = 2 * kPairs;  // of the old loop, for one of the fast loop
-constexpr size_t kLongest = 80;          // instructions in the loop
+constexpr int kPairsForSums = 4;
+constexpr size_t kLongest = 80;  // instructions in the loop
 
-// What pairs can do as well. No processor has a multiplication for two ints of 64 bits.
+// What pairs can do as well. A multiplication of two ints of 64 bits is missing in NEON and SSE2,
+// the instructions that every arm64 and x86-64 processor has.
 bool isWorkForPairs(const Instr& instr) {
   switch (instr.op) {
     case Op::Add:
@@ -239,7 +240,9 @@ class Candidate {
 class Writer {
  public:
   Writer(ir::Function& function, const Candidate& old)
-      : old_(old), fast_(function, old.loop, phisOf(old.sums)) {}
+      : old_(old),
+        fast_(function, old.loop, phisOf(old.sums)),
+        pairs_(old.sums.empty() ? kPairs : kPairsForSums) {}
 
   void run() {
     for (const Instr* instr : old_.early) runEarly(*instr);
@@ -250,15 +253,15 @@ class Writer {
     }
     std::vector<IndexCheck> checks = old_.checks;
     for (IndexCheck& check : checks) check.length = steady(check.length);
-    fast_.begin(kRounds, checks);
-    std::vector<std::array<Instr*, kPairs>> totals(old_.sums.size());
+    fast_.begin(2 * std::ssize(pairs_), checks);
+    std::vector<std::vector<Instr*>> totals(old_.sums.size());
     for (auto& total : totals) {
-      for (Instr*& pair : total) pair = fast_.carry(zeros());
+      for (size_t pair = 0; pair < pairs_.size(); ++pair) total.push_back(fast_.carry(zeros()));
     }
     // No round needs what another one does, so the order of the pairs does not matter. This one
     // puts loads next to loads.
     for (const Instr* instr : old_.work) {
-      for (int pair = 0; pair < kPairs; ++pair) join(*instr, pair);
+      for (size_t pair = 0; pair < pairs_.size(); ++pair) join(*instr, pair);
     }
     std::vector<Instr*> sums;
     for (size_t i = 0; i < totals.size(); ++i) {
@@ -283,9 +286,9 @@ class Writer {
   }
 
   // Each pair adds up its own rounds. After the loop, all of that comes together.
-  Instr* add(const Sum& sum, const std::array<Instr*, kPairs>& totals, Instr* start) {
+  Instr* add(const Sum& sum, const std::vector<Instr*>& totals, Instr* start) {
     Instr* all = nullptr;
-    for (int pair = 0; pair < kPairs; ++pair) {
+    for (size_t pair = 0; pair < pairs_.size(); ++pair) {
       Instr* total = totals[pair];
       for (auto [value, isNegative] : sum.parts) {
         total = fast_.emit(fast_.body(), isNegative ? Op::Sub : Op::Add, Ty::I64x2,
@@ -323,9 +326,9 @@ class Writer {
   }
 
   // Does the work of `instr` for two rounds, those of this pair.
-  void join(const Instr& instr, int pair) {
+  void join(const Instr& instr, size_t pair) {
     if (instr.op == Op::IntToFloat) {
-      int64_t offset = *old_.offsetOf(instr.args[0]) + 2 * pair;
+      int64_t offset = *old_.offsetOf(instr.args[0]) + 2 * static_cast<int64_t>(pair);
       Instr* first = fast_.emit(fast_.body(), Op::IntToFloat, Ty::F64, {index(offset)}, instr);
       Instr* second =
           fast_.emit(fast_.body(), Op::IntToFloat, Ty::F64, {index(offset + 1)}, instr);
@@ -336,7 +339,7 @@ class Writer {
     std::vector<Instr*> args;
     if (instr.op == Op::ItemGet || instr.op == Op::ItemSet) {
       args = {steady(instr.args[0]), steady(instr.args[1]),
-              index(*old_.offsetOf(instr.args[2]) + 2 * pair)};
+              index(*old_.offsetOf(instr.args[2]) + 2 * static_cast<int64_t>(pair))};
       if (instr.op == Op::ItemSet) args.push_back(joined(instr.args[3], pair));
     } else {
       for (Instr* arg : instr.args) args.push_back(joined(arg, pair));
@@ -358,7 +361,7 @@ class Writer {
     return found;
   }
 
-  Instr* joined(Instr* value, int pair) {
+  Instr* joined(Instr* value, size_t pair) {
     auto changing = pairs_[pair].find(value);
     if (changing != pairs_[pair].end()) return changing->second;
     Instr*& same = twice_[value];
@@ -373,7 +376,8 @@ class Writer {
   FastLoop fast_;
   std::unordered_map<const Instr*, Instr*> steady_;  // the copies of what runs early
   std::unordered_map<const Instr*, Instr*> twice_;   // the same value in both halves
-  std::unordered_map<const Instr*, Instr*> pairs_[kPairs];  // by the value of the old loop
+  // For each pair of rounds, by the value of the old loop.
+  std::vector<std::unordered_map<const Instr*, Instr*>> pairs_;
   std::map<int64_t, Instr*> indexes_;                // by offset
   Instr* zeros_ = nullptr;
 };

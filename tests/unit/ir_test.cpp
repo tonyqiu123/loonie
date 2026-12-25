@@ -956,9 +956,9 @@ TEST(vectors_work_on_ints_and_add_them_up) {
     };
     return std::format("{} loads, {} sums", count(": i64x2 = item.get"), count("= add_halves"));
   };
-  CHECK_EQ(work("for v in x { a += v; }"), "2 loads, 1 sums");
-  CHECK_EQ(work("for v in x { a = a - v; b = v + b; }"), "2 loads, 2 sums");
-  CHECK_EQ(work("for i in 0..n { a += (x[i] ^ k) - y[i]; }"), "4 loads, 1 sums");
+  CHECK_EQ(work("for v in x { a += v; }"), "4 loads, 1 sums");
+  CHECK_EQ(work("for v in x { a = a - v; b = v + b; }"), "4 loads, 2 sums");
+  CHECK_EQ(work("for i in 0..n { a += (x[i] ^ k) - y[i]; }"), "8 loads, 1 sums");
   CHECK_EQ(work("for i in 0..n { y[i] = x[i] + k; }"), "2 loads, 0 sums");
   CHECK_EQ(work("for i in 1..n { y[i] = x[i] - x[i - 1]; }"), "4 loads, 0 sums");
   for (const char* loop : {

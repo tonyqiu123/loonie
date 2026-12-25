@@ -818,14 +818,14 @@ one register, and the loop can work on two such pairs at a time. The hard parts 
 and the end. Before the loop starts, the length of each array already tells how far every index
 is fine. So a fast loop without any checks goes that far, four rounds at a time, and the old
 loop does the rest, always at least one round ([`class Candidate`
-src/opt/vectors.cpp:71](../src/opt/vectors.cpp#L71)). If an index is out of range, the old loop
+src/opt/vectors.cpp:72](../src/opt/vectors.cpp#L72)). If an index is out of range, the old loop
 gets there and reports it, with the same text and the same place as before.
 
 In C, `x` and `y` could overlap by one item, and clang has to compare addresses. Loonie's arrays
 are the same one or have nothing in common. If all of them are read and written at the same
 index, even the same array twice is fine. Only for something like `y[i] = x[i - 1]` one
 comparison in front is needed ([`findOverlaps`
-src/opt/vectors.cpp:201](../src/opt/vectors.cpp#L201)).
+src/opt/vectors.cpp:202](../src/opt/vectors.cpp#L202)).
 A sum of floats stays as it is: adding them in another order gives another result. Ints wrap
 around, so for them every order gives the same sum.
 
