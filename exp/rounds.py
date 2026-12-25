@@ -41,7 +41,8 @@ for _ in range(11):
         for place, file in enumerate(files):
             user, system, faults, out = run("./" + file)
             raw.setdefault(f"{who}|{n}|{place}", []).append((user, system, faults))
-            assert outputs.setdefault(n, out) == out, (who, n)
+            # C prints 17 digits and Loonie the shortest text, so compare the numbers.
+            assert outputs.setdefault(n, float(out)) == float(out), (who, n)
 def mean(who, n, part=lambda t: t[0] + t[1]):
     return statistics.mean(statistics.median(map(part, raw[f"{who}|{n}|{p}"])) for p in range(4))
 for who in dict.fromkeys(w for w, _ in programs):
