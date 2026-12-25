@@ -46,15 +46,22 @@ enum class MOp : uint8_t {
   FAdd, FSub, FMul, FDiv, FNeg, FSqrt,  // of both halves if `isPair`
   // Add, Sub, And, Or and Xor are for two ints in such a register if `isPair`, without imm.
   Pair,         // def = the floats a and b in one register, or two ints
-  SecondHalf,   // def = the float that is the second half of a. The first one needs only a Move
+  // def = the second half of a, of ints only on arm64. The first one needs only a Move, or
+  // FloatBits.
+  SecondHalf,
   AddHalves,    // def = the first half of a + the second one
+  // For both halves of pairs, floats or ints, as `cond` says. Ints only on arm64.
+  PairCompare,  // def = all bits if `cond` holds for a and b, else 0
+  PairMax,      // def = a if a > b, else b
+  PairMin,      // def = a if a < b, else b
+  PairSelect,   // def = b where the bits of a are set, else c. Only on arm64
   // Sixteen bytes in a register for pairs. The comparisons give 255 or 0 for each.
   LoadBytes,    // def = the bytes from a + b on. On x86-64, imm is added
   BytesOf,      // def = the lowest byte of a, sixteen times
   BytesEq, BytesLe, BytesAnd, BytesOr, BytesNot,
   BytesCount,   // def = how many bytes of a are 255. The others are 0
   IntToFloat, FloatToInt,
-  FloatBits,    // def = the bits of the float a
+  FloatBits,    // def = the bits of the float a, or of the first half of a pair
   Load,         // def = the word at a + (b * 8 or imm)
   LoadByte,     // def = the byte at a + (b or imm)
   StoreByte,    // the byte at a + (b or imm) = c, or = constant if c is kNoReg
@@ -90,7 +97,7 @@ struct MInstr {
   Reg def = kNoReg;
   Reg a = kNoReg;
   Reg b = kNoReg;  // kNoReg means: use imm
-  Reg c = kNoReg;  // stores, MulAdd, MulSub and Select only
+  Reg c = kNoReg;  // stores, MulAdd, MulSub, Select and PairSelect only
   Reg d = kNoReg;  // Select only
   int64_t imm = 0;
   int64_t constant = 0;
@@ -188,7 +195,7 @@ struct Target {
   RegMask callerSaved;
   // Kept back for operands that are in stack slots and for breaking cycles of moves.
   std::array<Reg, 3> scratch;
-  std::array<Reg, 2> floatScratch;
+  std::array<Reg, 3> floatScratch;  // the third is kNoReg if no instruction has three operands
 
   // Some processors want certain operands in certain registers. kNoReg: any will do.
   // Div and Mod take the dividend in `low` and leave the quotient there and the
@@ -197,6 +204,8 @@ struct Target {
   Reg shiftCount = kNoReg;
   // Instructions overwrite their first operand, so the two should share a register.
   bool resultIsFirstOperand = false;
+  // One instruction can compare two ints with two others.
+  bool comparesPairsOfInts = false;
 
   // Can `imm` be the second operand of this instruction?
   bool fitsImmediate(MOp op, int64_t imm) const;

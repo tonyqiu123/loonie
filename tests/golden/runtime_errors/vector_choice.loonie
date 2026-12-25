@@ -1,0 +1,13 @@
+// Reads the second array only in some rounds. One of them is behind its end.
+fn weighted(values: [int], weights: [int]) -> int {
+  let total = 0;
+  for i in 0..len(values) {
+    if values[i] > 0 { total += weights[i]; }
+  }
+  return total;
+}
+let values = [-1; 40];
+for i in 0..20 { values[i] = i; }
+print(weighted(values, [3; 20]));
+values[33] = 1;
+print(weighted(values, [3; 20]));

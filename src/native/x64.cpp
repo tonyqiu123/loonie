@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <stdexcept>
 
 #include "native/emit.h"
 #include "native/emitter.h"
@@ -35,7 +36,7 @@ Target makeX64(Target::System system) {
   }
   target.closure = rax;
   target.scratch = {r10, r11, kHelper};
-  target.floatScratch = {kFirstFloat + 14, kFloatHelper};
+  target.floatScratch = {kFirstFloat + 14, kFloatHelper, kNoReg};
   target.wide = {.low = rax, .high = rdx};
   target.shiftCount = rcx;
   target.resultIsFirstOperand = true;
@@ -281,6 +282,22 @@ class X64Emitter : public Emitter {
     line("addsd {}, {}", name(instr.def), name(kFloatHelper));
   }
 
+  // Of floats. SSE2 cannot compare ints of 64 bits, and the optimizer knows that.
+  void comparePairs(const MInstr& instr) {
+    switch (instr.cond) {
+      case Cond::FLess: return two("cmpltpd", instr, false);
+      case Cond::FLessEqual: return two("cmplepd", instr, false);
+      case Cond::FEqual: return two("cmpeqpd", instr, true);
+      default: throw std::logic_error("no comparison of pairs");
+    }
+  }
+
+  // maxpd and minpd give their second operand if one is NaN, or if both are zeros.
+  void bestOfPairs(const MInstr& instr) {
+    if (instr.cond != Cond::FLess) throw std::logic_error("no comparison of pairs");
+    two(instr.op == MOp::PairMax ? "maxpd" : "minpd", instr, false);
+  }
+
   // The same byte sixteen times.
   void spreadByte(const MInstr& instr) {
     std::string to = name(instr.def);
@@ -432,6 +449,9 @@ class X64Emitter : public Emitter {
         move(instr.def, instr.a);
         return line("unpckhpd {0}, {0}", name(instr.def));
       case MOp::AddHalves: return addHalves(instr);
+      case MOp::PairCompare: return comparePairs(instr);
+      case MOp::PairMax:
+      case MOp::PairMin: return bestOfPairs(instr);
       case MOp::LoadBytes: return loadPair(instr.def, place(instr, 1));
       case MOp::BytesOf: return spreadByte(instr);
       case MOp::BytesEq: return two("pcmpeqb", instr, true);
@@ -481,6 +501,7 @@ class X64Emitter : public Emitter {
       case MOp::Trap: return line("ud2");
       case MOp::MulAdd:
       case MOp::MulSub:
+      case MOp::PairSelect:
       case MOp::Allocate:
       case MOp::Guard:
       case MOp::Jump:

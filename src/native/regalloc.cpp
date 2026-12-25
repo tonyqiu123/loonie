@@ -632,8 +632,9 @@ class Allocator {
       if (!isVirtual(reg) || placeAt(reg, position).isRegister()) continue;
       (function_.floatRegister(reg) ? floats : integers).insert(reg);
     }
-    return integers.size() <= target_.scratch.size() &&
-           floats.size() <= target_.floatScratch.size();
+    size_t floatScratch = std::ranges::count_if(target_.floatScratch,
+                                                [](Reg reg) { return reg != kNoReg; });
+    return integers.size() <= target_.scratch.size() && floats.size() <= floatScratch;
   }
 
   // Phis, and values that are in one place at the end of a block and in another one

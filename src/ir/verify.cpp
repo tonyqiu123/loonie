@@ -42,7 +42,12 @@ Signature signature(Op op) {
     case Op::FDiv: return {"FF", 'F'};
     case Op::FNeg:
     case Op::FSqrt: return {"F", 'F'};
-    case Op::Half: return {"p", 'f'};
+    case Op::PairLt:
+    case Op::PairLe:
+    case Op::PairEq: return {"PP", 'm'};
+    case Op::PairSelect: return {"mPP", 'P'};
+    case Op::PairMax:
+    case Op::PairMin: return {"PP", 'P'};
     case Op::BytesGet: return {"rii", 'B'};
     case Op::BytesOf: return {"i", 'B'};
     case Op::BytesEq:
@@ -107,7 +112,8 @@ bool matches(char code, Ty ty) {
   switch (code) {
     case 'i': return ty == Ty::I64;
     case 'f': return ty == Ty::F64;
-    case 'p': return ty == Ty::F64x2;
+    case 'P': return ir::isPair(ty);
+    case 'm': return ty == Ty::I64x2;
     case 'F': return ty == Ty::F64 || ty == Ty::F64x2;
     case 'I': return ty == Ty::I64 || ty == Ty::I64x2;
     case 'B': return ty == Ty::Bytes;
@@ -186,6 +192,22 @@ class Verifier {
           fail(block, &instr, "operand type");
         }
         break;
+      case Op::PairLt:
+      case Op::PairLe:
+      case Op::PairEq:
+      case Op::PairMax:
+      case Op::PairMin:
+        if (instr.args.size() != 2 || instr.args[0]->ty != instr.args[1]->ty) {
+          fail(block, &instr, "operand type");
+        }
+        break;
+      case Op::PairSelect:
+        if (instr.args.size() != 3 || instr.args[1]->ty != instr.ty ||
+            instr.args[2]->ty != instr.ty) {
+          fail(block, &instr, "operand type");
+        }
+        break;
+      case Op::Half:
       case Op::AddHalves:
         if (instr.args.size() != 1 || instr.args[0]->ty != pairOf(instr.ty)) {
           fail(block, &instr, "operand type");

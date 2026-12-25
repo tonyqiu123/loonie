@@ -63,7 +63,8 @@ class FastLoop {
   ir::Block* front() const { return front_; }  // the end of the conditions
   ir::Block* body() const { return body_; }
   ir::Block* exit() const { return exit_; }    // runs once, after the fast loop
-  ir::Instr* number(int64_t value);  // in front of the loop
+  ir::Instr* number(int64_t value) { return constant(ir::Ty::I64, value); }
+  ir::Instr* constant(ir::Ty ty, int64_t bits);  // in front of the loop
 
   // Unless this holds, everything is left to the old loop.
   void require(ir::Instr* condition);
@@ -80,8 +81,9 @@ class FastLoop {
   }
   static void setNext(ir::Instr* carried, ir::Instr* next) { carried->args.push_back(next); }
 
-  // Takes the values that the other phis have after the fast loop.
-  void end(const std::vector<ir::Instr*>& others);
+  // Takes the values that the other phis have after the fast loop. If `again` is there and true,
+  // they do not count, and the old loop does all rounds.
+  void end(std::vector<ir::Instr*> others, ir::Instr* again = nullptr);
 
  private:
   ir::Instr* findLast(const std::vector<IndexCheck>& checks);

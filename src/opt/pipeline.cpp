@@ -31,7 +31,12 @@ struct Pass {
   std::string name;
   void (*run)(ir::Function&) = nullptr;
   void (*runOnModule)(ir::Module&) = nullptr;
+  void (*runWithOptions)(ir::Function&, const PassOptions&) = nullptr;
 };
+
+void vectorize(ir::Function& function, const PassOptions& options) {
+  vectorizeLoops(function, options.comparesPairsOfInts);
+}
 
 // A pass can appear more than once: one pass often makes work for another.
 const std::vector<Pass> kPipeline = {
@@ -71,7 +76,7 @@ const std::vector<Pass> kPipeline = {
     {"if-conversion", convertBranches},
     {"simplify-cfg", simplifyCfg},
     // Last, so that no other pass has to know about pairs, or about sixteen bytes at once.
-    {"vector-loops", vectorizeLoops},
+    {.name = "vector-loops", .runWithOptions = vectorize},
     {"count-bytes", countBytes},
     {"float-pairs", pairFloats},
     {"dce", removeDeadInstructions},
@@ -100,6 +105,7 @@ void run(ir::Module& module, const PassOptions& options) {
     if (pass.runOnModule) pass.runOnModule(module);
     for (auto& function : module.functions) {
       if (pass.run) pass.run(*function);
+      if (pass.runWithOptions) pass.runWithOptions(*function, options);
     }
     finished(pass.name);
   };

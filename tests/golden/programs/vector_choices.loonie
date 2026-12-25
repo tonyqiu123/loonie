@@ -1,0 +1,152 @@
+// Compiled code does several rounds of these loops at once, although each round decides something.
+// Every length gets its turn, because the last rounds are left to the ordinary loop.
+fn largest(values: [int]) -> int {
+  let best = -9223372036854775807;
+  for value in values {
+    if value > best { best = value; }
+  }
+  return best;
+}
+fn smallest(values: [int], start: int) -> int {
+  let best = start;
+  for value in values {
+    if best >= value { best = value; }
+  }
+  return best;
+}
+// The first or the last of equal numbers. That matters for 0.0 and -0.0.
+fn first(values: [float], start: float) -> float {
+  let best = start;
+  for value in values {
+    if value > best { best = value; }
+  }
+  return best;
+}
+fn last(values: [float], start: float) -> float {
+  let best = start;
+  for value in values {
+    if value <= best { best = value; }
+  }
+  return best;
+}
+// Takes a NaN, and then the number after it.
+fn odd(values: [float], start: float) -> float {
+  let best = start;
+  for value in values {
+    if !(value <= best) { best = value; }
+  }
+  return best;
+}
+fn range(values: [float]) -> float {
+  let low = 1e300;
+  let high = -1e300;
+  for value in values {
+    low = min(low, value);
+    high = max(high, value);
+  }
+  return high - low;
+}
+fn between(values: [int], low: int, high: int) -> int {
+  let n = 0;
+  for value in values {
+    if value >= low && value < high { n += 1; }
+  }
+  return n;
+}
+fn balance(values: [int], limit: int, isOn: bool) -> int {
+  let total = 7;
+  let n = 0;
+  for value in values {
+    if value > limit {
+      total += value;
+      n += 1;
+    } else {
+      total -= limit;
+    }
+    if isOn { total += 3; }
+    if value == limit { n -= 1; }
+  }
+  return total * 31 + n;
+}
+fn above(values: [float], limit: float) -> int {
+  let n = 0;
+  for value in values {
+    if !(value < limit) { n += 1; }
+  }
+  return n;
+}
+fn clip(values: [float], low: float, high: float) {
+  for i in 0..len(values) { values[i] = max(low, min(high, values[i])); }
+}
+fn steps(values: [int]) -> [int] {
+  let out = [0; len(values)];
+  for i in 0..len(values) {
+    if values[i] < 0 { out[i] = -1; } else { out[i] = values[i] & 1; }
+  }
+  return out;
+}
+// Reads `weights` only where it has to, so that array may be shorter.
+fn weighted(values: [int], weights: [int]) -> int {
+  let total = 0;
+  for i in 0..len(values) {
+    if values[i] > 0 { total += weights[i]; }
+  }
+  return total;
+}
+
+let huge = 9223372036854775807;
+for n in 0..27 {
+  let ints: [int] = [];
+  let floats: [float] = [];
+  for i in 0..n {
+    push(ints, i * 7919 % 101 - 50);
+    push(floats, float(i * 7919 % 101) / 4.0 - 12.0);
+  }
+  print(n, largest(ints), smallest(ints, 60), smallest(ints, -60), between(ints, -20, 30));
+  print(first(floats, -100.0), last(floats, 100.0), odd(floats, 0.0), range(floats));
+  print(balance(ints, 3, true), balance(ints, -7, false), above(floats, 1.5));
+  print(ints.largest(), floats.smallest(), weighted(ints, ints));
+  clip(floats, -2.5, 8.0);
+  print(steps(ints), floats);
+}
+
+// The best number at each place, and numbers whose difference does not fit.
+for at in 0..19 {
+  let ints = [-huge; 19];
+  ints[at] = huge;
+  let lows = [huge; 19];
+  lows[at] = -huge - 1;
+  print(largest(ints), smallest(lows, huge), between(lows, -huge - 1, 0), between(ints, 0, huge));
+}
+
+// NaN at each place, and as the first value.
+let nan = 0.0 / 0.0;
+for at in 0..19 {
+  let floats = [1.5; 19];
+  floats[at] = nan;
+  if at > 0 { floats[at - 1] = 3.0; }
+  if at < 18 { floats[at + 1] = -3.0; }
+  print(first(floats, 0.0), last(floats, 2.0), odd(floats, 0.0), above(floats, 1.5));
+  print(range(floats), first(floats, nan), last(floats, nan));
+  clip(floats, -1.0, 2.0);
+  print(floats);
+}
+
+// Zeros with and without a sign.
+for at in 0..19 {
+  let zeros = [-0.0; 19];
+  zeros[at] = 0.0;
+  if at % 3 == 0 {
+    zeros[0] = -1.0;
+    zeros[1] = -2.0;
+  }
+  print(first(zeros, -5.0), first(zeros, 0.0), first(zeros, -0.0));
+  print(last([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.0, 0.0], 1.0), last(zeros, 0.0));
+  clip(zeros, 0.0, 1.0);
+  print(zeros);
+}
+
+// The rounds behind the end of `weights` do not need it.
+let values = [1; 30];
+for i in 13..30 { values[i] = -i; }
+print(weighted(values, [5; 13]));

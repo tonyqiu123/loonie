@@ -598,18 +598,22 @@ class Generator:
                 f"{loop} print({total}); }}")
 
     def change_numbers(self):
-        """Loops over arrays of floats or ints, of which compiled code does four rounds at once. Some
+        """Loops over arrays of floats or ints, of which compiled code does several rounds at once.
+        They calculate, add up, count, and look for the best number, some only under a condition. Some
         of the arrays are the same one, some indexes are shifted, and some arrays end too early."""
         r = self.rng
         type_ = r.choice(["float", "int"])
         numbers, operators, few = {
-            "float": (["1.5", "-2.0", "0.0", "3.25", "1e300", "0.1", "7.0"], "+-*/", ["0.5", "-3.0"]),
+            "float": (["1.5", "-2.0", "0.0", "-0.0", "3.25", "1e300", "0.1", "7.0", "0.0 / 0.0"],
+                      "+-*/", ["0.5", "-3.0"]),
             "int": (["1", "-2", "0", "3", "9223372036854775807", "255", "-70000"], "+-+-&|^*", ["5", "-3"]),
         }[type_]
         names = [self.fresh("v") for _ in range(3)]
         sums = [self.fresh("n") for _ in range(2)]
+        best, count = self.fresh("b"), self.fresh("k")
         i, m, t = (self.fresh(kind) for kind in "imt")
-        size, shifts, locals_ = r.randint(0, 14), [0], []
+        size = r.choice([r.randint(0, 14), r.randint(7, 11), r.randint(15, 35)])
+        shifts, locals_ = [0], []
 
         def item():
             if r.random() < 0.08:
@@ -631,13 +635,47 @@ class Generator:
                 return r.choice([f"-{value(depth - 1)}", f"{name}({value(depth - 1)})"])
             return f"({value(depth - 1)} {r.choice(operators)} {value(depth - 1)})"
 
+        def test():
+            sign = r.choice(["<", "<=", ">", ">=", "==", "!="])
+            one = f"{value(1)} {sign} {r.choice([m, few[1], item()])}"
+            if r.random() < 0.3:
+                one += f" {r.choice(['&&', '||'])} {item()} {r.choice('<>')} {r.choice(numbers)}"
+            return f"!({one})" if r.random() < 0.15 else one
+
+        def add():
+            if r.random() < 0.4:
+                return f"{count} {r.choice(['+=', '+=', '-='])} {r.choice(['1', '1', '1', '3'])};"
+            return f"{r.choice(sums)} {r.choice(['+=', '+=', '+=', '-='])} {value(1)};"
+
+        better = r.choice([">", "<", ">=", "<="])  # nearly always the same one in all of the loop
+
+        def compete():
+            number, sign = value(r.choice([0, 0, 1])), better if r.random() < 0.95 else r.choice("<>")
+            other = {">": "<", "<": ">", ">=": "<=", "<=": ">="}[sign]
+            both = r.choice([f"{best}, {number}", f"{number}, {best}"])
+            return r.choice([
+                f"if {number} {sign} {best} {{ {best} = {number}; }}",
+                f"if {best} {other} {number} {{ {best} = {number}; }}",
+                f"if !({number} {sign} {best}) {{ {best} = {number}; }}",
+                f"{best} = {'max' if '>' in sign else 'min'}({both});"])
+
         steps = []
         for _ in range(r.randint(1, 3)):
-            if r.random() < 0.2:
+            kind = r.random()
+            if kind < 0.15:
                 steps.append(f"let {t}{len(steps)} = {value(2)};")
                 locals_.append(f"{t}{len(steps) - 1}")
-            elif r.random() < 0.4:
-                steps.append(f"{r.choice(sums)} {r.choice(['+=', '+=', '+=', '-='])} {value(2)};")
+            elif kind < 0.35:
+                steps.append(add())
+            elif kind < 0.5:
+                rest = f" else {{ {add()} }}" if r.random() < 0.3 else ""
+                steps.append(f"if {test()} {{ {add()} }}{rest}")
+            elif kind < 0.7:
+                steps.append(compete())
+            elif kind < 0.8:
+                steps.append(f"{item()} = {r.choice(['max', 'min'])}({value(1)}, {value(1)});")
+            elif kind < 0.85:
+                steps.append(f"if {test()} {{ {item()} = {value(1)}; }}")
             else:
                 steps.append(f"{item()} {r.choice(['=', '=', '+=', '*='])} {value(2)};")
         low, high = -min(shifts), f"{size} - {max(shifts)}" if max(shifts) else str(size)
@@ -648,10 +686,11 @@ class Generator:
             items = ", ".join(r.choice(numbers)
                               for _ in range(max(0, size + r.choice([0, 0, 0, 0, 0, 0, 1, 3, -1]))))
             arrays.append(f"let {name}: [{type_}] = {names[0] if arrays and r.random() < 0.2 else f'[{items}]'};")
-        starts = " ".join(f"let {name} = {r.choice(numbers)};" for name in sums)
+        starts = " ".join(f"let {name} = {r.choice(numbers)};" for name in [*sums, best])
+        starts += f" let {count} = 0;"
         return (f"{{ let {m} = {r.choice([*few, self.expr(type_, 1)])}; {' '.join(arrays)} {starts} "
                 f"for {i} in {low}..{high} {{ {' '.join(steps)} }} "
-                f"print({', '.join(names + sums)}); }}")
+                f"print({', '.join([*names, *sums, best, count])}); }}")
 
     def count_bytes(self):
         """Loops that count characters or bools, of which compiled code does sixteen rounds at once.

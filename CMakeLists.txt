@@ -67,7 +67,8 @@ add_library(loonie_core STATIC
   src/native/debug.cpp src/native/debug_types.cpp src/native/dwarf.cpp src/native/early_exit.cpp
   src/native/emit.cpp src/native/emitter.cpp src/native/intervals.cpp src/native/mir.cpp
   src/native/regalloc.cpp src/native/select.cpp src/native/x64.cpp
-  src/opt/cfg.cpp src/opt/checks.cpp src/opt/counts.cpp src/opt/dce.cpp src/opt/equality.cpp
+  src/opt/candidate.cpp src/opt/cfg.cpp src/opt/checks.cpp src/opt/counts.cpp src/opt/dce.cpp
+  src/opt/equality.cpp
   src/opt/evaluate.cpp src/opt/facts.cpp src/opt/fast_loop.cpp
   src/opt/gvn.cpp src/opt/inline.cpp src/opt/licm.cpp src/opt/mem2reg.cpp
   src/opt/memory.cpp src/opt/pipeline.cpp src/opt/recursion.cpp src/opt/rewrite.cpp

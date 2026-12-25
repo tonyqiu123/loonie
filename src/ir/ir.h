@@ -76,6 +76,14 @@ enum Trait : unsigned {
   X(Pair, "pair", kPure) /* two floats in one register */                       \
   X(Half, "half", kPure) /* of a pair; imm: 0 or 1 */                           \
   X(AddHalves, "add_halves", kPure)                                             \
+  /* Compares each half of two pairs. A half of the result has all bits set for yes, or */ \
+  /* none. Only some processors can do that with ints, see opt::PassOptions */  \
+  X(PairLt, "pair.lt", kPure)                                                   \
+  X(PairLe, "pair.le", kPure)                                                   \
+  X(PairEq, "pair.eq", kPure)                                                   \
+  X(PairSelect, "pair.select", kPure) /* such a result; the pairs for yes and no */ \
+  X(PairMax, "pair.max", kPure) /* a > b ? a : b in each half, so b if one is NaN */ \
+  X(PairMin, "pair.min", kPure) /* a < b ? a : b */                             \
   /* Sixteen bytes at once. A comparison gives 255 for yes and 0 for no */      \
   X(BytesGet, "bytes.get", kRead) /* string or array, its data, first index */  \
   X(BytesOf, "bytes.of", kPure) /* int; its lowest byte sixteen times */        \

@@ -69,8 +69,8 @@ Instr* FastLoop::emit(Block* block, Op op, Ty ty, std::vector<Instr*> args, cons
   return instr;
 }
 
-Instr* FastLoop::number(int64_t value) {
-  return function_.append(front_, Op::Const, Ty::I64, {}, value);
+Instr* FastLoop::constant(Ty ty, int64_t bits) {
+  return function_.append(front_, Op::Const, ty, {}, bits);
 }
 
 void FastLoop::require(Instr* condition) {
@@ -120,7 +120,7 @@ void FastLoop::begin(int64_t rounds, const std::vector<IndexCheck>& checks) {
   counter_ = emit(body_, Op::Phi, Ty::I64, {loop_.start}, *loop_.counter);
 }
 
-void FastLoop::end(const std::vector<Instr*>& others) {
+void FastLoop::end(std::vector<Instr*> others, Instr* again) {
   const Instr& at = *loop_.counter;
   Instr* step = number(rounds_);
   emit(front_, Op::Jump, Ty::Void, {}, at);
@@ -133,12 +133,16 @@ void FastLoop::end(const std::vector<Instr*>& others) {
   connect(body_, body_);
   connect(body_, exit_);
 
+  others.insert(others.begin(), next);
+  for (size_t i = 0; again && i < others.size(); ++i) {
+    others[i] = emit(exit_, Op::Select, others[i]->ty, {again, starts_[i], others[i]}, at);
+  }
   emit(exit_, Op::Jump, Ty::Void, {}, at);
   connect(exit_, joined_);
   emit(joined_, Op::Jump, Ty::Void, {}, at);
   connect(joined_, loop_.header);
   for (size_t i = 0; i < old_.size(); ++i) {
-    inJoined_[i]->args.push_back(i == 0 ? next : others[i - 1]);
+    inJoined_[i]->args.push_back(others[i]);
     old_[i]->args.push_back(inJoined_[i]);
   }
 }

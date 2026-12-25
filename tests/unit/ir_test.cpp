@@ -25,13 +25,14 @@ struct Compiled {
   Session session{{}, std::cout};
   std::unique_ptr<ir::Module> module;
 
-  explicit Compiled(const std::string& text)
-      : module(native::compileToIr(session, session.add("test", text), {})) {}
+  explicit Compiled(const std::string& text, const native::BuildOptions& options = {})
+      : module(native::compileToIr(session, session.add("test", text), options)) {}
 };
 
 // Stands in for tests of one function: its dump after all passes.
-std::string dumpOf(const std::string& text, const std::string& name) {
-  Compiled compiled(text);
+std::string dumpOf(const std::string& text, const std::string& name,
+                   const native::BuildOptions& options = {}) {
+  Compiled compiled(text, options);
   for (const auto& function : compiled.module->functions) {
     if (function->name != name) continue;
     std::string out;
@@ -256,8 +257,9 @@ TEST(sccp_leaves_checks_that_fail) {
 
 namespace {
 // The function f before it gets real registers.
-native::MFunction selected(const std::string& text, const native::Target& target) {
-  Compiled compiled(text);
+native::MFunction selected(const std::string& text, const native::Target& target,
+                           const native::BuildOptions& options = {}) {
+  Compiled compiled(text, options);
   for (const auto& function : compiled.module->functions) {
     if (function->name != "f") continue;
     native::MFunction out = native::select(*function, target);
@@ -415,9 +417,12 @@ TEST(checks_that_have_to_stay) {
 }
 
 namespace {
+// A second version of the loop would have more of everything.
+const native::BuildOptions kNoVectors{.passes = {.disabled = {"vector-loops"}}};
+
 int selectsIn(const std::string& body) {
   std::string dump = dumpOf("fn f(xs: [int], x: int, y: int) -> int { let r = x; " + body +
-                            " return r; } for i in 0..9 { print(f([i], i, i)); }", "f");
+                            " return r; } for i in 0..9 { print(f([i], i, i)); }", "f", kNoVectors);
   int count = 0;
   for (size_t at = 0; (at = dump.find("= select ", at)) != dump.npos; ++at) ++count;
   return count;
@@ -789,7 +794,7 @@ TEST(layout_counting_takes_one_instruction) {
   auto count = [](const std::string& body, const native::Target& target, MOp op) {
     native::MFunction f = selected("fn f(xs: [int], x: int) -> int { let r = 0;"
                                    " for v in xs { " + body + " } return r; }"
-                                   " print(f([1], 2)); print(f([2], 1));", target);
+                                   " print(f([1], 2)); print(f([2], 1));", target, kNoVectors);
     size_t out = 0;
     for (const auto& block : f.blocks) out += countOf(block, op);
     return out;
@@ -992,6 +997,44 @@ TEST(vectors_work_on_ints_and_add_them_up) {
            "for i in 0..n { a += i; }"}) {
     CHECK_EQ(work(loop), "0 loads, 0 sums");
   }
+}
+
+TEST(vectors_find_the_best_and_choose) {
+  auto work = [](const std::string& loop, bool comparesInts = true) {
+    native::BuildOptions options;
+    options.passes.comparesPairsOfInts = comparesInts;
+    std::string dump = dumpOf(
+        "fn f(x: [int], y: [float], n: int, k: int, z: float) -> string { let a = 0; let b = 0; "
+        "let u = z; let v = z; " + loop + " return f\"{a} {b} {u} {v}\"; }", "f", options);
+    std::string found;
+    for (const char* op : {"max", "min", "select", "lt", "le", "eq"}) {
+      int n = 0;
+      std::string text = std::format("= pair.{} ", op);
+      for (size_t at = 0; (at = dump.find(text, at)) != std::string::npos; ++at) ++n;
+      if (n > 0) found += std::format("{}{} {}", found.empty() ? "" : ", ", n, op);
+    }
+    return found;
+  };
+  // Four in the loop, and three behind it.
+  CHECK_EQ(work("for i in x { if i > a { a = i; } }"), "7 max");
+  CHECK_EQ(work("for i in x { a = min(i, a); }"), "7 min");
+  CHECK_EQ(work("for i in y { u = min(u, i); v = max(v, i); }"), "7 max, 7 min");
+  CHECK_EQ(work("for i in y { if !(i <= u) { u = i; } }"), "");  // takes a NaN
+  CHECK_EQ(work("for i in x { if i > a { a = i; b += 1; } }"), "");
+  CHECK_EQ(work("for i in x { if i > a { a = i; } if i < a { a = i; } }"), "");
+  CHECK_EQ(work("for i in 0..len(y) { if y[i] > u { u = y[i]; } y[i] = 0.0; }"), "");
+
+  CHECK_EQ(work("for i in x { if i > k { a += 1; } }"), "4 lt");
+  CHECK_EQ(work("for i in x { if i >= k { a += i; } else { b += 1; } }"), "4 le");
+  CHECK_EQ(work("for i in x { if i >= k && i < n { a += i; } }"), "4 lt, 4 le");
+  CHECK_EQ(work("for i in x { if i >= k && i < n { a += i; } else { b += 1; } }"), "");  // jumps
+  CHECK_EQ(work("for i in y { if i == z { a += 1; } }"), "4 eq");
+  CHECK_EQ(work("for i in 0..len(y) { y[i] = max(y[i], z); }"), "2 select, 2 lt");
+  CHECK_EQ(work("for i in 0..len(y) { if y[i] < z { y[i] = z; } }"), "");  // not every round writes
+  // Without such an instruction for ints, only floats.
+  CHECK_EQ(work("for i in x { if i > a { a = i; } }", false), "");
+  CHECK_EQ(work("for i in x { if i > k { a += 1; } }", false), "");
+  CHECK_EQ(work("for i in y { if i > z { a += 1; } }", false), "4 lt");
 }
 
 TEST(equal_counters_become_one) {

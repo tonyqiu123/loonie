@@ -719,7 +719,7 @@ opened, and the error waits until compiled code goes on.
 
 **43. How can a stack trace name a function that was inlined?**
 Every instruction remembers the call that it was copied in for, and calls inside of calls
-form a chain ([`struct InlineSite` src/ir/ir.h:203](../src/ir/ir.h#L203)). The table in the
+form a chain ([`struct InlineSite` src/ir/ir.h:211](../src/ir/ir.h#L211)). The table in the
 program has these chains, and the trace prints one line for each link. So the trace is the
 same with and without optimizations, and the tests compare that.
 
@@ -799,7 +799,7 @@ before, only more slowly.
 **47. When is it better to compute both sides of an `if`?**
 When both are cheap, cannot fail, and the processor cannot guess which one it will be. A
 wrong guess costs more than ten instructions. A binary search takes about half the time this
-way ([`isRarelyTaken` src/opt/selects.cpp:110](../src/opt/selects.cpp#L110) has the exception).
+way ([`isRarelyTaken` src/opt/selects.cpp:116](../src/opt/selects.cpp#L116) has the exception).
 "The largest so far" is guessed right nearly always, and with a select every round has to wait
 for the one before it. That made it twice as slow, so it keeps its branch.
 
@@ -818,14 +818,14 @@ one register, and the loop can work on two such pairs at a time. The hard parts 
 and the end. Before the loop starts, the length of each array already tells how far every index
 is fine. So a fast loop without any checks goes that far, four rounds at a time, and the old
 loop does the rest, always at least one round ([`class Candidate`
-src/opt/vectors.cpp:72](../src/opt/vectors.cpp#L72)). If an index is out of range, the old loop
+src/opt/candidate.h:41](../src/opt/candidate.h#L41)). If an index is out of range, the old loop
 gets there and reports it, with the same text and the same place as before.
 
 In C, `x` and `y` could overlap by one item, and clang has to compare addresses. Loonie's arrays
 are the same one or have nothing in common. If all of them are read and written at the same
 index, even the same array twice is fine. Only for something like `y[i] = x[i - 1]` one
 comparison in front is needed ([`findOverlaps`
-src/opt/vectors.cpp:202](../src/opt/vectors.cpp#L202)).
+src/opt/candidate.cpp:280](../src/opt/candidate.cpp#L280)).
 A sum of floats stays as it is: adding them in another order gives another result. Ints wrap
 around, so for them every order gives the same sum. Such a loop does eight rounds at a time, with
 four totals that come together at the end, because each addition to a total has to wait for the

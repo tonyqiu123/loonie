@@ -1,0 +1,10 @@
+57
+runtime error: index 33 is out of range for an array of length 20
+ --> vector_choice.loonie:5:40
+  |
+5 |     if values[i] > 0 { total += weights[i]; }
+  |                                        ^
+stack trace, most recent call first:
+  at weighted (vector_choice.loonie:5:40)
+  at script (vector_choice.loonie:13:7)
+exit code 70

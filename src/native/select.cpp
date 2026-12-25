@@ -227,7 +227,9 @@ class Selector {
 
   // --- Values ---
 
-  Reg newRegister(Ty ty) { return out_.newRegister(ty == Ty::F64, ty == Ty::Ref); }
+  Reg newRegister(Ty ty) {
+    return out_.newRegister(ty == Ty::F64, ty == Ty::Ref, ir::isPair(ty) || ty == Ty::Bytes);
+  }
 
   // The register that an instruction writes. Uses can come first, in phis.
   Reg define(const Instr* instr) {
@@ -236,9 +238,7 @@ class Selector {
       // The collector has no business with objects in the data section.
       bool isConstant = instr->op == Op::String || instr->op == Op::ByteString ||
                         instr->op == Op::StaticClosure || instr->op == Op::EmptyVariant;
-      bool isRef = instr->ty == Ty::Ref && !isConstant;
-      bool isPair = ir::isPair(instr->ty) || instr->ty == Ty::Bytes;
-      found->second = out_.newRegister(instr->ty == Ty::F64, isRef, isPair);
+      found->second = isConstant ? out_.newRegister(false, false) : newRegister(instr->ty);
     }
     return found->second;
   }
@@ -498,6 +498,13 @@ class Selector {
     emit({.op = op, .def = define(&instr), .a = a, .isPair = ir::isPair(instr.ty)});
   }
 
+  // Comparisons of both halves, with the condition for ints or that for floats.
+  void pairs(MOp op, const Instr& instr, Cond ofInts, Cond ofFloats) {
+    Cond cond = instr.args[0]->ty == Ty::I64x2 ? ofInts : ofFloats;
+    Reg a = reg(instr.args[0]), b = reg(instr.args[1]);
+    emit({.op = op, .def = define(&instr), .a = a, .b = b, .isPair = true, .cond = cond});
+  }
+
   void guard(const Instr& instr, Reg a, Cond cond, Reg b, int64_t imm, Fn fail,
              int64_t failArgument = 0) {
     emit({.op = MOp::Guard, .a = a, .b = b, .imm = imm, .cond = cond, .fail = fail,
@@ -558,8 +565,30 @@ class Selector {
       case Op::FNeg: return unary(MOp::FNeg, instr);
       case Op::FSqrt: return unary(MOp::FSqrt, instr);
       case Op::Pair: return binary(MOp::Pair, instr);
-      case Op::Half: return unary(instr.imm == 0 ? MOp::Move : MOp::SecondHalf, instr);
+      case Op::Half: {
+        MOp first = instr.ty == Ty::F64 ? MOp::Move : MOp::FloatBits;
+        return unary(instr.imm == 0 ? first : MOp::SecondHalf, instr);
+      }
       case Op::AddHalves: return unary(MOp::AddHalves, instr);
+      case Op::PairLt: return pairs(MOp::PairCompare, instr, Cond::Less, Cond::FLess);
+      case Op::PairLe: return pairs(MOp::PairCompare, instr, Cond::LessEqual, Cond::FLessEqual);
+      case Op::PairEq: return pairs(MOp::PairCompare, instr, Cond::Equal, Cond::FEqual);
+      case Op::PairMax: return pairs(MOp::PairMax, instr, Cond::Less, Cond::FLess);
+      case Op::PairMin: return pairs(MOp::PairMin, instr, Cond::Less, Cond::FLess);
+      case Op::PairSelect: {
+        Reg mask = reg(instr.args[0]), yes = reg(instr.args[1]), no = reg(instr.args[2]);
+        if (target_.arch == Target::Arch::Arm64) {
+          emit({.op = MOp::PairSelect, .def = define(&instr), .a = mask, .b = yes, .c = no,
+                .isPair = true});
+          return;
+        }
+        // Flips the bits of `no` that are different in `yes`, but only where the mask is set.
+        Reg change = newRegister(instr.ty), flips = newRegister(instr.ty);
+        emit({.op = MOp::Xor, .def = change, .a = yes, .b = no, .isPair = true});
+        emit({.op = MOp::And, .def = flips, .a = change, .b = mask, .isPair = true});
+        emit({.op = MOp::Xor, .def = define(&instr), .a = flips, .b = no, .isPair = true});
+        return;
+      }
       case Op::BytesGet: {
         MInstr out{.op = MOp::LoadBytes, .def = define(&instr)};
         item(out, instr);

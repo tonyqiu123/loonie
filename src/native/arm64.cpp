@@ -20,9 +20,9 @@ Target makeArm64(Target::System system) {
   Target target{.arch = Target::Arch::Arm64, .system = system};
   for (Reg reg = 0; reg <= 13; ++reg) target.allocatable.push_back(reg);
   for (Reg reg = 19; reg <= 28; ++reg) target.allocatable.push_back(reg);
-  // d8 to d15 are kept by callees, the others are not. d30 and d31 are scratch.
+  // d8 to d15 are kept by callees, the others are not. d29 to d31 are scratch.
   for (Reg reg = 0; reg <= 7; ++reg) target.allocatable.push_back(kFirstFloat + reg);
-  for (Reg reg = 16; reg <= 29; ++reg) target.allocatable.push_back(kFirstFloat + reg);
+  for (Reg reg = 16; reg <= 28; ++reg) target.allocatable.push_back(kFirstFloat + reg);
   for (Reg reg = 8; reg <= 15; ++reg) target.allocatable.push_back(kFirstFloat + reg);
   for (Reg reg = 0; reg <= 7; ++reg) {
     target.intArgs.push_back(reg);
@@ -36,7 +36,8 @@ Target makeArm64(Target::System system) {
   }
   target.closure = 9;
   target.scratch = {16, 17, 15};
-  target.floatScratch = {kFirstFloat + 30, kFloatHelper};
+  target.floatScratch = {kFirstFloat + 30, kFirstFloat + 29, kFloatHelper};
+  target.comparesPairsOfInts = true;
   return target;
 }
 
@@ -219,6 +220,37 @@ class Arm64Emitter : public Emitter {
     line("fmov {}, {}", name(instr.def), name(kFloatHelper));
   }
 
+  // Sets all bits of each half where `cond` holds for a and b.
+  void comparePairs(Cond cond, Reg def, Reg a, Reg b) {
+    std::string_view op;
+    switch (cond) {
+      case Cond::Less: op = "cmgt"; break;  // b > a
+      case Cond::LessEqual: op = "cmge"; break;
+      case Cond::Equal: op = "cmeq"; break;
+      case Cond::FLess: op = "fcmgt"; break;
+      case Cond::FLessEqual: op = "fcmge"; break;
+      case Cond::FEqual: op = "fcmeq"; break;
+      default: throw std::logic_error("no comparison of pairs");
+    }
+    line("{} {}, {}, {}", op, pairName(def), pairName(b), pairName(a));
+  }
+
+  // def = yes where the bits of `mask` are set, else no. Each of the three instructions overwrites
+  // another operand.
+  void selectPairs(Reg def, Reg mask, Reg yes, Reg no) {
+    if (def == no) return bytes("bit", def, yes, mask);
+    if (def == yes) return bytes("bif", def, no, mask);
+    if (def != mask) bytes("mov", def, mask);
+    bytes("bsl", def, yes, no);
+  }
+
+  // Not fmaxnm, because that one never gives a NaN.
+  void bestOfPairs(const MInstr& instr) {
+    bool isMax = instr.op == MOp::PairMax;
+    comparePairs(instr.cond, kFloatHelper, isMax ? instr.b : instr.a, isMax ? instr.a : instr.b);
+    selectPairs(instr.def, kFloatHelper, instr.a, instr.b);
+  }
+
   // Sixteen bytes at a time.
   void bytes(std::string_view op, Reg def, Reg a, Reg b = kNoReg) {
     auto text = [](Reg reg) { return std::format("v{}.16b", reg - kFirstFloat); };
@@ -327,6 +359,10 @@ class Arm64Emitter : public Emitter {
       case MOp::SecondHalf:
         return line("mov {}, v{}.d[1]", name(instr.def), instr.a - kFirstFloat);
       case MOp::AddHalves: return addHalves(instr);
+      case MOp::PairCompare: return comparePairs(instr.cond, instr.def, instr.a, instr.b);
+      case MOp::PairMax:
+      case MOp::PairMin: return bestOfPairs(instr);
+      case MOp::PairSelect: return selectPairs(instr.def, instr.a, instr.b, instr.c);
       case MOp::LoadBytes:
         return line("ldr q{}, [{}, {}]", instr.def - kFirstFloat, name(instr.a), second(instr));
       case MOp::BytesOf: return line("dup v{}.16b, w{}", instr.def - kFirstFloat, instr.a);

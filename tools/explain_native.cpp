@@ -152,6 +152,7 @@ std::string_view passNote(std::string_view pass) {
 
 void addNativeStages(Stage& ir, Stage& assembly, const Source& source) {
   native::BuildOptions options;
+  options.passes.comparesPairsOfInts = false;  // the IR is for both processors below
   std::string before;
   options.passes.observer = [&](std::string_view pass, const ir::Module& module) {
     std::string after = ir::dump(module);

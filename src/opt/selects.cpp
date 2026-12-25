@@ -38,46 +38,20 @@ bool isCheap(const Instr& instr) {
   }
 }
 
-// Whether `block` lies between `from` and one other block, and does only cheap work.
+// Whether `block` lies between `from` and one other block.
 bool isDetour(const Block& block, const Block& from) {
-  if (block.preds.size() != 1 || block.preds[0] != &from || block.succs.size() != 1) return false;
-  return std::all_of(block.instrs.begin(), block.instrs.end() - 1,
-                     [](const Instr* instr) { return isCheap(*instr); });
+  return block.preds.size() == 1 && block.preds[0] == &from && block.succs.size() == 1;
+}
+
+bool doesCheapWork(const Block* block) {
+  return !block || std::all_of(block->instrs.begin(), block->instrs.end() - 1,
+                               [](const Instr* instr) { return isCheap(*instr); });
 }
 
 int workOf(const Block& block) {
   return static_cast<int>(std::ranges::count_if(block.instrs, [](const Instr* instr) {
     return !instr->isConst() && !instr->has(ir::kTerminator);
   }));
-}
-
-// A branch whose ways meet in `after`. Each way is a detour, or leads there directly.
-struct Choice {
-  Block* after = nullptr;
-  Block* detours[2] = {};  // if the condition is true, and if it is false; or null
-};
-
-Choice findChoice(const Block& block) {
-  if (block.terminator()->op != Op::Branch) return {};
-  Block* ways[2] = {block.succs[0], block.succs[1]};
-  bool isLong[2] = {isDetour(*ways[0], block), isDetour(*ways[1], block)};
-  Choice choice;
-  for (int way : {0, 1}) {
-    if (!isLong[way]) continue;
-    Block* end = ways[way]->succs[0];
-    if (end == ways[1 - way]) {
-      choice.detours[way] = ways[way];
-    } else if (isLong[1 - way] && end == ways[1 - way]->succs[0]) {
-      choice.detours[0] = ways[0];
-      choice.detours[1] = ways[1];
-    } else {
-      continue;
-    }
-    choice.after = end;
-    break;
-  }
-  if (choice.after == &block) return {};
-  return choice;
 }
 
 using Values = std::unordered_set<const Instr*>;
@@ -117,7 +91,7 @@ bool isRarelyTaken(const Instr& condition, const Instr& phi, const Instr* yes, c
 
 bool convert(ir::Function& function, Block& block, const Values& carried) {
   Choice choice = findChoice(block);
-  if (!choice.after) return false;
+  if (!choice.after || !std::ranges::all_of(choice.detours, doesCheapWork)) return false;
   std::vector<Block*>& preds = choice.after->preds;
   // The operands that the phis have for the two ways.
   size_t edges[2];
@@ -173,6 +147,29 @@ bool convert(ir::Function& function, Block& block, const Values& carried) {
 }
 
 }  // namespace
+
+Choice findChoice(const Block& block) {
+  if (block.terminator()->op != Op::Branch) return {};
+  Block* ways[2] = {block.succs[0], block.succs[1]};
+  bool isLong[2] = {isDetour(*ways[0], block), isDetour(*ways[1], block)};
+  Choice choice;
+  for (int way : {0, 1}) {
+    if (!isLong[way]) continue;
+    Block* end = ways[way]->succs[0];
+    if (end == ways[1 - way]) {
+      choice.detours[way] = ways[way];
+    } else if (isLong[1 - way] && end == ways[1 - way]->succs[0]) {
+      choice.detours[0] = ways[0];
+      choice.detours[1] = ways[1];
+    } else {
+      continue;
+    }
+    choice.after = end;
+    break;
+  }
+  if (choice.after == &block) return {};
+  return choice;
+}
 
 void convertBranches(ir::Function& function) {
   Values carried = findCarried(function);
