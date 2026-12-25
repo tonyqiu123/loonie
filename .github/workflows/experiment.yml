@@ -20,7 +20,7 @@ jobs:
         with: { fetch-depth: 0 }
       - run: |
           sudo apt-get update -q; sudo apt-get install -qy strace
-          for v in settled:01afc61 pushes:5e773a7 lengths:5e773a7 room:5e773a7; do
+          for v in settled:1c67c3a pushes:033303d lengths:033303d room:033303d; do
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
           done
