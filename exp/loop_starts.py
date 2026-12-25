@@ -16,12 +16,13 @@ def run(command):
     return (usage.ru_utime + usage.ru_stime) * 1000, out
 for name in names:
     text = subprocess.run([f"{version}/build/loonie", "--dump-asm", f"exp/{name}.loonie"], capture_output=True, text=True, check=True).stdout
-    loops = placed.place(text, "few")[1]
+    loops = [(start % 64, length, len(codes)) for start, length, codes in placed.measure(text)]
     commands = {}
     for k in range(min(len(loops), 5)):
         for start in range(0, 64, 4):
-            code, where, _ = placed.place(text, "few", (k, f"at{start}"))
-            assert where[k][0] == start, (name, k, start, where)
+            code = placed.place(text, "few", (k, f"at{start}"))
+            where = placed.measure(code)[k][0] % 64
+            assert where == start, (name, k, start, where)
             file = f"{name}-start-{k}-{start}"
             pathlib.Path(file + ".s").write_text(code)
             subprocess.run([word.format(assembly=file + ".s", output=file) for word in link], check=True)

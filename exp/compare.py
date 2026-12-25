@@ -70,7 +70,7 @@ for name, (source, arguments) in programs.items():
         for place in PLACES:
             file = f"{name}-{version}-{place}"
             code = FUNCTION.sub(f"  .p2align 6\n  .space {place}\n" if place else "  .p2align 6\n", text)
-            if "@" in version: code = placed.place(code, version.partition("@")[2])[0]
+            if "@" in version: code = placed.place(code, version.partition("@")[2])
             open(file + ".s", "w").write(code)
             link(version, file)
             commands[version, place] = ["./" + file, *arguments]

@@ -3,7 +3,7 @@ code lies beyond its cache line, or on where the stack starts? Usage: far_places
 import importlib.util, json, os, pathlib, re, statistics, subprocess, sys
 program, versions = sys.argv[1], sys.argv[2:]
 FUNCTION = re.compile(r"^  \.p2align 6\n(?=_?loonie_fn_)", re.M)
-CODE = [64 * i for i in range(24)]            # bytes in front of the first function only
+CODE = [128 * i for i in range(34)]           # bytes in front of the first function only
 STACK = [16 * i for i in range(16)]           # bytes more in the environment
 def run(command, stack):
     child = subprocess.Popen(command, stdout=subprocess.PIPE, env={"PATH": "/usr/bin", "PAD": "x" * (1 + stack)})
