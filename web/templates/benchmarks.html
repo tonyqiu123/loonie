@@ -2,6 +2,7 @@
 <h1>How fast it is, and where it loses</h1>
 <p>Eight small programs, each written the same way in every language, on the same input. All versions have to print the same digits. Loonie native is what <code>loonie build</code> makes. Loonie VM is the bytecode machine, the one that also runs in the playground.</p>
 <p>{{verdict}}</p>
+<p>The charts and tables are from v0.7.0. v0.7.1 repairs crashes and compiles these eight programs to <a href="https://github.com/tonyqiu123/loonie/actions/runs/51787738706">the same machine code</a>.</p>
 <p>These are two machines. Others give other numbers, even two of the same model. The worst value of v0.7.0 on any machine until 2026-12-25 is 1.29 times clang -O2, for <code>matrix</code> on an <a href="https://github.com/tonyqiu123/loonie/actions/runs/51758195999">Intel Xeon 8573C</a>. Another machine of that model gave 1.09, in <a href="https://github.com/tonyqiu123/loonie/actions/runs/51753351561">a run with 11 machines</a>.</p>
 
 {{charts}}

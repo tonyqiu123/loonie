@@ -196,7 +196,8 @@ machine and as machine code, with and without optimizations, with a garbage coll
 before every allocation, and with few registers. All runs have to print the same. CI does this
 for every push on Linux with GCC and Clang, on x86-64 and arm64, and before every release on
 macOS, each time also under AddressSanitizer and UBSan. Before a release, random programs also do
-the same for half an hour on x86-64 and arm64.
+the same for half an hour on x86-64 and arm64, and the test programs run once more with the
+compiler from the archives that people download.
 
 ```
 ctest --test-dir build -j4
