@@ -874,6 +874,43 @@ class Generator:
                 f"if len({new}) > 0 {{ print({new}[0], {new}[len({new}) / 2], "
                 f"{new}[len({new}) - 1]); }} }} print({total}); }}{later}")
 
+    def peaks(self):
+        """Needs much memory, drops it, needs little for a while, and grows again. The free pages go
+        back to the system meanwhile, and an array that is still alive may lose none of its items.
+        A page that went back too early would be full of zeros, so no item is one."""
+        r = self.rng
+        alive, big, new, total = (self.fresh(prefix) for prefix in ("v", "v", "v", "v"))
+        wave, i, j = (self.fresh("i") for _ in range(3))
+        size, count = r.choice([(3, 9000), (12, 6000), (55, 3000), (62, 3000), (200, 1000),
+                                (511, 600), (513, 600), (900, 500), (5000, 60), (5000, 500),
+                                (40000, 20), (270000, 1), (270000, 9)])
+        waves = r.choice([1, 2, 2, 3, 5]) if self.loops == 0 else 1
+        if self.loops > 0:
+            count = min(count, 50)
+        value = f"{wave} * 1000 + {i} + 1"
+        make = r.choice([f"[{value}; {size}]"] * 3 + [f"[{value}; {r.randint(1, 9)}]"])
+        steps = [f"if {i} % {r.choice([7, 100, 499])} == 3 {{ push({alive}, {big}[{i}]); }}",
+                 f"for {j} in 0..{r.choice([1, 5, 200])} {{ push({big}[{i}], {j} + 1); }}",
+                 f"if {i} > 9 {{ {big}[{i} - 9] = [{i}]; }}",
+                 f"{total} += len({big}[{i} / 2]);"]
+        peak = (f"{{ let {big}: [[int]] = []; for {i} in 0..{count} {{ push({big}, {make}); "
+                f"{' '.join(r.sample(steps, r.randint(0, 3)))} }} "
+                f"push({alive}, {big}[len({big}) / 2]); {total} += {big}[len({big}) - 1][0]; }}")
+        rounds = r.choice([0, 100, 3000, 3000, 20000])
+        if self.loops == 0 and r.random() < 0.05:
+            rounds = 300000
+        small = r.choice([10, 100, 400, 500])
+        steps = [f"if {i} % {r.choice([997, 2500])} == 5 {{ push({alive}, {new}); }}",
+                 f"if {i} % 1000 == 7 && len({alive}) > 3 {{ pop({alive}); }}",
+                 f"if {i} % 500 == 9 {{ push({alive}[{i} % len({alive})], {i} + 1); }}"]
+        wait = (f"for {i} in 0..{rounds} {{ let {new} = [{i} + 1; {small}]; "
+                f"{total} = ({total} + {new}[{i} % {small}]) & 0xffffff; "
+                f"{' '.join(r.sample(steps, r.randint(0, 3)))} }}")
+        return (f"{{ let {alive}: [[int]] = []; let {total} = 0; for {wave} in 0..{waves} {{ "
+                f"{peak} {wait} }} for {big} in {alive} {{ for {new} in {big} {{ "
+                f"if {new} == 0 {{ print(\"lost\"); }} {total} = ({total} * 31 + {new}) & 0xffffff; }} "
+                f"}} print({total}, len({alive})); }}")
+
     def missing_object(self):
         """An object that can be missing, and a loop that reads it if it is there. Its fields become
         variables, with null in them if it is missing. So no read may move in front of the test."""
@@ -1008,7 +1045,7 @@ class Generator:
                          "const", "push", "item", "field", "block", "local", "leave", "match", "match",
                          "if let", "while let", "let else", "early", "assert",
                          "take apart", "at once", "change", "change", "build", "points", "walk",
-                         "numbers", "bytes", "missing", "tested", "grow", "grow", "kept"])
+                         "numbers", "bytes", "missing", "tested", "grow", "grow", "kept", "peaks"])
         depth = r.randint(1, 3)
         if kind in ("for", "while", "each", "while let") and self.loops >= 2:
             kind = "print"
@@ -1145,6 +1182,8 @@ class Generator:
             return self.growing_array()
         if kind == "kept":
             return self.kept_arrays()
+        if kind == "peaks":
+            return self.peaks()
         if kind == "local":
             name = self.fresh("g")
             function = self.lambda_(has_type=True).replace("fn(", f"fn {name}(", 1)
