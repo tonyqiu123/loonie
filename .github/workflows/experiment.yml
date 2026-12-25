@@ -22,26 +22,12 @@ jobs:
           sudo apt-get update -q; sudo apt-get install -qy linux-tools-common linux-tools-$(uname -r) || sudo apt-get install -qy linux-tools-azure; sudo sysctl -w kernel.perf_event_paranoid=-1
           uname -r | sed 's/^/RESULT /'
           cat /sys/kernel/mm/transparent_hugepage/enabled /sys/kernel/mm/transparent_hugepage/defrag | sed 's/^/RESULT /'
-          for v in base:3923f7a blocks:cad0966 large:d96c60a; do
+          for v in base:474ff4c new:0dd6c62; do
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
             cmake -S $name -B $name/build > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
           done
           cp base/bench/sieve.loonie exp/bench_sieve.loonie; cp base/bench/sieve.c exp/bench_sieve.c
-          python3 exp/resident.py base blocks large 2>&1 | sed 's/^/RESULT /'
-          python3 exp/compare.py --all base blocks large 2>&1 | sed 's/^/RESULT /'
-          clang -O2 exp/bench_sieve.c -o sieve-c
-          python3 - <<'END' | sed 's/^/RESULT /'
-          import os, statistics, subprocess
-          for name, env in (("C", {}), ("C with huge pages", {"GLIBC_TUNABLES": "glibc.malloc.hugetlb=1"})):
-              rows = []
-              for _ in range(21):
-                  child = subprocess.Popen(["./sieve-c"], stdout=subprocess.DEVNULL, env={**os.environ, **env})
-                  _, status, u = os.wait4(child.pid, 0); child.returncode = status
-                  rows.append(((u.ru_utime + u.ru_stime) * 1000, u.ru_minflt))
-              print(f"sieve in {name}: {statistics.median(r[0] for r in rows):.2f} ms, {rows[-1][1]} faults")
-          END
-          for mode in never always; do
-            echo $mode | sudo tee /sys/kernel/mm/transparent_hugepage/enabled | sed 's/^/RESULT huge pages now: /'
-            python3 exp/compare.py --all --only=binary,list,bench_sieve,bench_matrix,strings,json,compiler,one base blocks large 2>&1 | sed 's/^/RESULT /'
-          done
+          python3 exp/rounds.py base new 2>&1 | sed 's/^/RESULT /'
+          python3 exp/resident.py base new 2>&1 | sed 's/^/RESULT /'
+          python3 exp/compare.py --all base new 2>&1 | sed 's/^/RESULT /'
