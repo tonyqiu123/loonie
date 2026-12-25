@@ -916,10 +916,11 @@ And if every round pushes, the loop knows how many items are still to come when 
 the array grows once ([`void expectPushes` src/opt/room.cpp:34](../src/opt/room.cpp#L34)). An error or a
 `return` can end the loop early, so it takes no more than 4 KB ahead.
 
-A program that makes 150,000 rows of 200 ints takes 43 to 72% less time than in v0.7.1, and a product
-of matrices whose rows are made with `push` 10 to 27% less, on four processors. At first, the rows
-became 2.5 times slower on one of them, although their code was better. The reason was in the system
-library: see question 22.
+Together with what question 22 says about memory, a program that makes 150,000 rows of 200 ints takes
+85 to 89% less time than in v0.7.1, and a product of matrices whose rows are made with `push` 24 to
+38% less, on an AMD EPYC 7763, 9V45 and 9V74 and a Neoverse N2. Both parts were needed: at first, the
+rows became 2.5 times slower on one of them, although their code was better, because the system had to
+hand out the memory again and again.
 
 **51. How can one instruction look at sixteen characters?**
 A register for floats has room for sixteen bytes, too. A comparison of two such registers gives a
@@ -960,7 +961,7 @@ of Xeon 8573C is slower than the other processors is not found yet. The objects 
 there they cost 2%.
 
 The rest was a fixed cost for everything around the products, 1.5 to 4.1 ms more than in C on x86-64.
-Two things made up much of it, and both are gone since v0.7.0. To find and load the shared C++ library
+Two things made up much of it, and both are gone in v0.8.0. To find and load the shared C++ library
 took longer than all the rest of a small program, so its parts are in the program now
 ([`bool hasStaticLibrary` src/native/toolchain.cpp:76](../src/native/toolchain.cpp#L76)). And the
 program runs on a second thread, whose memory glibc extended in tiny steps, with 897 system calls in
