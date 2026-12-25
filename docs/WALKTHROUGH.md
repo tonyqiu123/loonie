@@ -817,7 +817,7 @@ rounded on its own, so the result is the same to the last bit.
 one register, and the loop can work on two such pairs at a time. The hard parts are the checks
 and the end. Before the loop starts, the length of each array already tells how far every index
 is fine. So a fast loop without any checks goes that far, four rounds at a time, and the old
-loop does the rest, always at least one round ([`class Candidate`
+loop does the rest, if there is one ([`class Candidate`
 src/opt/candidate.h:41](../src/opt/candidate.h#L41)). If an index is out of range, the old loop
 gets there and reports it, with the same text and the same place as before.
 
@@ -830,9 +830,28 @@ A sum of floats stays as it is: adding them in another order gives another resul
 around, so for them every order gives the same sum. Such a loop does eight rounds at a time, with
 four totals that come together at the end, because each addition to a total has to wait for the
 one before. With two totals, the sum of 2,000 ints took 64 to 66% longer on a Neoverse N2. With
-four it takes 0.63 times as long as in C (clang -O2) there, and 1.25 times on a Xeon 6975P-C. An
-array of only ten ints pays for that: it is 5% slower on the N2 than with two totals, and 2% on
-the Xeon.
+four it takes 0.63 times as long as in C (clang -O2) there, and 1.42 times on a Xeon 8573C.
+
+An `if` may choose between two values. The comparison of two registers gives a mask, all ones where
+the answer is yes, and the mask picks from the results of both ways. So both ways are calculated in
+every round, and neither may do anything else. `if v > best { best = v; }` needs one instruction for
+two floats, and the best numbers of all groups come together at the end. The hard part is that
+floats have a NaN, which is neither larger nor smaller than anything, and two zeros, which are equal
+but print differently. So `if !(v <= best)` stays as it is, as it lets a NaN in, and when the best
+number is a zero, the old loop looks for it once more ([`Instr* isUnclearZero`
+src/opt/vectors.cpp:338](../src/opt/vectors.cpp#L338)).
+
+Basic x86-64 can neither compare nor multiply two ints of 64 bits at once. There such a loop does
+one number per instruction, but still eight rounds at a time with four totals that do not wait for
+each other ([`bool needsSingles` src/opt/candidate.h:64](../src/opt/candidate.h#L64)). The benchmark
+`maximum` went from 2.9 to 0.74 times the time of C on the Neoverse N2, and from 129 to 50 ms on the
+Xeon. That is 0.35 times clang -O2 there, but 0.82 times the same C without vector instructions: for
+this loop, clang's are slower than none.
+
+Short loops pay for all of this. The first question in front of the old loop is whether there are
+enough rounds. For up to seven ints, that makes a call up to 0.6 nanoseconds slower on a Neoverse N2.
+Counting in twenty characters is 2 to 5% slower on three of the four processors measured: after
+sixteen of them, four are left for the old loop.
 
 **50. How can one instruction look at sixteen characters?**
 A register for floats has room for sixteen bytes, too. A comparison of two such registers gives a
@@ -845,18 +864,17 @@ of yes answers in the mask of its `n += 1`.
 
 This only works because nobody can tell that all blocks ran in every round. So the loop must do
 nothing but count: no store, no call, no `break`. The end and the errors are left to the old loop,
-as for the floats above. A program that counts the spaces and vowels of long texts takes a fifth of
-the time of the same loops in C on both of those processors. The price is paid by short texts: the
-questions in front of the fast loop make counting in ten characters 4 to 5% slower on average.
+as for the numbers above. A program that counts the spaces and vowels of long texts takes a fifth of
+the time of the same loops in C on both of those processors.
 
 **51. Why is native code slower than C in some benchmarks?**
 One reason is gone: clang computes the x and the y of a body in `nbody` with one instruction,
 and Loonie does the same now ([`class Pairing` src/opt/pairs.cpp:48](../src/opt/pairs.cpp#L48)).
 On a Neoverse N2, that took it from 1.54 to 1.12 times the time of C.
 
-The largest gap is in `maximum`, two loops over ints with an `if` inside. On arm64, clang compares
-four ints in every round, and Loonie one. On a Neoverse N2 that makes 2.9 times the time of C, and
-1.2 times if clang may not use vector instructions.
+The largest gap that is left is in `matrix`, with 1.1 to 1.3 times the time of C. Both compilers do
+four rounds of the inner loop at once. On arm64, clang needs 11 instructions for that and Loonie 15.
+On x86-64 both need the same 13, so the difference there has another reason that is not found yet.
 
 Another one is what the language promises. A string never changes, so adding a character makes
 a new object where C stores a byte. If a loop only appends to a string and reads its bytes or
