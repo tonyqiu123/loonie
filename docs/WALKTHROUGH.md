@@ -780,9 +780,13 @@ on the screen when the program does not need its object anymore. And two loops c
 
 **45. How do you divide by 7 without dividing?**
 By multiplying with 2^65 / 7, rounded up, and taking the 128-bit product without its lower
-65 bits ([`Inverse inverseOf` src/opt/strength.cpp:120](../src/opt/strength.cpp#L120)). The
+65 bits ([`Inverse inverseOf` src/opt/strength.cpp:131](../src/opt/strength.cpp#L131)). The
 rounding is so small that the result is right for every 64-bit number. Adding 1 for negative
 numbers makes it round towards zero.
+
+If the compiler knows that the number is not negative and fits into 31 bits, like the counter of
+`for i in 0..1000000`, a shorter multiplier is exact as well, and the whole product fits into one
+register ([`shortInverseOf` src/opt/strength.cpp:38](../src/opt/strength.cpp#L38)).
 
 **46. Does recursion cost stack space if the call comes last?**
 Not if the function cannot fail ([`class Loop` src/opt/recursion.cpp:40](../src/opt/recursion.cpp#L40)).

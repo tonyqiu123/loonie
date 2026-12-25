@@ -16,18 +16,28 @@ using ir::Ty;
 bool isPowerOfTwo(int64_t value) { return value > 0 && std::has_single_bit(uint64_t(value)); }
 int logOf(int64_t power) { return std::countr_zero(static_cast<uint64_t>(power)); }
 
+// What is known about the dividend.
+struct Range {
+  int64_t lowest;
+  int64_t highest;
+};
+
 // Writes the replacement for one instruction in front of it.
 class Writer {
  public:
   Writer(ir::Function& function, Instr& instr, std::vector<Instr*>& out)
       : function_(function), instr_(instr), out_(out) {}
 
-  // `positive` means that x is known not to be negative.
-  Instr* divide(Instr* x, int64_t divisor, bool positive) {
-    if (divisor < 0) return emit(Op::Neg, {divide(x, -divisor, positive)});
+  Instr* divide(Instr* x, int64_t divisor, const Range& range) {
+    bool positive = range.lowest >= 0;
+    if (divisor < 0) return emit(Op::Neg, {divide(x, -divisor, range)});
     if (divisor == 1) return x;
     if (isPowerOfTwo(divisor)) {
       return emit(Op::Sar, {roundUp(x, divisor, positive), number(logOf(divisor))});
+    }
+    if (auto inverse = shortInverseOf(divisor, range.highest); inverse && positive) {
+      Instr* product = emit(Op::Mul, {x, number(inverse->multiplier)});
+      return emit(Op::Sar, {product, number(inverse->shift)});
     }
     Inverse inverse = inverseOf(divisor);
     Instr* quotient = emit(Op::MulHigh, {x, number(inverse.multiplier)});
@@ -37,14 +47,14 @@ class Writer {
     return emit(Op::Add, {quotient, emit(Op::Shr, {x, number(63)})});
   }
 
-  Instr* remainder(Instr* x, int64_t divisor, bool positive) {
+  Instr* remainder(Instr* x, int64_t divisor, const Range& range) {
     if (divisor < 0) divisor = -divisor;  // the result has the sign of x in any case
     if (isPowerOfTwo(divisor)) {
-      if (positive) return emit(Op::And, {x, number(divisor - 1)});
+      if (range.lowest >= 0) return emit(Op::And, {x, number(divisor - 1)});
       Instr* multiple = emit(Op::And, {roundUp(x, divisor, false), number(-divisor)});
       return emit(Op::Sub, {x, multiple});
     }
-    Instr* multiple = emit(Op::Mul, {divide(x, divisor, positive), number(divisor)});
+    Instr* multiple = emit(Op::Mul, {divide(x, divisor, range), number(divisor)});
     return emit(Op::Sub, {x, multiple});
   }
 
@@ -87,20 +97,21 @@ bool canReduce(const Instr& instr) {
 
 void reduceStrength(ir::Function& function) {
   // Ask everything before the first change, because the facts refer to the old code.
-  std::unordered_map<const Instr*, bool> isPositive;
+  std::unordered_map<const Instr*, Range> ranges;
   Facts facts(function);
   for (const auto& block : function.blocks) {
     for (const Instr* instr : block->instrs) {
       if (!canReduce(*instr)) continue;
-      isPositive[instr] = facts.lowest(instr->args[0], facts.before(instr)) >= 0;
+      const Instr* x = instr->args[0];
+      ranges[instr] = {facts.lowest(x, facts.before(instr)), facts.highest(x, facts.before(instr))};
     }
   }
   Replacements replacements(function);
   for (const auto& block : function.blocks) {
     std::vector<Instr*> out;
     for (Instr* instr : block->instrs) {
-      auto found = isPositive.find(instr);
-      if (found == isPositive.end()) {
+      auto found = ranges.find(instr);
+      if (found == ranges.end()) {
         out.push_back(instr);
         continue;
       }
@@ -136,6 +147,19 @@ Inverse inverseOf(int64_t divisor) {
     delta = d - r2;
   } while (q1 < delta || (q1 == delta && r1 == 0));
   return {static_cast<int64_t>(q2 + 1), power - 64};
+}
+
+std::optional<Inverse> shortInverseOf(int64_t divisor, int64_t highest) {
+  if (isPowerOfTwo(divisor) || divisor > INT32_MAX || highest > INT32_MAX) return std::nullopt;
+  for (int shift = logOf(std::bit_floor(uint64_t(divisor)));; ++shift) {
+    int64_t power = int64_t{1} << shift;
+    int64_t multiplier = power / divisor + 1;  // rounded up
+    if (multiplier > INT32_MAX) return std::nullopt;
+    // Instead of x / divisor, this computes x * multiplier / power. That is too much by
+    // x * excess / (divisor * power), which must not reach the next multiple of 1 / divisor.
+    int64_t excess = multiplier * divisor - power;
+    if (excess * highest < power) return Inverse{multiplier, shift};
+  }
 }
 
 }  // namespace loonie::opt

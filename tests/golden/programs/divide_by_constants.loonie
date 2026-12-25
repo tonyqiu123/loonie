@@ -28,6 +28,23 @@ fn test(x: int) {
   check(x, smallest, x / (-9223372036854775807 - 1), x % (-9223372036854775807 - 1));
 }
 
+// With a known limit, compiled code gets along with a shorter constant.
+fn testSmall(x: int) {
+  if x >= 0 && x <= 2147483647 {
+    check(x, 3, x / 3, x % 3);
+    check(x, 7, x / 7, x % 7);
+    check(x, 10, x / 10, x % 10);
+    check(x, -10, x / -10, x % -10);
+    check(x, 1000003, x / 1000003, x % 1000003);
+    check(x, 2147483647, x / 2147483647, x % 2147483647);
+  }
+  if x >= 0 && x < 1000 {
+    check(x, 7, x / 7, x % 7);
+    check(x, 999, x / 999, x % 999);
+    check(x, 1000, x / 1000, x % 1000);
+  }
+}
+
 let step = 1;
 let tested = 0;
 while step > 0 {
@@ -35,6 +52,10 @@ while step > 0 {
     test(step + near);
     test(near - step);
     test(step * 7 + near);
+    testSmall(step + near);
+    testSmall(near - step);
+    testSmall(step * 7 + near);
+    testSmall(step / 3 * 10 + near);
     tested += 3;
   }
   step = step * 2;

@@ -998,6 +998,41 @@ TEST(ir_inverse_replaces_a_division) {
   }
 }
 
+TEST(ir_short_inverse_is_exact_up_to_a_limit) {
+  int found = 0;
+  for (int64_t divisor : {3, 5, 6, 7, 9, 10, 11, 25, 60, 100, 641, 1000, 10007, 1000000007,
+                          2147483647}) {
+    for (int64_t highest : {int64_t{0}, divisor - 1, divisor, int64_t{999}, int64_t{999999},
+                            int64_t{INT32_MAX}}) {
+      auto inverse = opt::shortInverseOf(divisor, highest);
+      if (!inverse) continue;
+      ++found;
+      CHECK(inverse->multiplier > 0 && inverse->multiplier <= INT32_MAX);
+      for (int64_t near : {int64_t{0}, divisor, highest / divisor * divisor, highest}) {
+        for (int64_t x = near - 2; x <= near + 2; ++x) {
+          if (x < 0 || x > highest) continue;
+          CHECK_EQ(x * inverse->multiplier >> inverse->shift, x / divisor);
+        }
+      }
+    }
+  }
+  CHECK_EQ(found > 70, true);
+  CHECK(!opt::shortInverseOf(10, int64_t{INT32_MAX} + 1));
+  CHECK(!opt::shortInverseOf(7, INT32_MAX));  // would need 32 bits
+}
+
+TEST(ir_short_inverse_needs_a_limit) {
+  auto usesHighHalf = [](const std::string& loop) {
+    std::string dump = dumpOf("fn f(n: int) -> int { let a = 0; " + loop + " return a; }", "f");
+    CHECK(dump.find("= mul ") != std::string::npos);
+    return dump.find("= mul_high") != std::string::npos;
+  };
+  CHECK(!usesHighHalf("for i in 0..1000000 { a = a ^ i % 10; }"));
+  CHECK(!usesHighHalf("if n >= 0 && n < 60000 { a = n / 60; a = a * n; }"));
+  CHECK(usesHighHalf("for i in 0..n { a = a ^ i % 10; }"));
+  CHECK(usesHighHalf("if n < 60000 { a = n / 60; a = a * n; }"));
+}
+
 TEST(inline_closure_that_a_function_returns) {
   std::string script = dumpOf(
       "fn adder(step: int) -> fn(int) -> int { return fn(x: int) -> int { return x + step; }; }\n"
