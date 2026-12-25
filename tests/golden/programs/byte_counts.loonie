@@ -147,3 +147,22 @@ for c in alphabet {
   if c == ' ' { steps += 1; }
 }
 print(weight, trail, steps);
+
+// Four characters of each round are compared with each other, which is more than fits into the
+// registers if there are few.
+fn inOrder(a: string, b: string, c: string, d: string) -> string {
+  let first = 0;
+  let second = 0;
+  let third = 0;
+  let last = 0;
+  for i in 0..len(a) {
+    if a[i] <= b[i] && c[i] <= d[i] { first += 1; }
+    if a[i] <= c[i] && b[i] <= d[i] { second += 1; }
+    if a[i] <= d[i] && b[i] <= c[i] { third += 1; }
+    if d[i] <= a[i] || c[i] <= b[i] { last += 1; }
+  }
+  return f"{first} {second} {third} {last}";
+}
+for n in [0, 5, 16, 17, 40, 70] {
+  print(n, inOrder(alphabet[..n], alphabet[3..], alphabet[9..], alphabet[14..]));
+}

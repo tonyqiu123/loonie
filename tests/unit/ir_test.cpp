@@ -735,6 +735,28 @@ TEST(constants_stay_in_front_of_a_loop) {
   CHECK(elsewhere > 0u);
 }
 
+// If both come from the stack, the second one is in the register that the comparison works in. The
+// smaller one of a value and itself says nothing about the other.
+TEST(x64_compares_bytes_from_two_slots) {
+  using native::MOp;
+  native::Target target = native::x64(native::Target::System::Linux);
+  native::Reg result = native::kFirstFloat, a = target.floatScratch[0], b = target.floatScratch[1];
+  ir::Function source;
+  native::MFunction f;
+  f.source = &source;
+  f.symbol = "f";
+  f.blocks.resize(1);
+  f.blocks[0].instrs = {{.op = MOp::LoadSlot, .def = a, .imm = 0, .isPair = true},
+                        {.op = MOp::LoadSlot, .def = b, .imm = 2, .isPair = true},
+                        {.op = MOp::BytesLe, .def = result, .a = a, .b = b, .isPair = true},
+                        {.op = MOp::Return}};
+  std::string text;
+  for (const ir::Line& line : native::emitX64(f, target)) text += line.text + "\n";
+  CHECK(text.find("pminub xmm15, xmm14\n") != std::string::npos);
+  CHECK(text.find("pcmpeqb xmm15, xmm14\n") != std::string::npos);
+  CHECK(text.find("xmm15, xmm15") == std::string::npos);
+}
+
 TEST(dead_moves_are_removed) {
   using native::MOp;
   native::MFunction f;
