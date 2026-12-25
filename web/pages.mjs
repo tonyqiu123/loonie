@@ -6,7 +6,7 @@ import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { loadPasses, renderPassTable } from "../bench/passes.mjs";
-import { kPanel, loadReports, machineOf, panelHeight, renderPanel, renderTable, verdict } from "../bench/report.mjs";
+import { charted, kPanel, loadReports, machineOf, panelHeight, renderPanel, renderTable, verdict } from "../bench/report.mjs";
 import { renderMarkdown } from "./markdown.mjs";
 import { escapeHtml, highlight } from "./site/js/highlight.js";
 import { pack } from "./site/js/text.js";
@@ -129,7 +129,7 @@ async function documentPage(file, path) {
 function benchmarkPage() {
   const reports = loadReports();
   const charts = reports.map((report) => {
-    const height = panelHeight(report.columns.length);
+    const height = panelHeight(charted(report).length);
     const panels = report.benchmarks.map((benchmark) =>
       `<svg viewBox="0 0 ${kPanel.width} ${height}" role="img" aria-label="${benchmark.name}: run times as multiples of C. The table below has the numbers.">${renderPanel(report, benchmark)}</svg>`);
     const versions = report.columns.filter((column) => column.version)

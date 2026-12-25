@@ -40,6 +40,10 @@ export function medians(times, places) {
     median(times.filter((_, run) => run % places === place)));
 }
 
+// The columns of the chart. C without vector instructions tells how good clang's are, and is not
+// one more language, so it is only in the table.
+export const charted = (report) => report.columns.filter(({ id }) => id !== "scalar");
+
 export const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
 
 // The newest results of each kind of machine. Files are named by date and architecture.
@@ -105,7 +109,7 @@ const place = (ratio) => kPanel.left + (plotWidth * Math.log(ratio / kLow)) / Ma
 const px = (value) => value.toFixed(1);
 
 export function renderPanel(report, benchmark) {
-  const rows = rowsOf(report, benchmark);
+  const rows = rowsOf({ ...report, columns: charted(report) }, benchmark);
   const bottom = kPanel.top + rows.length * kPanel.row;
   const ticks = [1, 10, 100].map((ratio) =>
     `<path class="${ratio === 1 ? "base" : "grid"}" d="M${px(place(ratio))} ${kPanel.top - 4}V${bottom + 2}"/>` +
@@ -153,7 +157,7 @@ export function renderPicture(report, scheme) {
   const gap = 34;
   const margin = 20;
   const across = 3;
-  const height = panelHeight(report.columns.length);
+  const height = panelHeight(charted(report).length);
   const width = across * kPanel.width + (across - 1) * gap + 2 * margin;
   const down = Math.ceil(report.benchmarks.length / across);
   const total = margin + 26 + down * height + (down - 1) * 14 + 12;

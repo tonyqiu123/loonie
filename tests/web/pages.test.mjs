@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { change } from "../../bench/passes.mjs";
-import { mean, median, medians } from "../../bench/report.mjs";
+import { loadReports, mean, median, medians, renderPicture, renderTable } from "../../bench/report.mjs";
 import { renderMarkdown, slug } from "../../web/markdown.mjs";
 import { renderPages } from "../../web/pages.mjs";
 import { unpack } from "../../web/site/js/text.js";
@@ -74,6 +74,18 @@ test("the pictures of the benchmarks fit the results", () => {
   assert.equal(mean([2, 21]), 11.5);
   const { status, stderr } = spawnSync(process.execPath, [join(root, "bench/report.mjs"), "--check"], { encoding: "utf8" });
   assert.equal(status, 0, stderr);
+});
+
+test("C without vector instructions is in the table and not in the chart", () => {
+  const report = loadReports()[0];
+  const others = report.columns.filter(({ id }) => id !== "scalar");
+  const both = {
+    ...report,
+    columns: [...others, { id: "scalar", name: "C without vectors" }],
+    benchmarks: report.benchmarks.map((b) => ({ ...b, wall: { ...b.wall, scalar: b.wall.c }, cpu: { ...b.cpu, scalar: b.cpu.c } })),
+  };
+  assert.equal(renderPicture(both, "dark"), renderPicture({ ...report, columns: others }, "dark"));
+  assert.match(renderTable(both), /C without vectors/);
 });
 
 test("the table of passes counts like bench/passes.py", () => {

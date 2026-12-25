@@ -4,10 +4,12 @@
   bench/run.py [--rounds 3] [--only fib,sieve] [--json FILE] [--before PATH]
                [--column NAME=COMMAND ...]
 
-By default it compares seven ways to run the same algorithm on the same input:
+By default it compares eight ways to run the same algorithm on the same input:
 
   native   bench/*.loonie, compiled with `loonie build`
   C        bench/*.c, compiled with `clang -O2`
+  scalar   the same, but clang may not use vector instructions. Usually C is slower then, and in
+           some loops faster, so this says what a comparison with C is worth
   Go       bench/go/*.go, compiled with `go build`
   LuaJIT   bench/lua/*.lua
   Node.js  bench/js/*.js
@@ -82,6 +84,11 @@ OTHERS = [
            assembly=["clang", "-O2", "-S", "{source}", "-o", "-"],
            link=["clang", "{assembly}", "-o", "{output}", "-lm"],
            version=["clang", "--version"]),
+    Column("scalar", "C without vectors", "clang -O2 -fno-vectorize -fno-slp-vectorize", "{}.c",
+           ["{output}"],
+           assembly=["clang", "-O2", "-fno-vectorize", "-fno-slp-vectorize", "-S", "{source}",
+                     "-o", "-"],
+           link=["clang", "{assembly}", "-o", "{output}", "-lm"]),
     Column("go", "Go", "go build", "go/{}.go", ["{output}"],
            build=["go", "build", "-o", "{output}", "{source}"], version=["go", "version"]),
     Column("luajit", "LuaJIT", "luajit", "lua/{}.lua", ["luajit", "{source}"],
