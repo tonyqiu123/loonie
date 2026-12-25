@@ -514,7 +514,7 @@ void Heap::collect() {
   stats_.objectsFreed += objectsBefore - used_.objects;
   nextCollection_ = limitFor(used_.bytes);
   // Keep as many empty blocks as can be needed until then.
-  size_t needed = (nextCollection_ - used_.bytes) / CellBlock::kBytes;
+  size_t needed = (nextCollection_ - used_.bytes) / CellBlock::bytesForCells() + 1;
   while (empty_.size() > needed) {
     CellBlock::destroy(empty_.back());
     empty_.pop_back();

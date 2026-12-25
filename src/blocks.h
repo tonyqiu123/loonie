@@ -26,6 +26,7 @@ struct Run {
 class CellBlock {
  public:
   static constexpr size_t kBytes = 64 << 10;
+  static size_t bytesForCells() { return kBytes - kFirstCell; }
 
   static CellBlock* create(size_t cellSize);
   static void destroy(CellBlock* block);
