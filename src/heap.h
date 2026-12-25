@@ -229,7 +229,7 @@ class Heap {
   static constexpr size_t kRoomForSmallHeaps = size_t{32} << 20;
   // See returnMemory().
   static constexpr size_t kLeastToReturn = size_t{16} << 20;
-  static constexpr int kTimesAsMuch = 16;
+  static constexpr int kTimesAsMuch = 64;
   // Longer arrays get an ItemsObject at once. It can often grow without being copied, and next
   // to the work for so many items, one step more is nothing.
   static constexpr size_t kMostBytesBehind = 4096;

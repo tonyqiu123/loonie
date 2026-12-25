@@ -865,7 +865,7 @@ class Generator:
         between = " ".join(r.sample(steps, r.randint(0, 3)))
         later = ""
         if size > 100000 and r.random() < 0.7:
-            later = (f" {{ let {new} = [{self.literal(item)}]; for {i} in 0..{r.choice([3000, 70000])} "
+            later = (f" {{ let {new} = [{self.literal(item)}]; for {i} in 0..{r.choice([3000, 300000])} "
                      f"{{ {new} = [{self.literal(item)}; {r.choice([400, 500])}]; "
                      f"{new}[{i} % 400] = {self.literal(item)}; }} print({new}[..3], len({new})); }}")
         return (f"{{ let {kept}: [[{item}]] = []; let {total} = 0; for {i} in 0..{rounds} {{ "

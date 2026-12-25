@@ -35,7 +35,7 @@ fn rows(n: int, size: int) -> int {
   return len(all[n - 1]);
 }
 let sum = rows(600, 5000);
-for i in 0..30000 { sum += rows(40, 200); }
+for i in 0..80000 { sum += rows(40, 200); }
 for line in readFile("/proc/self/status").unwrap().split("\\n") {
   if line.startsWith("VmRSS:") { print(line); }
 }
