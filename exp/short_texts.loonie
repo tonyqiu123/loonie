@@ -1,0 +1,10 @@
+// The worst case: texts of ten characters, which are too short for sixteen at once.
+fn count(text: string, letter: char) -> int {
+  let n = 0;
+  for c in text { if c == letter { n += 1; } }
+  return n;
+}
+let words = ["abcdefghij", "hello text", "0123456789", "aaaaaaaaaa"];
+let sum = 0;
+for round in 0..6000000 { sum += count(words[round % 4], 'a'); }
+print(sum);

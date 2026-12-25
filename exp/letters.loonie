@@ -1,0 +1,33 @@
+// Counts words, lines and vowels in a text of 60 KB, and compares two texts, 400 times.
+fn makeText(lines: int) -> string {
+  let text = "";
+  for i in 0..lines { text += "the quick brown fox jumps over the lazy dog, line " + str(i % 90 + 10) + "\n"; }
+  return text;
+}
+fn spaces(text: string) -> int {
+  let n = 0;
+  for c in text { if c == ' ' || c == '\n' { n += 1; } }
+  return n;
+}
+fn vowels(text: string) -> int {
+  let n = 0;
+  for c in text { if c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' { n += 1; } }
+  return n;
+}
+fn small(text: string) -> int {
+  let n = 0;
+  for c in text { if c >= 'a' && c <= 'z' { n += 1; } }
+  return n;
+}
+fn distance(a: string, b: string) -> int {
+  let n = 0;
+  for i in 0..len(a) { if a[i] != b[i] { n += 1; } }
+  return n;
+}
+let a = makeText(1130);
+let b = a[1..] + "x";
+let sum = 0;
+for round in 0..400 {
+  sum += spaces(a) + vowels(a) * 2 + small(b) * 3 + distance(a, b);
+}
+print(len(a), sum);

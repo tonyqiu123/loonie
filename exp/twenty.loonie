@@ -1,0 +1,10 @@
+// Texts of twenty characters: sixteen at once, and four rounds of the old loop.
+fn count(text: string, letter: char) -> int {
+  let n = 0;
+  for c in text { if c == letter { n += 1; } }
+  return n;
+}
+let words = ["abcdefghijabcdefghij", "hello text, my friend"[..20], "01234567890123456789", "aaaaaaaaaaaaaaaaaaaa"];
+let sum = 0;
+for round in 0..6000000 { sum += count(words[round % 4], 'a'); }
+print(sum);

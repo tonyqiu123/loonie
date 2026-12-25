@@ -10,9 +10,16 @@ jobs:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          git worktree add -q equality 4b79ab9d5b16a373f38a903dd847f77cff60c458
-          git worktree add -q vectors eec99c291f34af0611dcc51f91c4ceb83487a4ed
-          git worktree add -q twins 74cf3282b135219ae5c8af9e96d908e8ab14c0c2
-          for v in equality vectors twins; do cmake -S $v -B $v/build > /dev/null; cmake --build $v/build -j4 --target loonie loonie_runtime | tail -1; done
+          git worktree add -q twins e34f6e8a2c54d6b8a9692ed550326a4bbf5734a7
+          git worktree add -q neighbours 8398183a233b35a288cdad6c4ef043e1c1dcabf9
+          git worktree add -q bytes a9b33b869f108a18125564ab726150fca98eaa1d
+          for v in twins neighbours bytes; do cmake -S $v -B $v/build > /dev/null; cmake --build $v/build -j4 --target loonie loonie_runtime | tail -1; done
       - run: sudo apt-get update -q; sudo apt-get install -qy linux-tools-common linux-tools-$(uname -r) || sudo apt-get install -qy linux-tools-azure; sudo sysctl -w kernel.perf_event_paranoid=-1
-      - run: python3 exp/compare.py equality vectors twins 2>&1 | sed 's/^/RESULT /'
+      - run: python3 exp/compare.py twins neighbours bytes 2>&1 | sed 's/^/RESULT /'
+      - run: |
+          # Where the time of the two matrix programs goes.
+          for program in matrix-bytes-0 matrix-c1; do
+            sudo perf record -q -e cycles:u -F 5000 -o $program.data ./$program > /dev/null
+            sudo perf report -q -i $program.data --stdio --sort symbol 2>/dev/null | head -8 | sed "s/^/PERF $program /"
+            sudo perf annotate -q -i $program.data --stdio --no-source 2>/dev/null | grep -E "^ +[0-9]+\.[0-9]+ " | sed "s/^/PERF $program /" | head -150
+          done
