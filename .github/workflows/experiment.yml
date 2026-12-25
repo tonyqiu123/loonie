@@ -23,9 +23,9 @@ jobs:
           uname -r | sed 's/^/RESULT /'
           cat /sys/kernel/mm/transparent_hugepage/enabled /sys/kernel/mm/transparent_hugepage/defrag | sed 's/^/RESULT /'
           for n in 0 1 2 3; do
-            git worktree add -q --detach v$n c21c2a7
+            git worktree add -q --detach v$n 5b52f68
             flags="-DFETCH=$n"; if [ $n = 0 ]; then flags=""; fi
-            cmake -S v$n -B v$n/build -DCMAKE_CXX_FLAGS="$flags" > /dev/null; cmake --build v$n/build -j4 --target loonie loonie_runtime | tail -1
+            cmake -S v$n -B v$n/build -DCMAKE_CXX_FLAGS="$flags" > /dev/null; cmake --build v$n/build -j4 --target loonie loonie_runtime | tail -1; test -x v$n/build/loonie
           done
           python3 exp/resident.py v0 v1 v2 v3 2>&1 | sed 's/^/RESULT /'
           python3 exp/compare.py --all --only=binary,list,strings,bench_matrix,one,json,compiler,lisp,chess,raytracer,keywords,hash,short_texts v0 v1 v2 v3 2>&1 | sed 's/^/RESULT /'
