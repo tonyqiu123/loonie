@@ -460,6 +460,18 @@ class Selector {
     emit(std::move(out));
   }
 
+  void makePair(const Instr& instr) {
+    const Instr *first = instr.args[0], *second = instr.args[1];
+    bool isTwice = first == second;
+    // To write 0 to a register for floats clears all of it.
+    if (isTwice && first->isConst() && first->imm == 0) {
+      emit({.op = MOp::MoveImm, .def = define(&instr)});
+      return;
+    }
+    Reg a = reg(first);
+    emit({.op = MOp::Pair, .def = define(&instr), .a = a, .b = isTwice ? a : reg(second)});
+  }
+
   // Division, and multiplication with a 128-bit result. See Target::wide.
   void wide(MOp op, const Instr& instr) {
     const Instr* second = instr.args[1];
@@ -564,7 +576,7 @@ class Selector {
       case Op::Neg: return unary(MOp::Neg, instr);
       case Op::FNeg: return unary(MOp::FNeg, instr);
       case Op::FSqrt: return unary(MOp::FSqrt, instr);
-      case Op::Pair: return binary(MOp::Pair, instr);
+      case Op::Pair: return makePair(instr);
       case Op::Half: {
         MOp first = instr.ty == Ty::F64 ? MOp::Move : MOp::FloatBits;
         return unary(instr.imm == 0 ? first : MOp::SecondHalf, instr);

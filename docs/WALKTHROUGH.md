@@ -695,7 +695,7 @@ books call this rematerialization.
 
 Code that seldom runs, like the growing of an array, stands at the end of the function, where it
 is in nobody's way. If a value leaves its register only there, it is also stored there and not in
-every round of the loop ([`void chooseLateStores` src/native/regalloc.cpp:449](../src/native/regalloc.cpp#L449)).
+every round of the loop ([`void chooseLateStores` src/native/regalloc.cpp:471](../src/native/regalloc.cpp#L471)).
 
 Most calls of a naive `fib` only test `n < 2` and return. They should not have to save registers
 for the rest of the function, so such first blocks run before the stack frame is made. A value
