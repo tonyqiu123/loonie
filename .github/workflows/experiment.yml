@@ -1,35 +1,26 @@
 name: Experiment
-on: { push: { branches: [native/experiment-behind] } }
+on: { push: { branches: [native/experiment-memory] } }
 jobs:
-  behind:
+  memory:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-24.04, copy: 1 }
-          - { os: ubuntu-24.04, copy: 2 }
-          - { os: ubuntu-24.04, copy: 3 }
-          - { os: ubuntu-24.04, copy: 4 }
-          - { os: ubuntu-24.04-arm, copy: 1 }
-    name: behind (${{ matrix.os }}, ${{ matrix.copy }})
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    name: memory (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
+    timeout-minutes: 80
     env: { CXX: clang++ }
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          sudo apt-get update -q; sudo apt-get install -qy strace
-          for v in alone:b68e465 some:b68e465 cells:b68e465; do
+          for v in old:df08ca3 new:0bd1383 small:0bd1383 none:0bd1383; do
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
-            if [ $name = some ]; then sed -i 's/kMostBytesBehind = 4096/kMostBytesBehind = 1024/' some/src/heap.h; fi
-            if [ $name = cells ]; then sed -i 's/kMostBytesBehind = 4096/kMostBytesBehind = 480/' cells/src/heap.h; fi
-            grep kMostBytesBehind $name/src/heap.h | sed 's/^/RESULT /'
+            if [ $name = small ]; then sed -i 's/kLargestPiece = 32 << 20/kLargestPiece = 4 << 20/' small/src/runtime/runtime.cpp; fi
+            if [ $name = none ]; then sed -i '/mallopt(M_MMAP_THRESHOLD/d; /mallopt(M_TRIM_THRESHOLD/d; /kLargestPiece = /d' none/src/runtime/runtime.cpp; fi
+            git -C $name diff | grep '^[-+]' | sed "s/^/RESULT $name /" || true
             cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
           done
-          cp alone/bench/sieve.loonie exp/bench_sieve.loonie; cp alone/bench/sieve.c exp/bench_sieve.c
-          STEP=8 python3 exp/compare.py --all --only=matrix,bench_matrix,medium,lisp,json,chess,raytracer,compiler,ten_,int_t,push_,keywords,digits alone some cells 2>&1 | sed 's/^/RESULT /'
-          python3 exp/first_limit.py alone some cells
-          for name in alone some cells; do cmake --build $name/build -j4 --target loonie_runtime | tail -1; done
-          python3 exp/phases.py alone some cells 2>&1 | sed 's/^/RESULT phases /'
+          cp new/bench/sieve.loonie exp/bench_sieve.loonie
+          python3 exp/memory.py old new small none 2>&1 | sed 's/^/RESULT /'

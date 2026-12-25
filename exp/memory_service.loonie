@@ -1,0 +1,17 @@
+// Answers requests of very different sizes and keeps the last 200 answers.
+fn answer(size: int, x: int) -> [int] {
+  let out: [int] = [];
+  for i in 0..size { push(out, x + i); }
+  return out;
+}
+let cache: [[int]] = [];
+for i in 0..200 { push(cache, []); }
+let x = 12345;
+let total = 0;
+for i in 0..150000 {
+  x = (x * 1103515245 + 12345) & 2147483647;
+  let a = answer(1 << (x >> 8) % 16, x);
+  cache[i % 200] = a;
+  total = (total + a[len(a) / 2] + len(cache[x % 200])) & 1048575;
+}
+print(total);

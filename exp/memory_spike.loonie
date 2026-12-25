@@ -1,0 +1,16 @@
+// Much memory for a short time, and then a long time with little.
+fn rows(n: int, m: int) -> int {
+  let all: [[int]] = [];
+  for i in 0..n {
+    let row: [int] = [];
+    for j in 0..m { push(row, i + j); }
+    push(all, row);
+  }
+  let total = 0;
+  for row in all { total += row[len(row) - 1]; }
+  return total;
+}
+print(rows(4000, 5000));
+let total = 0;
+for i in 0..30000 { total = (total + rows(40, 200)) & 1048575; }
+print(total);
