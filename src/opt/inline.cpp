@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <unordered_map>
 
+#include "ir/loops.h"
 #include "opt/rewrite.h"
 
 namespace loonie::opt {
@@ -17,6 +18,8 @@ using ir::Op;
 constexpr int kSmall = 40;          // always worth it: about the cost of the call
 constexpr int kOnlyUse = 400;       // for a function with a single call
 constexpr int kLargestCaller = 4000;
+constexpr int kRecursive = 256;     // for a recursive function with its copies in it,
+constexpr int kRecursiveLoop = 128;  // and for one with a loop
 
 int sizeOf(const Function& function) {
   int size = 0;
@@ -135,28 +138,44 @@ class Inliner {
     return size <= (uses_[callee] == 1 ? kOnlyUse : kSmall);
   }
 
-  // Puts one copy of a small recursive function into itself, so that every second call
-  // disappears.
+  // Puts copies of a small recursive function into itself, so that every second call disappears.
+  // If the function is still small, the calls in the copies are replaced as well, and so on. With
+  // n levels of copies, there is one call and one stack frame for every n + 1 of the program.
   void unrollRecursion(Function& function) {
     if (sizeOf(function) > kSmall) return;
-    std::vector<Instr*> calls;
-    for (const auto& block : function.blocks) {
-      if (block->isRare) continue;
-      for (Instr* instr : block->instrs) {
-        if (calleeOf(*instr) == function.index && instr->inlinedAt < 0) calls.push_back(instr);
-      }
-    }
+    function.removeUnreachable();
+    std::vector<Instr*> calls = callsOfItself(function);
     if (calls.empty()) return;
+    // Every copy brings a loop with it, and soon there are more values than registers.
+    ir::Dominators dominators(function);
+    int limit = ir::Loops(function, dominators).all().empty() ? kRecursive : kRecursiveLoop;
     // The copies are taken from the function as it is now.
     Function original;
     ValueMap values;
     copyBlocks(function, original, values);
     original.index = function.index;
     original.inlineSites = function.inlineSites;
-    for (Instr* call : calls) {
-      auto at = std::ranges::find(call->block->instrs, call) - call->block->instrs.begin();
-      expand(function, call->block, at, original);
+    int size = sizeOf(function);
+    int all = size;
+    do {
+      for (Instr* call : calls) {
+        auto at = std::ranges::find(call->block->instrs, call) - call->block->instrs.begin();
+        expand(function, call->block, at, original);
+      }
+      all += size * static_cast<int>(calls.size());
+      calls = callsOfItself(function);
+    } while (!calls.empty() && all + size * std::ssize(calls) <= limit);
+  }
+
+  static std::vector<Instr*> callsOfItself(const Function& function) {
+    std::vector<Instr*> calls;
+    for (const auto& block : function.blocks) {
+      if (block->isRare) continue;
+      for (Instr* instr : block->instrs) {
+        if (calleeOf(*instr) == function.index) calls.push_back(instr);
+      }
     }
+    return calls;
   }
 
   // Replaces instruction number `at` of `block`, a call, by a copy of `callee`.

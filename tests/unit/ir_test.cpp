@@ -576,6 +576,29 @@ TEST(recursion_that_has_to_stay) {
                       " fn f(n: int) -> float { return g(1.5); }") == LoopsAndCalls(0, 1));
 }
 
+// Each level of copies adds a multiplication for every call that was left.
+TEST(recursion_is_copied_into_small_functions) {
+  auto inlined = [](const std::string& text) {
+    std::string dump = dumpAfter({"mem2reg", "simplify-cfg", "inline"}, text + " print(f(1));");
+    return std::pair(count(dump, "= mul "), count(dump, "= call "));
+  };
+  using MulsAndCalls = std::pair<size_t, size_t>;
+  CHECK(inlined("fn f(n: int) -> int { if n < 2 { return n; } return f(n - 1) * f(n - 2); }") ==
+        MulsAndCalls(15, 16));
+}
+
+// With a loop in every copy, there would soon be more values than registers.
+TEST(recursion_with_a_loop_is_copied_less) {
+  auto calls = [](const std::string& start) {
+    std::string dump = dumpAfter({"mem2reg", "simplify-cfg", "inline"},
+                                 "fn f(n: int) -> int { " + start + " if n < 2 { return n; }"
+                                 " return f(n - 1) * f(n - 2); } print(f(1));");
+    return count(dump, "= call ");
+  };
+  CHECK_EQ(calls("while n > 90 { n = n >> 1; }"), 8u);
+  CHECK_EQ(calls("if n > 90 { n = n >> 1; }"), 16u);
+}
+
 // One test in front of the loop and one at its end.
 TEST(rotation_moves_the_test_to_the_end) {
   std::string dump = dumpOf("fn f(n: int) -> int { let i = n; while true { if i < 9 { break; }"

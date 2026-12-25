@@ -730,22 +730,22 @@ This is gdb on Linux, in the program of [tests/debug_info.py](../tests/debug_inf
 
 ```
 (gdb) break calls.loonie:8
-Breakpoint 1 at 0x5673: calls.loonie:8. (2 locations)
+Breakpoint 1 at 0x56a3: calls.loonie:8. (5 locations)
 (gdb) run
-Thread 2 "calls" hit Breakpoint 1.2, sum () at calls.loonie:8
+Thread 2 "calls" hit Breakpoint 1.4, sum () at calls.loonie:8
 8	    total += square(i + n);
 (gdb) backtrace
 #0  sum () at calls.loonie:8
 #1  walk () at calls.loonie:16
 #2  walk () at calls.loonie:18
-#3  0x00005555555596d9 in walk () at calls.loonie:18
+#3  walk () at calls.loonie:18
 #4  walk () at calls.loonie:18
-#5  0x00005555555596f9 in script () at calls.loonie:21
+#5  0x000055555555980e in script () at calls.loonie:21
 ```
 
-These six calls have only three real stack frames: #0 to #2 are one, #3 and #4 are the second,
-and `script` is the third. `sum` was copied into `walk`, and `walk` once into itself, so line 8 is
-in the program twice.
+These six calls have only two real stack frames: #0 to #4 are one, and `script` is the other. `sum`
+was copied into `walk`, and `walk` into itself, three levels deep. So line 8 is in the program five
+times: in `sum` itself and in four copies of `walk`.
 
 A call that returns early has no stack frame at all. So `-g` also describes how to find the
 caller from every place in the code. Without that, gdb on arm64 stops at such a call with
@@ -795,6 +795,20 @@ lose two things. One is the frames of a stack trace, so a function with a check 
 its calls. The other is the error at the end of an endless recursion, which would become an
 endless loop. So one round in a hundred still makes a real call, and the stack fills up as
 before, only more slowly.
+
+Where calls have to stay, there can still be fewer of them. A small recursive function gets copies
+of itself in place of its calls, then in place of the calls in the copies, and so on
+([`void unrollRecursion` src/opt/inline.cpp:144](../src/opt/inline.cpp#L144)). So one call and one stack
+frame do the work of several. This came from a look at `fib`, where gcc took little more than half the
+time of Loonie and clang on a Xeon. The first suspect was the code that makes a stack frame, but five
+other ways to do that changed 4% at most. Then the counters of the processor showed 86 million
+branches for gcc and 157 million for the other two: gcc copies much more.
+
+There is a limit, because more copies need more values at once than there are registers. That hits
+functions with a loop first. With 256 instructions, a nested recursion took 33% longer on a Neoverse
+N2 than before, and with 128 it takes 4% less. So functions with a loop stop at 128, others at 256.
+`fib` takes 0.53 to 0.78 times as long as with clang -O2 now, and 0.69 to 1.14 times as long as with
+gcc -O2, on five processors.
 
 **47. When is it better to compute both sides of an `if`?**
 When both are cheap, cannot fail, and the processor cannot guess which one it will be. A
@@ -873,8 +887,11 @@ and Loonie does the same now ([`class Pairing` src/opt/pairs.cpp:48](../src/opt/
 On a Neoverse N2, that took it from 1.54 to 1.12 times the time of C.
 
 The largest gap that is left is in `matrix`, with 1.1 to 1.3 times the time of C. Both compilers do
-four rounds of the inner loop at once. On arm64, clang needs 11 instructions for that and Loonie 15.
-On x86-64 both need the same 13, so the difference there has another reason that is not found yet.
+four rounds of the inner loop at once. On x86-64 they even use the same 13 instructions, so the
+difference there has another reason that is not found yet. On arm64, Loonie stored the four floats
+with two instructions, and one that stores both halves made `matrix` 18% faster on a Neoverse V3, but
+only 2% on an N2 ([`bool emitJoined` src/native/arm64.cpp:315](../src/native/arm64.cpp#L315)). The same
+for loads made short loops slower and nothing faster, so they stay apart.
 
 Another one is what the language promises. A string never changes, so adding a character makes
 a new object where C stores a byte. If a loop only appends to a string and reads its bytes or
