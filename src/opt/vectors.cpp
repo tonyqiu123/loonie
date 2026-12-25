@@ -18,22 +18,21 @@ using ir::Ty;
 
 // The fast loop calculates with several pairs at a time, so the next one can start while the
 // processor still works on the first, and there are fewer jumps. What goes from one round to the
-// next has to wait for the round before, so a loop with such values gets more pairs. With many
-// values, there are not enough registers for that.
-constexpr int kPairs = 2;
-constexpr int kPairsForTotals = 4;
+// next has to wait for the round before, so a loop with such values gets more groups of rounds.
+// With many values, there are not enough registers for that.
+constexpr int kGroups = 2;
+constexpr int kGroupsForTotals = 4;
 constexpr size_t kMostWideTotals = 2;
-
-// A bool becomes a mask: a pair of ints that are -1 for yes, or 0.
-Ty pairOf(Ty ty) { return ty == Ty::F64 ? Ty::F64x2 : Ty::I64x2; }
 
 class Writer {
  public:
   Writer(ir::Function& function, const Candidate& old)
-      : old_(old), fast_(function, old.loop, phisOf(old.totals)) {
+      : old_(old),
+        fast_(function, old.loop, phisOf(old.totals)),
+        width_(old.needsSingles ? 1 : 2) {
     bool isWide = !old.totals.empty() && old.totals.size() <= kMostWideTotals;
-    pairs_.resize(isWide ? kPairsForTotals : kPairs);
-    for (size_t i = 0; i < pairs_.size(); ++i) pairs_[i].offset = 2 * static_cast<int64_t>(i);
+    groups_.resize(isWide ? kGroupsForTotals : kGroups);
+    for (int i = 0; i < std::ssize(groups_); ++i) groups_[i].offset = width_ * i;
   }
 
   void run() {
@@ -45,15 +44,15 @@ class Writer {
     }
     std::vector<IndexCheck> checks = old_.checks;
     for (IndexCheck& check : checks) check.length = steady(check.length);
-    fast_.begin(2 * std::ssize(pairs_), checks);
+    fast_.begin(width_ * std::ssize(groups_), checks);
     for (size_t i = 0; i < old_.totals.size(); ++i) {
-      Instr* start = old_.totals[i].kind == Total::Sum ? same(0) : twice(fast_.start(i));
-      for (Pair& pair : pairs_) pair.totals.push_back(fast_.carry(start));
+      Instr* start = old_.totals[i].kind == Total::Sum ? same(0) : spread(fast_.start(i));
+      for (Group& group : groups_) group.totals.push_back(fast_.carry(start));
     }
     // No round needs what another one does, so the order of the pairs does not matter. This one
     // puts loads next to loads.
     for (const Instr* instr : old_.work) {
-      for (Pair& pair : pairs_) join(*instr, pair);
+      for (Group& group : groups_) join(*instr, group);
     }
     std::vector<Instr*> results;
     for (size_t i = 0; i < old_.totals.size(); ++i) {
@@ -64,8 +63,8 @@ class Writer {
   }
 
  private:
-  // Two neighbouring rounds.
-  struct Pair {
+  // The rounds whose values share registers: two neighbours, or one alone.
+  struct Group {
     int64_t offset = 0;
     std::vector<Instr*> totals;                         // when the rounds begin
     std::unordered_map<const Instr*, Instr*> values;    // by the value of the old loop
@@ -81,6 +80,12 @@ class Writer {
     std::vector<Instr*> phis;
     for (const Total& total : totals) phis.push_back(total.phi);
     return phis;
+  }
+
+  // For the values of a group. A bool becomes a mask: a pair of ints that are -1 for yes, or 0.
+  Ty typeOf(Ty ty) const {
+    if (width_ == 1) return ty;
+    return ty == Ty::F64 ? Ty::F64x2 : Ty::I64x2;
   }
 
   // --- In front of the loop ---
@@ -109,26 +114,27 @@ class Writer {
     steady_[&instr] = copy;
   }
 
-  // The same int in both halves.
+  // The same int for all rounds of a group.
   Instr* same(int64_t value) {
     Instr*& found = same_[value];
-    if (!found) {
-      Instr* single = fast_.number(value);
-      found = fast_.emit(fast_.front(), Op::Pair, Ty::I64x2, {single, single}, *old_.loop.counter);
-    }
-    return found;
+    if (found) return found;
+    found = fast_.number(value);
+    if (width_ == 1) return found;
+    return found = fast_.emit(fast_.front(), Op::Pair, Ty::I64x2, {found, found},
+                              *old_.loop.counter);
   }
 
-  Instr* twice(Instr* value) {
+  Instr* spread(Instr* value) {
+    if (width_ == 1) return steady(value);
     if (value->ty == Ty::Bool && value->isConst()) return same(value->imm ? -1 : 0);
-    Instr*& found = twice_[value];
+    Instr*& found = spread_[value];
     if (found) return found;
     Instr* single = steady(value);
     if (value->ty == Ty::Bool) {
       Instr *yes = fast_.number(-1), *no = fast_.number(0);
       single = fast_.emit(fast_.front(), Op::Select, Ty::I64, {single, yes, no}, *value);
     }
-    return found = fast_.emit(fast_.front(), Op::Pair, pairOf(value->ty), {single, single}, *value);
+    return found = fast_.emit(fast_.front(), Op::Pair, typeOf(value->ty), {single, single}, *value);
   }
 
   // --- The rounds ---
@@ -137,36 +143,37 @@ class Writer {
     return fast_.emit(fast_.body(), op, ty, std::move(args), like);
   }
 
-  // Does the work of `instr` for two rounds.
-  void join(const Instr& instr, Pair& pair) {
-    pair.values[&instr] = joinedWork(instr, pair);
+  // Does the work of `instr` for the rounds of a group.
+  void join(const Instr& instr, Group& group) {
+    group.values[&instr] = joinedWork(instr, group);
   }
 
-  Instr* joinedWork(const Instr& instr, const Pair& pair) {
+  Instr* joinedWork(const Instr& instr, const Group& group) {
     if (auto pick = old_.pickOf(&instr)) {
-      Instr* mask = joined(pick->condition, pair);
-      Instr *yes = joined(pick->yes, pair), *no = joined(pick->no, pair);
-      return emit(Op::PairSelect, pairOf(instr.ty), {mask, yes, no}, instr);
+      Instr* mask = joined(pick->condition, group);
+      Instr *yes = joined(pick->yes, group), *no = joined(pick->no, group);
+      return emit(Op::PairSelect, typeOf(instr.ty), {mask, yes, no}, instr);
     }
     if (instr.op == Op::IntToFloat) {
-      int64_t offset = *old_.offsetOf(instr.args[0]) + pair.offset;
+      int64_t offset = *old_.offsetOf(instr.args[0]) + group.offset;
       Instr* first = emit(Op::IntToFloat, Ty::F64, {index(offset)}, instr);
+      if (width_ == 1) return first;
       Instr* second = emit(Op::IntToFloat, Ty::F64, {index(offset + 1)}, instr);
       return emit(Op::Pair, Ty::F64x2, {first, second}, instr);
     }
     std::vector<Instr*> args;
     if (instr.op == Op::ItemGet || instr.op == Op::ItemSet) {
-      Instr* at = index(*old_.offsetOf(instr.args[2]) + pair.offset);
+      Instr* at = index(*old_.offsetOf(instr.args[2]) + group.offset);
       args = {steady(instr.args[0]), steady(instr.args[1]), at};
-      if (instr.op == Op::ItemSet) args.push_back(joined(instr.args[3], pair));
+      if (instr.op == Op::ItemSet) args.push_back(joined(instr.args[3], group));
     } else {
-      for (Instr* arg : instr.args) args.push_back(joined(arg, pair));
+      for (Instr* arg : instr.args) args.push_back(joined(arg, group));
     }
     if (auto comparison = comparisonOfPairs(instr)) {
       return emit(*comparison, Ty::I64x2, std::move(args), instr);
     }
     if (instr.op == Op::Not) return emit(Op::Xor, Ty::I64x2, {args[0], same(-1)}, instr);
-    Ty ty = instr.op == Op::ItemSet ? Ty::Void : pairOf(instr.ty);
+    Ty ty = instr.op == Op::ItemSet ? Ty::Void : typeOf(instr.ty);
     Instr* both = emit(instr.op, ty, std::move(args), instr);
     both->type = instr.type;
     return both;
@@ -182,9 +189,9 @@ class Writer {
     return found;
   }
 
-  Instr* joined(Instr* value, const Pair& pair) {
-    auto changing = pair.values.find(value);
-    return changing != pair.values.end() ? changing->second : twice(value);
+  Instr* joined(Instr* value, const Group& group) {
+    auto changing = group.values.find(value);
+    return changing != group.values.end() ? changing->second : spread(value);
   }
 
   // --- Sums ---
@@ -192,31 +199,33 @@ class Writer {
   using Gains = std::unordered_map<const Instr*, Gain>;
 
   // What has been added between the phi and `value`.
-  Gain gainOf(const Instr* value, const Instr* phi, const Pair& pair, Gains& known) {
+  Gain gainOf(const Instr* value, const Instr* phi, const Group& group, Gains& known) {
     if (value == phi) return {};
     if (auto found = known.find(value); found != known.end()) return found->second;
     Gain gain;
     if (auto pick = old_.pickOf(value)) {
-      Gain yes = gainOf(pick->yes, phi, pair, known), no = gainOf(pick->no, phi, pair, known);
-      gain = choose(joined(pick->condition, pair), yes, no, *value);
+      Gain yes = gainOf(pick->yes, phi, group, known), no = gainOf(pick->no, phi, group, known);
+      gain = choose(joined(pick->condition, group), yes, no, *value);
     } else {
       bool isFirst = old_.belongsTo(value->args[0], phi);
       Instr* item = value->args[isFirst ? 1 : 0];
-      Gain more{joined(item, pair), value->op == Op::Sub, item->isConst() && item->imm == 1};
-      gain = plus(gainOf(value->args[isFirst ? 0 : 1], phi, pair, known), more, *value);
+      Gain more{joined(item, group), value->op == Op::Sub, item->isConst() && item->imm == 1};
+      gain = plus(gainOf(value->args[isFirst ? 0 : 1], phi, group, known), more, *value);
     }
     return known[value] = gain;
   }
 
   Gain plus(Gain a, Gain b, const Instr& like) {
     if (!a.value || !b.value) return a.value ? a : b;
+    Ty ty = typeOf(Ty::I64);
     if (a.isNegative == b.isNegative) {
-      return {emit(Op::Add, Ty::I64x2, {a.value, b.value}, like), a.isNegative};
+      return {emit(Op::Add, ty, {a.value, b.value}, like), a.isNegative};
     }
     if (a.isNegative) std::swap(a, b);
-    return {emit(Op::Sub, Ty::I64x2, {a.value, b.value}, like)};
+    return {emit(Op::Sub, ty, {a.value, b.value}, like)};
   }
 
+  // Only for pairs.
   Gain choose(Instr* mask, Gain yes, Gain no, const Instr& like) {
     if (!yes.value && !no.value) return {};
     if (yes.value && no.value) {
@@ -232,23 +241,24 @@ class Writer {
     return {emit(Op::And, Ty::I64x2, {gain.value, mask}, like), gain.isNegative};
   }
 
-  // Each pair adds up its own rounds. After the loop, all of that comes together.
+  // Each group adds up its own rounds. After the loop, all of that comes together.
   Instr* finishSum(size_t i) {
     const Total& total = old_.totals[i];
+    Ty ty = typeOf(Ty::I64);
     Instr* all = nullptr;
-    for (Pair& pair : pairs_) {
+    for (Group& group : groups_) {
       Gains known;
-      Gain gain = gainOf(total.last, total.phi, pair, known);
-      Instr* next = pair.totals[i];
+      Gain gain = gainOf(total.last, total.phi, group, known);
+      Instr* next = group.totals[i];
       if (gain.value) {
         Op op = gain.isNegative ? Op::Sub : Op::Add;
-        next = emit(op, Ty::I64x2, {next, gain.value}, *total.phi);
+        next = emit(op, ty, {next, gain.value}, *total.phi);
       }
-      FastLoop::setNext(pair.totals[i], next);
-      all = all ? after(Op::Add, Ty::I64x2, {all, next}, total) : next;
+      FastLoop::setNext(group.totals[i], next);
+      all = all ? after(Op::Add, ty, {all, next}, total) : next;
     }
-    return after(Op::Add, Ty::I64, {fast_.start(i), after(Op::AddHalves, Ty::I64, {all}, total)},
-                 total);
+    if (width_ == 2) all = after(Op::AddHalves, Ty::I64, {all}, total);
+    return after(Op::Add, Ty::I64, {fast_.start(i), all}, total);
   }
 
   // --- The best number ---
@@ -258,13 +268,13 @@ class Writer {
     Op best = total.kind == Total::Largest ? Op::PairMax : Op::PairMin;
     Ty ty = total.phi->ty;
     Instr* all = nullptr;
-    for (Pair& pair : pairs_) {
-      Instr* next = pair.totals[i];
+    for (Group& group : groups_) {
+      Instr* next = group.totals[i];
       for (Instr* item : total.items) {
-        next = emit(best, pairOf(ty), {joined(item, pair), next}, *total.phi);
+        next = emit(best, typeOf(ty), {joined(item, group), next}, *total.phi);
       }
-      FastLoop::setNext(pair.totals[i], next);
-      all = all ? after(best, pairOf(ty), {next, all}, total) : next;
+      FastLoop::setNext(group.totals[i], next);
+      all = all ? after(best, typeOf(ty), {next, all}, total) : next;
     }
     Instr* first = after(Op::Half, ty, {all}, total);
     Instr* second = after(Op::Half, ty, {all}, total);
@@ -301,9 +311,10 @@ class Writer {
 
   const Candidate& old_;
   FastLoop fast_;
-  std::vector<Pair> pairs_;
+  int width_;  // rounds in a group
+  std::vector<Group> groups_;
   std::unordered_map<const Instr*, Instr*> steady_;  // the copies of what runs early
-  std::unordered_map<const Instr*, Instr*> twice_;   // the same value in both halves
+  std::unordered_map<const Instr*, Instr*> spread_;  // the same value for a whole group
   std::map<int64_t, Instr*> same_;                   // the same for constants
   std::map<int64_t, Instr*> indexes_;                // by offset
   Instr* again_ = nullptr;                           // whether the old loop has to do it all

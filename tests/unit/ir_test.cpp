@@ -992,11 +992,27 @@ TEST(vectors_work_on_ints_and_add_them_up) {
            "for v in x { a += v; print(a); }",           // somebody looks at the sum
            "for v in x { a = v - a; }",                   // the order matters
            "for v in x { a += v; a = a ^ k; }",
-           "for v in x { a += v * k; }",                  // there is no such multiplication
+           "for v in x { a += v * k; }",                  // see the next test
            "for i in 1..n { x[i] = x[i - 1] + k; }",
            "for i in 0..n { a += i; }"}) {
     CHECK_EQ(work(loop), "0 loads, 0 sums");
   }
+}
+
+TEST(sums_of_products_have_four_totals) {
+  auto products = [](const std::string& loop) {
+    std::string dump = dumpOf("fn f(x: [int], y: [int], n: int, k: int) -> int { let a = 0; " +
+                              loop + " return a; }", "f");
+    int n = 0;
+    for (size_t at = 0; (at = dump.find("= mul ", at)) != std::string::npos; ++at) ++n;
+    return n;
+  };
+  // Four, and one in the old loop.
+  CHECK_EQ(products("for v in x { a += v * k; }"), 5);
+  CHECK_EQ(products("for i in 0..n { a -= x[i] * y[i] + k; }"), 5);
+  CHECK_EQ(products("for v in x { if v > k { a += v * v; } }"), 1);
+  CHECK_EQ(products("for i in 0..n { y[i] = x[i] * k; }"), 1);  // waits for nothing
+  CHECK_EQ(products("for v in x { a = a * k + v; }"), 1);
 }
 
 TEST(vectors_find_the_best_and_choose) {

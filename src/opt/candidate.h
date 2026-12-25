@@ -58,6 +58,9 @@ class Candidate {
   std::vector<ir::Instr*> early;               // gives the same in every round
   std::vector<ir::Instr*> work;                // what the fast loop does with pairs
   std::vector<Total> totals;
+  // Pairs cannot multiply ints. Then the fast loop does its rounds with single numbers. That is
+  // still faster if they are added up, because each round has a total of its own to wait for.
+  bool needsSingles = false;
   std::vector<IndexCheck> checks;              // of indexes that change
   std::set<const ir::Instr*> neverNegative;    // indexes that `early` checks
   std::set<std::pair<ir::Instr*, ir::Instr*>> apart;  // arrays that must not be the same
@@ -73,6 +76,7 @@ class Candidate {
   // Whether the fast version can deal with it.
   bool classify(ir::Instr* instr);
   bool isComparison(const ir::Instr& instr) const;
+  bool isGoodForSingles() const;
   std::vector<ir::Instr*> operandsOf(const ir::Instr* instr) const;
 
   bool isSteady(const ir::Instr* instr) const {

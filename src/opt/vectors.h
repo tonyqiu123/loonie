@@ -14,7 +14,7 @@ namespace loonie::opt {
 // C needs a promise that `x` and `y` do not overlap. Here two arrays are the same one or have
 // nothing in common, so one comparison settles it, and only if the two are not indexed alike.
 //
-// It also adds up ints, and finds the largest or smallest number. Floats have to be added in the
+// It also adds up ints, one by one but in four sums if they are products, and finds the largest or smallest number. Floats have to be added in the
 // order of the program, because each addition rounds.
 //
 // A choice as in `if x > limit { n += 1; }` is not a problem: all rounds compute both ways, and a

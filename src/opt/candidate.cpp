@@ -15,8 +15,7 @@ namespace {
 
 constexpr size_t kLongest = 80;  // instructions in the loop
 
-// What pairs can do as well. A multiplication of two ints of 64 bits is missing in NEON and SSE2,
-// the instructions that every arm64 and x86-64 processor has.
+// What pairs can do as well.
 bool isWorkForPairs(const Instr& instr) {
   switch (instr.op) {
     case Op::Add:
@@ -69,6 +68,7 @@ bool Candidate::fits(Facts& facts) {
   // Nobody else may look at a value before its last round.
   if (owner_.size() != carried_.size()) return false;
   if ((stores_.empty() && totals.empty()) || !findOverlaps()) return false;
+  if (needsSingles && !isGoodForSingles()) return false;
   // All questions come before the first change.
   loop.learnLimits(facts);
   for (const Instr* instr : early) {
@@ -168,8 +168,10 @@ bool Candidate::classify(Instr* instr) {
     }
     if (instr->op == Op::ItemSet && !isPairOrSteady(instr->args[3])) return false;
     (instr->op == Op::ItemSet ? stores_ : loads_).push_back(instr);
-  } else if (isWorkForPairs(*instr) || isComparison(*instr) || pickOf(instr)) {
+  } else if (isWorkForPairs(*instr) || isComparison(*instr) || pickOf(instr) ||
+             instr->op == Op::Mul) {
     if (instr->ty == Ty::Ref) return false;
+    needsSingles |= instr->op == Op::Mul;
     if (!std::ranges::all_of(operands, [&](auto* arg) { return isPairOrSteady(arg); })) {
       return false;
     }
@@ -179,6 +181,16 @@ bool Candidate::classify(Instr* instr) {
   isWork_.insert(instr);
   work.push_back(instr);
   return true;
+}
+
+// NEON and SSE2, which every arm64 and x86-64 processor has, have no multiplication for ints of
+// 64 bits.
+bool Candidate::isGoodForSingles() const {
+  bool addsUp = std::ranges::all_of(totals, [](auto& total) { return total.kind == Total::Sum; });
+  bool hasMasks = std::ranges::any_of(instrs_, [&](auto* instr) {
+    return pickOf(instr) || (isWork_.contains(instr) && instr->ty == Ty::Bool);
+  });
+  return !totals.empty() && addsUp && stores_.empty() && !hasMasks;
 }
 
 std::vector<Instr*> Candidate::operandsOf(const Instr* instr) const {

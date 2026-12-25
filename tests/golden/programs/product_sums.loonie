@@ -1,0 +1,33 @@
+// Compiled code adds up four products at a time, each in a sum of its own. Every length gets its
+// turn, because the last rounds are left to the ordinary loop.
+fn dot(a: [int], b: [int]) -> int {
+  let sum = 0;
+  for i in 0..len(a) { sum += a[i] * b[i]; }
+  return sum;
+}
+fn moments(values: [int], middle: int) -> int {
+  let first = 5;
+  let second = 0;
+  for value in values {
+    let distance = value - middle;
+    first -= distance;
+    second += distance * distance;
+  }
+  return first * 1000003 + second;
+}
+// The product of neighbours.
+fn neighbours(values: [int]) -> int {
+  let sum = 0;
+  for i in 1..len(values) { sum += values[i] * values[i - 1] * 3; }
+  return sum;
+}
+
+for n in 0..19 {
+  let a: [int] = [];
+  let b: [int] = [];
+  for i in 0..n {
+    push(a, i * 7919 % 101 - 50);
+    push(b, 9223372036854775807 - i * 12345678901);  // the products do not fit, and wrap around
+  }
+  print(n, dot(a, a), dot(a, b), dot(b, b), moments(a, 3), neighbours(a), neighbours(b));
+}
