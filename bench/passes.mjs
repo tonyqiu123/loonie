@@ -43,7 +43,8 @@ function renderCell(times, name, places) {
 // The rows are in the order in which the passes run for the first time.
 export function renderPassTable(report) {
   const programs = Object.entries(report.times);
-  const heads = programs.map(([name]) => `<th scope="col">${name}</th>`).join("");
+  // There are many columns, so a long name may take two lines.
+  const heads = programs.map(([name]) => `<th scope="col">${name.replaceAll("_", "_<wbr>")}</th>`).join("");
   const rows = [...report.passes, kNone, kAgain].map((name) =>
     `<tr><th scope="row">${name}</th>${programs.map(([, times]) => renderCell(times, name, report.places)).join("")}</tr>`);
   return `<table><thead><tr><th scope="col">Without</th>${heads}</tr></thead><tbody>${rows.join("")}</tbody></table>`;

@@ -281,7 +281,8 @@ th, td { padding: 7px 18px 6px 0; border-bottom: 1px solid var(--edge); text-ali
 .numbers .native { font-weight: 700; }
 .numbers .native small { font-weight: 400; }
 .passes table { font-size: 14px; font-variant-numeric: tabular-nums; }
-.passes th, .passes td { padding: 5px 14px 4px 0; white-space: nowrap; }
+.passes th, .passes td { padding: 5px 11px 4px 0; white-space: nowrap; }
+.passes thead th { vertical-align: bottom; white-space: normal; }
 .passes td, .passes thead th + th { text-align: right; }
 .passes .much { font-weight: 700; }
 .passes .noise { color: var(--slate); }

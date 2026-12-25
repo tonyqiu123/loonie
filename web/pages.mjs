@@ -150,7 +150,7 @@ function benchmarkPage() {
       path,
       title: "Benchmarks - Loonie",
       description: "Loonie's native code and its virtual machine next to C, Go, LuaJIT, Node.js and CPython, with the losses and the method.",
-      main: fill(template("benchmarks"), { verdict: verdict(reports[0]), charts: charts.join("\n"), passes: passes.join("\n"), runs: reports[0].runs }),
+      main: fill(template("benchmarks"), { verdict: verdict(reports), charts: charts.join("\n"), passes: passes.join("\n"), runs: reports[0].runs }),
     }),
   };
 }

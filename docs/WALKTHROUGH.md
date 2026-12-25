@@ -380,7 +380,7 @@ Walking the tree follows a pointer and makes a C++ call for every node, while by
 a flat array that the CPU reads in order. Machine code is much faster again, and Loonie makes
 that too, but it needs one code generator per processor and an assembler on the machine.
 Bytecode is portable, starts at once, runs in a browser, and is still about two to eight
-times as fast as CPython on the six benchmarks. It is also what the native code is compared with in the tests.
+times as fast as CPython on the benchmarks. It is also what the native code is compared with in the tests.
 
 **3. How is an instruction encoded?**
 One 32-bit word: 8 bits of opcode and then three 8-bit operands, or one 8-bit and one
@@ -853,6 +853,10 @@ questions in front of the fast loop make counting in ten characters 4 to 5% slow
 One reason is gone: clang computes the x and the y of a body in `nbody` with one instruction,
 and Loonie does the same now ([`class Pairing` src/opt/pairs.cpp:48](../src/opt/pairs.cpp#L48)).
 On a Neoverse N2, that took it from 1.54 to 1.12 times the time of C.
+
+The largest gap is in `maximum`, two loops over ints with an `if` inside. On arm64, clang compares
+four ints in every round, and Loonie one. On a Neoverse N2 that makes 2.9 times the time of C, and
+1.2 times if clang may not use vector instructions.
 
 Another one is what the language promises. A string never changes, so adding a character makes
 a new object where C stores a byte. If a loop only appends to a string and reads its bytes or

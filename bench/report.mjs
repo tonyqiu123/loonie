@@ -56,10 +56,10 @@ export function loadReports() {
   });
 }
 
-// "INTEL(R) XEON(R) PLATINUM 8573C, Linux 7.0" shouts, others add "CPU @ 2.80GHz". Older
-// results do not tell the name of an arm64 processor.
+// "INTEL(R) XEON(R) PLATINUM 8573C, Linux 7.0" shouts, others add "CPU @ 2.80GHz" or "64-Core
+// Processor". Older results do not tell the name of an arm64 processor.
 function processorOf(report) {
-  return report.machine.split(",")[0].replace(/\((R|TM)\)| CPU @ .*/g, "")
+  return report.machine.split(",")[0].replace(/\((R|TM)\)| CPU @ .*| \d+-Core Processor/g, "")
     .replace(/\b(INTEL|XEON|PLATINUM|GOLD)\b/g, (word) => word[0] + word.slice(1).toLowerCase());
 }
 
@@ -94,7 +94,7 @@ const times = (ratio) => (ratio < 10 ? ratio.toFixed(2) : ratio < 100 ? ratio.to
 
 export const kPanel = { width: 290, top: 44, row: 19, left: 88, right: 46, bottom: 24 };
 const kLow = 0.4;
-const kHigh = 250;
+const kHigh = 300;
 const plotWidth = kPanel.width - kPanel.left - kPanel.right;
 
 export const panelHeight = (rows) => kPanel.top + rows * kPanel.row + kPanel.bottom;
@@ -181,18 +181,22 @@ export function renderTable(report) {
   return `<table><thead><tr><th scope="col">Milliseconds</th>${heads}</tr></thead><tbody>${body.join("")}</tbody></table>`;
 }
 
-// Loonie's native code next to C in words. The website and the README use this.
-export function verdict(report) {
+function besideC(report) {
   const ratios = report.benchmarks
     .map((benchmark) => ({ name: benchmark.name, ratio: rowsOf(report, benchmark).find((row) => row.id === "native").ratio }))
     .sort((a, b) => a.ratio - b.ratio);
   const close = ratios.filter(({ ratio }) => ratio < 1.5).length;
   const programs = close === ratios.length ? `all ${close} programs` : `${close} of the ${ratios.length} programs`;
   const [second, worst] = ratios.slice(-2);
-  return `On an ${report.arch} machine (${processorOf(report)}), native code takes ` +
-    `${ratios[0].ratio.toFixed(2)} to ${worst.ratio.toFixed(2)} times as long as ` +
-    `C compiled with clang -O2. It stays below 1.5 times on ${programs}, ` +
-    `and loses most on ${worst.name} and ${second.name}.`;
+  return `On an ${report.arch} machine (${processorOf(report)}), Loonie takes ` +
+    `${ratios[0].ratio.toFixed(2)} to ${worst.ratio.toFixed(2)} times as long, ` +
+    `stays below 1.5 times on ${programs}, and loses most on ${worst.name} and ${second.name}.`;
+}
+
+// Loonie's native code next to C in words, on every machine: a loss on one of them must not
+// hide behind the other. The website and the README use this.
+export function verdict(reports) {
+  return ["The measure for native code is C, compiled with clang -O2.", ...reports.map(besideC)].join(" ");
 }
 
 // The files that are made from the results: path and content.
@@ -205,7 +209,7 @@ function* outputs() {
   }
   const readme = join(results, "../../README.md");
   yield [readme, readFileSync(readme, "utf8")
-    .replace(/(<!-- numbers[^>]*-->\n)[^]*?(\n<!-- end -->)/, (_, start, end) => start + verdict(reports[0]) + end)];
+    .replace(/(<!-- numbers[^>]*-->\n)[^]*?(\n<!-- end -->)/, (_, start, end) => start + verdict(reports) + end)];
 }
 
 function main() {

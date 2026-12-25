@@ -22,12 +22,13 @@ tokens, its bytecode, its SSA form after each optimization and its machine code.
 </picture>
 
 <!-- numbers, written by bench/report.mjs -->
-On an x86-64 machine (Intel Xeon Platinum 8573C), native code takes 0.68 to 1.15 times as long as C compiled with clang -O2. It stays below 1.5 times on all 6 programs, and loses most on fib and spectral_norm.
+The measure for native code is C, compiled with clang -O2. On an x86-64 machine (AMD EPYC 7763), Loonie takes 0.55 to 1.15 times as long, stays below 1.5 times on all 8 programs, and loses most on maximum and matrix. On an arm64 machine (Neoverse N2), Loonie takes 0.56 to 2.91 times as long, stays below 1.5 times on 7 of the 8 programs, and loses most on maximum and matrix.
 <!-- end -->
 
-On `binary_trees` it is faster than C, but uses about five times the memory. The
-[benchmark page](https://tonyqiu123.github.io/loonie/benchmarks.html) explains the differences,
-and has the method, the numbers for arm64 and what each optimization is worth.
+On `binary_trees` it is faster than C, but uses about five times the memory. On `maximum`, clang's
+vector instructions make C slower on this x86-64 machine: next to C without them, Loonie takes 2.3
+times as long. The [benchmark page](https://tonyqiu123.github.io/loonie/benchmarks.html) explains
+the differences, and has the method, the numbers for arm64 and what each optimization is worth.
 `python3 bench/run.py` repeats it.
 
 ## It compiles itself
