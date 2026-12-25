@@ -898,7 +898,26 @@ Twenty characters take less than half the time of v0.6.0, but 2 to 6% more than 
 make choices, on four of five processors: after sixteen of them, four are left for the old loop. The
 [benchmark page](https://tonyqiu123.github.io/loonie/benchmarks.html) has the list of what got slower.
 
-**50. How can one instruction look at sixteen characters?**
+**50. How can a loop that pushes be fast?**
+`for i in 0..n { push(row, i); }` has two hidden costs. Each push reads the length of the array and
+writes the next one, and through memory that makes every round wait for the one before. And the array
+runs out of room again and again: each time it moves to a place of twice the size.
+
+So the length stays in a register while the loop runs
+([`void keepLengths` src/opt/lengths.cpp:292](../src/opt/lengths.cpp#L292)). It goes back into the array
+wherever somebody could look at it: behind the loop, in front of a call, and before the array grows.
+That is only right if the loop has no second name for the same array. An array that was made in this
+function, and that nobody else has seen yet, has none.
+And if every round pushes, the loop knows how many items are still to come when there is no room, so
+the array grows once ([`void expectPushes` src/opt/room.cpp:34](../src/opt/room.cpp#L34)). An error or a
+`return` can end the loop early, so it takes no more than 4 KB ahead.
+
+A program that makes 150,000 rows of 200 ints takes 43 to 72% less time than in v0.7.1, and a product
+of matrices whose rows are made with `push` 10 to 27% less, on four processors. At first, the rows
+became 2.5 times slower on one of them, although their code was better. The reason was in the system
+library: see question 22.
+
+**51. How can one instruction look at sixteen characters?**
 A register for floats has room for sixteen bytes, too. A comparison of two such registers gives a
 third one, with 255 where the answer is yes and 0 where it is no. The hard part is the `if`: it
 cannot send some of the sixteen characters one way and the rest another way. So every block of the
@@ -912,7 +931,7 @@ nothing but count: no store, no call, no `break`. The end and the errors are lef
 as for the numbers above. A program that counts the spaces and vowels of long texts takes a fifth of
 the time of the same loops in C on both of those processors.
 
-**51. Why is native code slower than C in some benchmarks?**
+**52. Why is native code slower than C in some benchmarks?**
 One reason is gone: clang computes the x and the y of a body in `nbody` with one instruction,
 and Loonie does the same now ([`class Pairing` src/opt/pairs.cpp:48](../src/opt/pairs.cpp#L48)).
 On a Neoverse N2, that took it from 1.54 to 1.12 times the time of C.
@@ -961,7 +980,7 @@ checked by changing the C program, and which gaps are not explained yet.
 
 ## The compiler in Loonie
 
-**52. What does it prove that all three generations are the same?**
+**53. What does it prove that all three generations are the same?**
 That the compiler in Loonie does the same as the one in C++ on 9,000 lines. Usually the first
 generation comes from another compiler and looks different, so only the second and the third can
 be compared. Here both compilers write the same format, and the proof is already that the first
@@ -969,7 +988,7 @@ two are equal. The third only adds that the compiler does the same every time. N
 proves that the bytecode is right: a mistake that both compilers make would be in all three. For
 that there are the programs whose output is known.
 
-**53. May you run bytecode that somebody else has saved?**
+**54. May you run bytecode that somebody else has saved?**
 Only if you would run an executable of theirs. The reader checks that the file is complete and
 that registers, constants, types, functions and jumps exist
 ([`LoadedProgram readBytecode` src/bytecode_file.cpp:427](../src/bytecode_file.cpp#L427)).
@@ -982,20 +1001,20 @@ compilers, so that would be a lot of code for little.
 
 ## Tools
 
-**54. How does the formatter keep comments, if they are not in the tree?**
+**55. How does the formatter keep comments, if they are not in the tree?**
 It prints tokens and not the tree. The tree only says what a token means, for example
 whether a `<` starts type arguments. Comments hang on the token next to them. How to break
 long lines is decided by groups: a group goes on one line if it fits, and otherwise all of
 its breaks become new lines ([`bool fits` tools/doc.cpp:108](../tools/doc.cpp#L108)).
 
-**55. How do you know that the formatter never changes a program?**
+**56. How do you know that the formatter never changes a program?**
 It checks itself on every run. It reads its own output again, and if the tokens or the
 comments are not the same as before, it stops and writes nothing ([`std::string essence`
 tools/format.cpp:666](../tools/format.cpp#L666)). The tests also format programs whose line
 breaks and comments were scattered at random, and format the result again, which must not
 change it.
 
-**56. Why does the language server compile the whole program after every change?**
+**57. Why does the language server compile the whole program after every change?**
 Because it is fast enough. From a change to the new errors it takes 3 ms for a file of 1,100
 lines, 28 ms for one of 11,000, and 16 ms for a file of `selfhost/`, a program of 14 files
 (Apple M4). It has to be the whole program: the methods of a type can be in other files than
@@ -1006,7 +1025,7 @@ and it is where such servers get their bugs. One detail matters more: editors co
 in UTF-16 units, and the compiler counts bytes ([`class Positions`
 tools/lsp/positions.h:13](../tools/lsp/positions.h#L13)).
 
-**57. How does it know where a name is declared?**
+**58. How does it know where a name is declared?**
 It asks the checker, which finds out anyway. If a tool wants to know, the checker writes down
 every name together with its declaration ([`struct Uses` src/check/uses.h:32](../src/check/uses.h#L32)).
 A second search in the server would be a second set of rules for scopes, methods and
@@ -1015,14 +1034,14 @@ side: it puts a name that does not exist at the cursor, and the names that the c
 suggest are the ones that can stand there ([`Json completions`
 tools/lsp/completion.cpp:128](../tools/lsp/completion.cpp#L128)).
 
-**58. Can a rename break a program?**
+**59. Can a rename break a program?**
 Two declarations can end up with the same name, and then the program may still compile and do
 something else. So the server tries the change first and compares what every name stands for
 before and after. If one of them moved to another declaration, it refuses
 ([`Renaming::problemWith` tools/lsp/rename.cpp:64](../tools/lsp/rename.cpp#L64)). It does this
 for every program that has the file, such as a program and its tests.
 
-**59. How does the playground run without a server?**
+**60. How does the playground run without a server?**
 The compiler and the VM are compiled to WebAssembly and run in a worker, so an endless loop
 does not freeze the page, and Stop simply ends the worker. The stage explorer reads the
 output of `loonie explain`, which prints every stage as JSON with the place in the source
@@ -1030,7 +1049,7 @@ for each row. Machine code is only shown there: a page cannot run it.
 
 ## Trust
 
-**60. How do you know it is correct?**
+**61. How do you know it is correct?**
 Every golden program runs eight ways and must print the same text, errors included: in the
 VM and as machine code, each time also with `--no-opt` and with `--gc-stress`, as machine code
 with few registers, and from a file with its bytecode. Almost all tests also run under
