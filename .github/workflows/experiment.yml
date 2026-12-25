@@ -1,7 +1,7 @@
 name: Experiment
-on: { push: { branches: [native/experiment-rows] } }
+on: { push: { branches: [native/experiment-losses] } }
 jobs:
-  rows:
+  losses:
     strategy:
       fail-fast: false
       matrix:
@@ -10,9 +10,8 @@ jobs:
           - { os: ubuntu-24.04, copy: 2 }
           - { os: ubuntu-24.04, copy: 3 }
           - { os: ubuntu-24.04, copy: 4 }
-          - { os: ubuntu-24.04, copy: 5 }
           - { os: ubuntu-24.04-arm, copy: 1 }
-    name: rows (${{ matrix.os }}, ${{ matrix.copy }})
+    name: losses (${{ matrix.os }}, ${{ matrix.copy }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env: { CXX: clang++ }
@@ -31,5 +30,12 @@ jobs:
           for name in settled pushes lengths room; do
             cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
           done
-          python3 exp/why_rows.py settled pushes lengths room 2>&1 | sed 's/^/RESULT /'
-          pushes/build/loonie --dump-asm exp/push_rows.loonie | sed -n 1,110p | sed 's/^/RESULT asm /'
+          mkdir asm
+          for name in settled pushes lengths room; do
+            for p in examples/lisp examples/json examples/chess exp/int_dot exp/matrix_exact exp/push_filter selfhost/main; do
+              $name/build/loonie --dump-asm $p.loonie > asm/$(basename $p)_$name.s
+            done
+          done
+          STEP=8 python3 exp/compare.py --only=lisp,json,chess,compiler,int_dot,matrix_exact,push_filter,grid settled pushes lengths room 2>&1 | sed 's/^/RESULT /'
+      - uses: actions/upload-artifact@v4
+        with: { name: "asm-${{ matrix.os }}-${{ matrix.copy }}", path: asm }
