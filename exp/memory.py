@@ -10,7 +10,8 @@ programs |= {n: (f"exp/{n}.loonie", []) for n in ("binary_trees", "push_rows", "
 programs |= {n: (f"{base}/examples/{n}.loonie", []) for n in ("chess", "lisp", "json")}
 programs["compiler"] = main, ["save-bytecode", main]
 def watch(command):
-    child = subprocess.Popen(command, stdout=subprocess.PIPE)
+    output = open("memory-output", "w+b")  # not a pipe: that is full after 64 KB
+    child = subprocess.Popen(command, stdout=output)
     seen, peak, start = [], 0, time.perf_counter()
     while True:
         try: status = pathlib.Path(f"/proc/{child.pid}/status").read_text()
@@ -21,7 +22,7 @@ def watch(command):
             continue
         seen.append(int(fields["VmRSS"].split()[0])); peak = max(peak, int(fields["VmHWM"].split()[0]))
         time.sleep(0.002)
-    out = child.stdout.read(); child.wait()
+    child.wait(); output.seek(0); out = output.read()
     assert child.returncode == 0, command
     taken = (time.perf_counter() - start) * 1000
     return peak / 1024, statistics.median(seen[len(seen) * 3 // 4:]) / 1024 if seen else 0, taken, out
