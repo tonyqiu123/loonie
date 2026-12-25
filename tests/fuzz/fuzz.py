@@ -844,14 +844,15 @@ class Generator:
 
     def kept_arrays(self):
         """Arrays of all sizes, of which some are kept and some are dropped. Short ones have their
-        items right behind them until they grow, and large ones ask the system for huge pages."""
+        items right behind them until they grow, and large ones ask the system for huge pages.
+        After those, there can be a time that needs little, so that memory goes back."""
         r = self.rng
         kept, new, i, total = (self.fresh(prefix) for prefix in ("v", "v", "i", "v"))
         item = r.choice(["int", "int", "float", "char", "string"])
         size = r.choice([0, 1, 2, 3, 7, 8, 15, 16, 17, 59, 60, 61, 100, 511, 512, 513, 4096, 4097])
         rounds = r.choice([1, 5, 20, 40])
         if self.loops == 0 and item in ("int", "float", "char") and r.random() < 0.15:
-            size, rounds = r.choice([262144, 300000, 700000]), r.choice([2, 4])
+            size, rounds = r.choice([262144, 300000, 700000]), r.choice([2, 4, 6])
         make = r.choice([f"[{self.literal(item)}; {size}]"] * 4 +
                         [f"[{self.literal(item)}; {i} * {size} / {rounds}]",
                          f"[{', '.join(self.literal(item) for _ in range(r.randint(1, 9)))}]"])
@@ -862,11 +863,16 @@ class Generator:
                  f"if len({kept}) > {r.randint(1, 6)} {{ {total} += len(pop({kept})); }}"]
         keep = r.choice([f"push({kept}, {new});", f"if {i} % 3 == 0 {{ push({kept}, {new}); }}"])
         between = " ".join(r.sample(steps, r.randint(0, 3)))
+        later = ""
+        if size > 100000 and r.random() < 0.7:
+            later = (f" {{ let {new} = [{self.literal(item)}]; for {i} in 0..{r.choice([3000, 6000])} "
+                     f"{{ {new} = [{self.literal(item)}; {r.choice([400, 500])}]; "
+                     f"{new}[{i} % 400] = {self.literal(item)}; }} print({new}[..3], len({new})); }}")
         return (f"{{ let {kept}: [[{item}]] = []; let {total} = 0; for {i} in 0..{rounds} {{ "
                 f"let {new} = {make}; {between} {keep} }} "
                 f"for {new} in {kept} {{ {total} = {total} * 31 + len({new}); "
                 f"if len({new}) > 0 {{ print({new}[0], {new}[len({new}) / 2], "
-                f"{new}[len({new}) - 1]); }} }} print({total}); }}")
+                f"{new}[len({new}) - 1]); }} }} print({total}); }}{later}")
 
     def missing_object(self):
         """An object that can be missing, and a loop that reads it if it is there. Its fields become
