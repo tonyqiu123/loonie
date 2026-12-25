@@ -1017,6 +1017,13 @@ long the code is up to the end of the loop, so the compiler has to know the leng
 instruction ([`int lengthOf` src/native/x64_length.cpp:104](../src/native/x64_length.cpp#L104)). A test
 looks at finished programs and checks that no short loop crosses a line.
 
+Behind a jump, a place costs nothing, so there the compiler takes one that was measured and not just any
+that follows the rules. The first version did not, and a comparison on more machines found it: the loop
+of `collatz` has 57 bytes and was put at byte 5 of its line, where it needs no second line. Measured at
+all 64 places, it takes 35 to 42% longer on five Xeons at bytes 5, 21, 37 and 53, and not at the ones next
+to them. On an EPYC 7763 and a 9V74, the best and the worst of all 64 places are 9% apart. Why every
+sixteenth byte is so bad on the Xeons is not found yet.
+
 Something like that happens with pages of 4096 bytes, too. `tak`, which is nothing but calls, was slower
 in v0.8.0 on an EPYC 9V74, with the same machine code. To see why, both versions were built with their
 code at 32 places of a page. The new one is 5% slower at some of them, where the page ends inside of the

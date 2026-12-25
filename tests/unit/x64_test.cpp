@@ -79,10 +79,11 @@ std::string placeOf(const std::vector<std::string>& body) {
   return found;
 }
 
-// The same behind a jump and two instructions.
-std::string placeBehindJump(const std::vector<std::string>& body) {
-  std::vector<ir::Line> lines = {{"f:"}, {"  jmp cold"}, {"before:"}, {"  mov rdx, rax"},
-                                 {"  mov rcx, rax"}, {"head:"}};
+// The same behind a jump and some instructions of 3 bytes.
+std::string placeBehindJump(const std::vector<std::string>& body, size_t instructions = 2) {
+  std::vector<ir::Line> lines = {{"f:"}, {"  jmp cold"}, {"before:"}};
+  lines.insert(lines.end(), instructions, {"  mov rdx, rax"});
+  lines.push_back({"head:"});
   for (const std::string& line : body) lines.push_back({line});
   for (const char* line : {"  jl head", "cold:", "  ret"}) lines.push_back({line});
   native::placeLoops(lines);
@@ -123,11 +124,12 @@ TEST(x64_chooses_places_for_inner_loops) {
   ways.insert(ways.end(), 15, three);
   CHECK_EQ(placeOf(ways), "");
 
-  // Nobody runs what is behind an unconditional jump. There are 6 bytes between it and the loop.
+  // Nobody runs what is behind an unconditional jump.
   CHECK_EQ(placeBehindJump(copies(4, three)), ".p2align 6; .space 58, 0x90; ");
   CHECK_EQ(placeBehindJump(copies(20, three)), ".p2align 6; .space 58, 0x90; ");
   CHECK_EQ(placeBehindJump(copies(21, three)), ".p2align 6; .space 22, 0x90; ");
   CHECK_EQ(placeBehindJump(copies(36, three)), ".p2align 6; .space 12, 0x90; ");
+  CHECK_EQ(placeBehindJump(copies(4, three), 0), ".p2align 6; ");
 
   // Not the one around another loop.
   CHECK_EQ(placeOf({three, "inner:", three, "  jl inner"}), "");

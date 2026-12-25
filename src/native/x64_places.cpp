@@ -145,6 +145,7 @@ std::optional<Gap> findGap(const std::vector<ir::Line>& lines, const Loop& loop)
 // Directives for a gap `bytes` in front of a loop.
 std::vector<std::string> fillGap(int bytes, Window good) {
   int more = (good.best + kLineBytes - bytes % kLineBytes) % kLineBytes;
+  if (more == 0) return {"  .p2align 6"};  // GNU as warns about a space of 0 bytes
   return {"  .p2align 6", std::format("  .space {}, 0x90", more)};
 }
 
