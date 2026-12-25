@@ -22,12 +22,15 @@ jobs:
           sudo apt-get update -q; sudo apt-get install -qy linux-tools-common linux-tools-$(uname -r) || sudo apt-get install -qy linux-tools-azure; sudo sysctl -w kernel.perf_event_paranoid=-1
           uname -r | sed 's/^/RESULT /'
           cat /sys/kernel/mm/transparent_hugepage/enabled /sys/kernel/mm/transparent_hugepage/defrag | sed 's/^/RESULT /'
-          for v in base:474ff4c new:0dd6c62; do
+          for v in base:474ff4c new:0dd6c62 inline:f28e7a4; do
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
             cmake -S $name -B $name/build > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
           done
           cp base/bench/sieve.loonie exp/bench_sieve.loonie; cp base/bench/sieve.c exp/bench_sieve.c
-          python3 exp/rounds.py base new 2>&1 | sed 's/^/RESULT /'
-          python3 exp/resident.py base new 2>&1 | sed 's/^/RESULT /'
-          python3 exp/compare.py --all base new 2>&1 | sed 's/^/RESULT /'
+          python3 exp/rounds.py base inline 2>&1 | sed 's/^/RESULT /'
+          python3 exp/resident.py base inline 2>&1 | sed 's/^/RESULT /'
+          python3 exp/compare.py --all base new inline 2>&1 | sed 's/^/RESULT /'
+          python3 exp/first_limit.py base new inline
+          for name in base new inline; do cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; done
+          python3 exp/phases.py base new inline 2>&1 | sed 's/^/RESULT /'
