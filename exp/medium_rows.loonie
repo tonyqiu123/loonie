@@ -1,9 +1,0 @@
-// Rows of 100 numbers, made with their items and thrown away.
-fn row(n: int) -> [int] {
-  let out = [n; 100];
-  for i in 0..100 { out[i] = out[i] * i; }
-  return out;
-}
-let total = 0;
-for i in 0..400000 { let r = row(i); total = (total + r[i % 100]) & 1048575; }
-print(total);

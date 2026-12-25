@@ -1,26 +1,32 @@
 name: Experiment
-on: { push: { branches: [native/experiment-memory] } }
+on: { push: { branches: [native/experiment-release] } }
 jobs:
-  memory:
+  release:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
-    name: memory (${{ matrix.os }})
+        os: [ubuntu-24.04]
+        copy: [1, 2, 3, 4, 5, 6, 7, 8]
+        include:
+          - { os: ubuntu-24.04-arm, copy: 1 }
+          - { os: ubuntu-24.04-arm, copy: 2 }
+    name: release (${{ matrix.os }}, ${{ matrix.copy }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 80
+    timeout-minutes: 150
     env: { CXX: clang++ }
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          for v in old:df08ca3 new:0bd1383 small:0bd1383 none:0bd1383; do
+          sudo apt-get update -q; sudo apt-get install -qy strace
+          for v in old:df08ca3 new:NEW_COMMIT; do
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
-            if [ $name = small ]; then sed -i 's/kLargestPiece = 32 << 20/kLargestPiece = 4 << 20/' small/src/runtime/runtime.cpp; fi
-            if [ $name = none ]; then sed -i '/mallopt(M_MMAP_THRESHOLD/d; /mallopt(M_TRIM_THRESHOLD/d; /kLargestPiece = /d' none/src/runtime/runtime.cpp; fi
-            git -C $name diff | grep '^[-+]' | sed "s/^/RESULT $name /" || true
             cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
           done
-          cp new/bench/sieve.loonie exp/bench_sieve.loonie
-          python3 exp/memory.py old new small none 2>&1 | sed 's/^/RESULT /'
+          cp old/bench/sieve.loonie exp/bench_sieve.loonie; cp old/bench/sieve.c exp/bench_sieve.c
+          python3 exp/build_cost.py old new 2>&1 | sed 's/^/RESULT build /'
+          STEP=8 python3 exp/compare.py --all old new 2>&1 | sed 's/^/RESULT /'
+          python3 exp/first_limit.py old new
+          for name in old new; do cmake --build $name/build -j4 --target loonie_runtime | tail -1; done
+          python3 exp/phases.py old new 2>&1 | sed 's/^/RESULT phases /'

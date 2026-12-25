@@ -5,7 +5,8 @@ versions = sys.argv[1:]
 print(" ".join(subprocess.run("lscpu | grep 'Model name'", shell=True, capture_output=True, text=True).stdout.split()), flush=True)
 base = versions[0]
 main = f"{base}/selfhost/main.loonie"
-programs = {n: (f"exp/{n}.loonie", []) for n in ("memory_spike", "memory_service", "memory_texts", "binary_trees", "push_rows", "matrix", "bench_sieve", "strings", "one")}
+programs = {n: (f"exp/memory/{n}.loonie", []) for n in ("memory_spike", "memory_service", "memory_texts")}
+programs |= {n: (f"exp/{n}.loonie", []) for n in ("binary_trees", "push_rows", "matrix", "bench_sieve", "strings", "one")}
 programs |= {n: (f"{base}/examples/{n}.loonie", []) for n in ("chess", "lisp", "json")}
 programs["compiler"] = main, ["save-bytecode", main]
 def watch(command):
