@@ -1,0 +1,32 @@
+// The product of two matrices, written down in the usual way: float loops over two arrays.
+fn multiply(a: [[float]], b: [[float]]) -> [[float]] {
+  let n = len(a);
+  let product: [[float]] = [];
+  for i in 0..n {
+    let row = [0.0; n];
+    for k in 0..n {
+      for j in 0..n { row[j] = row[j] + a[i][k] * b[k][j]; }
+    }
+    push(product, row);
+  }
+  return product;
+}
+
+fn example(n: int) -> [[float]] {
+  let matrix: [[float]] = [];
+  for i in 0..n {
+    let row = [0.0; n];
+    for j in 0..n { row[j] = float(i * j % 7) / 7.0; }
+    push(matrix, row);
+  }
+  return matrix;
+}
+
+let n = 300;
+let matrix = example(n);
+let sum = 0.0;
+for round in 0..6 {
+  let product = multiply(matrix, matrix);
+  sum = sum + product[round + 1][n - 1 - round];
+}
+print(sum);

@@ -1,0 +1,10 @@
+fn above(values: [int], limit: int) -> int {
+  let n = 0;
+  for value in values { if value > limit { n += 1; } }
+  return n;
+}
+let values: [int] = [];
+for i in 0..2000 { push(values, i * 7919 % 100003); }
+let sum = 0;
+for round in 0..60000 { sum += above(values, round); }
+print(sum);

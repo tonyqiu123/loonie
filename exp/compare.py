@@ -51,8 +51,8 @@ for name, (source, arguments) in programs.items():
         print(f"{name:14} the same code"); continue
     in_c = source.with_suffix(".c")
     if in_c.exists():
-        for flags in (["-O2"], ["-O2", "-ffp-contract=off", "-DFLAT"]):
-            file = f"{name}-c{len(flags)}"
+        for number, flags in enumerate((["-O2"], ["-O2", "-ffp-contract=off", "-DFLAT"], ["-O2", "-fno-vectorize", "-fno-slp-vectorize"])):
+            file = f"{name}-c{number}"
             subprocess.run(["clang", *flags, in_c, "-o", file], check=True)
             commands[f"C {' '.join(flags)}", 0] = ["./" + file]
     repeat = max(1, round(60 / run(commands[versions[0], 0])[0]))
