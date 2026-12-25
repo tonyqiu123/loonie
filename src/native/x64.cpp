@@ -8,6 +8,7 @@
 #include "native/emit.h"
 #include "native/emitter.h"
 #include "native/layout.h"
+#include "native/x64_places.h"
 
 namespace loonie::native {
 namespace {
@@ -536,7 +537,9 @@ const Target& x64(Target::System system) {
 }
 
 std::vector<ir::Line> emitX64(const MFunction& function, const Target& target) {
-  return X64Emitter(function, target).run();
+  std::vector<ir::Line> lines = X64Emitter(function, target).run();
+  placeLoops(lines);
+  return lines;
 }
 
 }  // namespace loonie::native

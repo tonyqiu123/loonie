@@ -68,6 +68,7 @@ add_library(loonie_core STATIC
   src/native/debug.cpp src/native/debug_types.cpp src/native/dwarf.cpp src/native/early_exit.cpp
   src/native/emit.cpp src/native/emitter.cpp src/native/intervals.cpp src/native/mir.cpp
   src/native/regalloc.cpp src/native/select.cpp src/native/x64.cpp
+  src/native/x64_length.cpp src/native/x64_places.cpp
   src/opt/candidate.cpp src/opt/cfg.cpp src/opt/checks.cpp src/opt/counts.cpp src/opt/dce.cpp
   src/opt/equality.cpp
   src/opt/evaluate.cpp src/opt/facts.cpp src/opt/fast_loop.cpp
@@ -259,6 +260,11 @@ endforeach()
 if(native_modes AND NOT LOONIE_SANITIZE)
   add_test(NAME bench.runner COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/bench/run.py
     --loonie $<TARGET_FILE:loonie> --rounds 1 --only fib)
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+    file(GLOB examples CONFIGURE_DEPENDS examples/*.loonie)
+    add_test(NAME native.x64_places COMMAND Python3::Interpreter
+      ${PROJECT_SOURCE_DIR}/tests/x64_places.py $<TARGET_FILE:loonie> ${benchmarks} ${examples})
+  endif()
 endif()
 
 # The examples in the language guide are programs too.

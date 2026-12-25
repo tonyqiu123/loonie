@@ -294,8 +294,14 @@ std::string siteLabel(const MFunction& function, int position, const Target& tar
 // predict code in such blocks: on a Neoverse N2, the same function took 95 ms or 143 ms, and
 // only its place was different. A change in one function must not decide that for all others.
 constexpr const char* kAlignment = "  .p2align 6";
+// On x86-64, the first one starts on a new page. On an EPYC 9V74, `tak` took 5% longer if a page
+// ended inside of its hottest function, and where that happened used to depend on the size of the
+// runtime library, which lies in front of it. A small program is in one page now, and a large one
+// always meets the ends of pages at the same places. A Neoverse N2 did not care.
+constexpr const char* kPageAlignment = "  .p2align 12";
 
 Listing generate(const ir::Module& module, const Target& target) {
+  bool isX64 = target.arch == Target::Arch::X64;
   Listing listing;
   std::vector<MFunction> functions;
   for (const auto& function : module.functions) {
@@ -303,7 +309,6 @@ Listing generate(const ir::Module& module, const Target& target) {
     if (!function->isUsed) continue;
     MFunction& out = functions.emplace_back(select(*function, target));
     allocateRegisters(out, target);
-    bool isX64 = target.arch == Target::Arch::X64;
     std::vector<ir::Line> lines = isX64 ? emitX64(out, target) : emitArm64(out, target);
     lines.insert(lines.begin(), ir::Line{kAlignment});
     listing.functions.push_back(
@@ -313,17 +318,17 @@ Listing generate(const ir::Module& module, const Target& target) {
   listing.data = std::format("  .globl {0}loonie_text_end\n{0}loonie_text_end:\n"
                              "  .globl {0}loonie_main\n{0}loonie_main:\n  {2} {0}{1}\n", prefix,
                              symbolOf(*module.functions[module.entry]),
-                             target.arch == Target::Arch::X64 ? "jmp" : "b");
+                             isX64 ? "jmp" : "b");
   listing.data += DataWriter(module, target).run(functions);
   if (target.system == Target::System::Linux) {
     listing.data += "  .section .note.GNU-stack,\"\",%progbits\n";
   }
   // The code starts with the label that all offsets in the tables count from.
   std::vector<ir::Line> start = {{"  .text"},
-                                 {kAlignment},
+                                 {isX64 ? kPageAlignment : kAlignment},
                                  {std::format("  .globl {}loonie_text", prefix)},
                                  {prefix + "loonie_text:"}};
-  if (target.arch == Target::Arch::X64) {
+  if (isX64) {
     start.insert(start.begin(), {"  .intel_syntax noprefix"});
   }
   auto& first = listing.functions.front().lines;
