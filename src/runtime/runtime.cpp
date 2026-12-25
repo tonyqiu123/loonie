@@ -74,7 +74,8 @@ int main(int argc, char** argv) {
   mallopt(M_ARENA_MAX, 1);
   // What a collection frees is needed again before the next one. By itself, glibc would give much
   // of it back to the system each time, only to ask for it again, page by page. These limits are
-  // the highest that it chooses for a program that has freed large pieces.
+  // the highest that it chooses for a program that has freed large pieces. What the program does
+  // not need for a longer time goes back all the same, see Heap::returnMemory().
   constexpr int kLargestPiece = 32 << 20;
   mallopt(M_MMAP_THRESHOLD, kLargestPiece);
   mallopt(M_TRIM_THRESHOLD, 2 * kLargestPiece);

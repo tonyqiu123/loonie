@@ -227,6 +227,9 @@ class Heap {
   // uses the same memory again and again than with fresh memory.
   static constexpr size_t kLeastRoom = size_t{1} << 20;
   static constexpr size_t kRoomForSmallHeaps = size_t{32} << 20;
+  // See returnMemory().
+  static constexpr size_t kLeastToReturn = size_t{16} << 20;
+  static constexpr int kSmallCollections = 8;
   // Longer arrays get an ItemsObject at once. It can often grow without being copied, and next
   // to the work for so many items, one step more is nothing.
   static constexpr size_t kMostBytesBehind = 4096;
@@ -267,6 +270,7 @@ class Heap {
   void markChildren(Object* object);
   void clearMarks();
   void sweep();
+  void returnMemory(size_t used);
   void setCapacity(ArrayObject* array, size_t capacity);
   ItemsObject* growLarge(ItemsObject* items, size_t bytes);
 
@@ -280,6 +284,8 @@ class Heap {
   std::vector<Object*> pending_;  // marked, but children not visited yet
   size_t nextCollection_;
   Usage used_;
+  size_t mostUsed_ = 0;       // in bytes, since the last time that returnMemory() gave some back
+  int smallCollections_ = 0;  // how many in a row left the heap far below that
   Stats stats_;
 };
 

@@ -2,12 +2,13 @@
 """Tests how compiled programs and `loonie --native` go together: whoever stops one of them stops
 both, and nothing stays behind. Both also read the limit of the heap in the same way. And on
 Linux, a compiled program is a small file that needs no shared C++ library, and it keeps the memory
-that the collector frees.
+that the collector frees, but not for ever.
 
   native_command.py LOONIE
 """
 import os
 import pathlib
+import re
 import resource
 import signal
 import subprocess
@@ -25,6 +26,19 @@ ROWS = """fn row(n: int) -> [int] {
 let sum = 0;
 for i in 0..40000 { sum += row(200)[i % 200]; }
 print(sum);
+"""
+# Needs 80 MB once and little afterwards. Prints how many KB it holds in the end.
+PEAK = """import std.io { readFile };
+fn rows(n: int, size: int) -> int {
+  let all: [[int]] = [];
+  for i in 0..n { push(all, [i; size]); }
+  return len(all[n - 1]);
+}
+let sum = rows(2000, 5000);
+for i in 0..4000 { sum += rows(40, 200); }
+for line in readFile("/proc/self/status").unwrap().split("\\n") {
+  if line.startsWith("VmRSS:") { print(line); }
+}
 """
 ENDLESS = 'import std.io { writeFile };\nwriteFile("started", "");\nwhile true {}\n'
 
@@ -109,21 +123,30 @@ def test_memory(loonie):
     if sys.platform != "linux":
         return None
     with tempfile.TemporaryDirectory() as folder:
-        program = pathlib.Path(folder) / "rows"
-        source = program.with_suffix(".loonie")
-        source.write_text(ROWS)
-        programs.run([loonie, "build", str(source), "-o", str(program)], timeout=60, check=True)
-        if b"__asan_init" in program.read_bytes():  # it has a malloc() of its own
+        def build(name, text):
+            source = pathlib.Path(folder) / f"{name}.loonie"
+            source.write_text(text)
+            program = source.with_suffix("")
+            programs.run([loonie, "build", str(source), "-o", str(program)], timeout=60, check=True)
+            return program
+
+        rows, peak = build("rows", ROWS), build("peak", PEAK)
+        if b"__asan_init" in rows.read_bytes():  # it has a malloc() of its own
             return None
         before = resource.getrusage(resource.RUSAGE_CHILDREN).ru_minflt
-        ran = programs.run([str(program)], timeout=60, text=True)
+        ran = programs.run([str(rows)], timeout=60, text=True)
         pages = resource.getrusage(resource.RUSAGE_CHILDREN).ru_minflt - before
+        status = programs.run([str(peak)], timeout=60, text=True).stdout
     if ran.stdout != "3980000\n":
         return f"it prints {ran.stdout!r}"
     # The rows take 64 MB, but only one of them is alive. About 11000 pages if each collection
     # gives the memory back to the system, and 350 if not.
     if pages > 3000:
         return f"the system had to hand out {pages} pages"
+    # But not all of the 80 MB may stay after the only phase that needs them.
+    held = re.fullmatch(r"VmRSS:\s+(\d+) kB\n", status)
+    if not held or int(held[1]) > 20 << 10:
+        return f"after a phase that needs much, it still holds {status!r}"
     return None
 
 

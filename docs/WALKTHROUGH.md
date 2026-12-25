@@ -530,7 +530,7 @@ an int that happens to look like an address is never followed.
 Only right before memory is taken, when the heap would pass a threshold: what survived the
 last collection, and three times as much again for new objects. That second part is at
 least 1 MB and at most 32 MB, or as much as survived if that is more
-([`Heap::prepare` src/heap.cpp:219](../src/heap.cpp#L219)). The roots are the reference
+([`Heap::prepare` src/heap.cpp:223](../src/heap.cpp#L223)). The roots are the reference
 registers of all active calls, the closures they run, and the globals that hold
 references ([`VM::markRoots` src/vm.cpp:51](../src/vm.cpp#L51)).
 
@@ -539,7 +539,7 @@ Reference counting makes every copy of a reference more expensive, and it needs 
 work for cycles, such as a list whose tail points at its head. A copying collector makes
 allocation very cheap, but it moves objects, so every pointer in the C++ code would have
 to be updated. Mark-sweep handles cycles and never moves anything; the price is a pause
-that grows with the heap ([`Heap::collect` src/heap.cpp:508](../src/heap.cpp#L508)).
+that grows with the heap ([`Heap::collect` src/heap.cpp:512](../src/heap.cpp#L512)).
 
 Allocation is still cheap. Small objects are cells in blocks of 64 KB, each block with cells
 of one size, and the heap keeps one run of free cells per size
@@ -564,7 +564,9 @@ MB again after every collection, but glibc gave them back to the system each tim
 back page by page. Now it starts with the highest limits that it would choose for itself later
 ([`int main` src/runtime/runtime.cpp:70](../src/runtime/runtime.cpp#L70)). 150,000 rows of 200 ints,
 each made with `push`, take 61 to 76% less time with that, and 350 page faults instead of 41,000.
-`json` takes 4 to 10% less. The most memory that a program needs grew by 0.3 MB or less.
+`json` takes 4 to 10% less. But a program can also need much memory once and little for hours. If
+eight collections in a row leave less than a quarter of what it once used, the free pages go back
+([`void Heap::returnMemory` src/heap.cpp:541](../src/heap.cpp#L541)).
 
 An array can grow, so its items are an object of their own. But most short arrays never do. So one
 that is made with items has them right behind it, up to 4 KB, and compiled programs make it without
@@ -580,7 +582,7 @@ needed. `--gc-stress` collects at every chance and would expose a mistake here.
 
 **24. Why does marking use a work list?**
 Recursion would use one C++ stack frame per object in a chain, so a linked list with a
-million nodes could crash the VM. The work list ([`pending_` src/heap.h:280](../src/heap.h#L280))
+million nodes could crash the VM. The work list ([`pending_` src/heap.h:284](../src/heap.h#L284))
 is on the heap and can grow. A unit test marks a chain of 300,000 cells.
 
 ## Closures and calls
@@ -657,7 +659,7 @@ quadratic: 30 times slower than CPython at building a string of 200,000 characte
 string is a pointer, a length and an owner, and the bytes can sit in a buffer with room at
 the end. If a string ends exactly where the used part of its buffer ends, the new bytes go
 right behind it, and the result is a new, longer view of the same buffer
-([`Heap::newConcat` src/heap.cpp:337](../src/heap.cpp#L337)). The old string still sees
+([`Heap::newConcat` src/heap.cpp:341](../src/heap.cpp#L341)). The old string still sees
 only its own part, so nobody can notice. If two strings grow from the same start, the
 second one no longer ends at the used part, and it is copied. The price is memory: a short
 string can keep a long buffer alive.

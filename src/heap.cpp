@@ -9,6 +9,10 @@
 #include <new>
 #include <utility>
 
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
+
 #include "huge_pages.h"
 #include "text.h"
 
@@ -521,12 +525,29 @@ void Heap::collect() {
     markChildren(object);
   }
 
-  size_t objectsBefore = used_.objects;
+  Usage before = used_;
   sweep();
-  stats_.objectsFreed += objectsBefore - used_.objects;
+  stats_.objectsFreed += before.objects - used_.objects;
   nextCollection_ = limitFor(used_.bytes);
   // Keep as many empty blocks as can be needed until then.
   pool_.shrink((nextCollection_ - used_.bytes) / CellBlock::bytesForCells() + 1);
+  returnMemory(before.bytes);
+}
+
+// By itself, glibc only gives back what is free at the end of its memory. After a phase that needs
+// much, one object there keeps all of it, for as long as the program runs. But it takes the system
+// time to hand memory out again. So this waits until the program has needed far less for a while.
+// And before it can happen again, the program has to fill as much memory again, which takes longer.
+void Heap::returnMemory(size_t used) {
+  mostUsed_ = std::max(mostUsed_, used);
+  bool isSmall = mostUsed_ >= kLeastToReturn && nextCollection_ < mostUsed_ / 4;
+  smallCollections_ = isSmall ? smallCollections_ + 1 : 0;
+  if (smallCollections_ < kSmallCollections) return;
+#ifdef __GLIBC__
+  malloc_trim(0);
+#endif
+  mostUsed_ = nextCollection_;
+  smallCollections_ = 0;
 }
 
 void Heap::clearMarks() {
