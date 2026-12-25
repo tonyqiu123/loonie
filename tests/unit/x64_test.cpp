@@ -124,10 +124,10 @@ TEST(x64_chooses_places_for_inner_loops) {
   CHECK_EQ(placeOf(ways), "");
 
   // Nobody runs what is behind an unconditional jump. There are 6 bytes between it and the loop.
-  CHECK_EQ(placeBehindJump(copies(4, three)), ".p2align 6,,19; ");
-  CHECK_EQ(placeBehindJump(copies(18, three)), ".p2align 6,,61; ");
+  CHECK_EQ(placeBehindJump(copies(4, three)), ".p2align 6; .space 58, 0x90; ");
   CHECK_EQ(placeBehindJump(copies(20, three)), ".p2align 6; .space 58, 0x90; ");
-  CHECK_EQ(placeBehindJump(copies(21, three)), ".p2align 6; .space 10, 0x90; ");
+  CHECK_EQ(placeBehindJump(copies(21, three)), ".p2align 6; .space 22, 0x90; ");
+  CHECK_EQ(placeBehindJump(copies(36, three)), ".p2align 6; .space 12, 0x90; ");
 
   // Not the one around another loop.
   CHECK_EQ(placeOf({three, "inner:", three, "  jl inner"}), "");

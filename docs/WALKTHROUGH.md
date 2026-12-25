@@ -1001,7 +1001,7 @@ which. In v0.8.0, the sum of the products of two arrays took 31 to 33% longer th
 
 To find out what a good place is, 62 loops were measured at 16 places each on eight x86-64 machines.
 Three rules came out ([`std::optional<Window> goodStarts`
-src/native/x64_places.cpp:100](../src/native/x64_places.cpp#L100)). A loop of up to 64 bytes must not
+src/native/x64_places.cpp:107](../src/native/x64_places.cpp#L107)). A loop of up to 64 bytes must not
 cross into the next line: one of 26 bytes took 85% longer on a Xeon 6975P-C when it did. A straight one
 of up to 112 bytes starts at byte 16 of a line: the sum of the products, with 75 bytes, took 43% longer
 on the 9V45 from the first 12 bytes than from all others. A longer straight one should not need one line

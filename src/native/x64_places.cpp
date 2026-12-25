@@ -31,12 +31,18 @@
 // EPYC 9V74, a program that runs its loop only once per call took 14 to 18% longer with 12 bytes of
 // it, and a jump over them was no better. So it goes behind an unconditional jump if there is one,
 // where nobody runs it. A fast loop often has one, from a condition that sends it to the old loop.
+//
+// There the start can be chosen to the byte, and it should be one that was measured. A loop of 57
+// bytes also fits into its line from byte 5, but took 35 to 42% longer there on five Xeons than
+// from any of the places next to it. For the straight loops that are a little longer, byte 28 was
+// as good as 16 on average and better in the worst case.
 
 namespace loonie::native {
 namespace {
 
 constexpr int kLineBytes = 64;
 constexpr int kGoodStart = 16;
+constexpr int kBestStart = 28;
 constexpr int kLongestShortJump = 127;
 constexpr int kLongJumpBytes = 4;  // more than a short one
 
@@ -95,6 +101,7 @@ bool isLong(const std::vector<ir::Line>& lines, size_t jump) {
 // Where in a line a loop should start, counted from 0.
 struct Window {
   int first, last;
+  int best;  // if it costs nothing to choose
 };
 
 std::optional<Window> goodStarts(const std::vector<ir::Line>& lines, const Loop& loop) {
@@ -110,11 +117,12 @@ std::optional<Window> goodStarts(const std::vector<ir::Line>& lines, const Loop&
     if (bytes > kLineBytes && !isStraight) return std::nullopt;
   }
   if (bytes > kLineBytes && bytes <= 2 * kLineBytes - kGoodStart) {
-    return Window{kGoodStart, 2 * kLineBytes - bytes};
+    int last = 2 * kLineBytes - bytes;
+    return Window{kGoodStart, last, std::min(kBestStart, last)};
   }
   int inLastLine = (bytes - 1) % kLineBytes + 1;
   if (inLastLine == 1) return std::nullopt;  // any start is as good
-  return Window{0, kLineBytes - inLastLine};
+  return Window{0, kLineBytes - inLastLine, 0};
 }
 
 // A place in front of a loop that nothing falls through to.
@@ -136,15 +144,8 @@ std::optional<Gap> findGap(const std::vector<ir::Line>& lines, const Loop& loop)
 
 // Directives for a gap `bytes` in front of a loop.
 std::vector<std::string> fillGap(int bytes, Window good) {
-  int start = bytes % kLineBytes;  // if the code behind the gap starts with a line
-  if (start < good.first || start > good.last) {
-    int more = (good.first - start + kLineBytes) % kLineBytes;
-    return {"  .p2align 6", std::format("  .space {}, 0x90", more)};
-  }
-  // The assembler can leave it as it is, if the loop cannot start too late then.
-  int most = good.first == 0 ? bytes + kLineBytes - good.last - 1 : kLineBytes;
-  if (most >= kLineBytes) return {"  .p2align 6"};
-  return {std::format("  .p2align 6,,{}", most)};
+  int more = (good.best + kLineBytes - bytes % kLineBytes) % kLineBytes;
+  return {"  .p2align 6", std::format("  .space {}, 0x90", more)};
 }
 
 // Directives for right in front of the loop. The processor has to run what they put there.
