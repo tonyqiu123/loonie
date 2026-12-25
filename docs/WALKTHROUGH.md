@@ -539,7 +539,7 @@ Reference counting makes every copy of a reference more expensive, and it needs 
 work for cycles, such as a list whose tail points at its head. A copying collector makes
 allocation very cheap, but it moves objects, so every pointer in the C++ code would have
 to be updated. Mark-sweep handles cycles and never moves anything; the price is a pause
-that grows with the heap ([`Heap::collect` src/heap.cpp:505](../src/heap.cpp#L505)).
+that grows with the heap ([`Heap::collect` src/heap.cpp:508](../src/heap.cpp#L508)).
 
 Allocation is still cheap. Small objects are cells in blocks of 64 KB, each block with cells
 of one size, and the heap keeps one run of free cells per size
@@ -573,7 +573,7 @@ needed. `--gc-stress` collects at every chance and would expose a mistake here.
 
 **24. Why does marking use a work list?**
 Recursion would use one C++ stack frame per object in a chain, so a linked list with a
-million nodes could crash the VM. The work list ([`pending_` src/heap.h:279](../src/heap.h#L279))
+million nodes could crash the VM. The work list ([`pending_` src/heap.h:280](../src/heap.h#L280))
 is on the heap and can grow. A unit test marks a chain of 300,000 cells.
 
 ## Closures and calls
@@ -686,7 +686,7 @@ If its operands do not change in the loop and nothing in the loop writes the kin
 it reads. A `[int]` and a `[float]` can never be the same array, so the type often settles
 that. Code that can fail may only leave if every round starts with it, because otherwise a
 loop that never gets there would now stop with an error ([`bool canRunEarly`
-src/opt/licm.cpp:53](../src/opt/licm.cpp#L53)). A read of an object that may be missing has to stay
+src/opt/licm.cpp:22](../src/opt/licm.cpp#L22)). A read of an object that may be missing has to stay
 behind the test for it as well, and `Nulls` knows which ones those are ([`bool canBeNull`
 src/opt/nulls.h:21](../src/opt/nulls.h#L21)). From v0.4.0 to v0.7.0, three passes forgot that for
 arrays and strings: this one, string building and vector loops. A loop that asked for the length of
