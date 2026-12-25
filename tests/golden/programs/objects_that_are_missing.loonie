@@ -1,0 +1,48 @@
+// An object that a loop only reads if it is there. Its fields are variables in native code, and
+// null if there is no object, so nothing may read them in front of the test.
+struct Entry { items: [int], name: string }
+
+fn total(make: bool, n: int) -> int {
+  let entry: Entry? = None;
+  if make { entry = Some(Entry([n, 2, 3], "abc")); }
+  let sum = 0;
+  for i in 0..n {
+    match entry {
+      Some(e) => { sum += len(e.items) + e.items[i % 3]; }
+      None => { sum += 1; }
+    }
+  }
+  return sum;
+}
+
+fn letters(make: bool, n: int) -> int {
+  let entry: Entry? = None;
+  if make { entry = Some(Entry([], str(n))); }
+  let count = 0;
+  for i in 0..n {
+    if let Some(e) = entry {
+      if i < len(e.name) && e.name[i] == '7' { count += 1; }
+      if e.name == "77" { count += 10; }
+    }
+  }
+  return count;
+}
+
+fn grown(make: bool, n: int) -> int {
+  let entry: Entry? = None;
+  if make { entry = Some(Entry([n], "")); }
+  for i in 0..n {
+    if let Some(e) = entry { push(e.items, e.items[i] + 1); }
+  }
+  let last = 0;
+  for i in 0..n {
+    if let Some(e) = entry { last = max(last, e.items[len(e.items) - 1 - i]); }
+  }
+  return last;
+}
+
+for n in [0, 1, 5, 77] {
+  print(total(false, n), total(true, n));
+  print(letters(false, n), letters(true, n));
+  print(grown(false, n), grown(true, n));
+}

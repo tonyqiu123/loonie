@@ -669,7 +669,10 @@ If its operands do not change in the loop and nothing in the loop writes the kin
 it reads. A `[int]` and a `[float]` can never be the same array, so the type often settles
 that. Code that can fail may only leave if every round starts with it, because otherwise a
 loop that never gets there would now stop with an error ([`bool canRunEarly`
-src/opt/licm.cpp:52](../src/opt/licm.cpp#L52)).
+src/opt/licm.cpp:52](../src/opt/licm.cpp#L52)). A read of an object that may be missing has to stay
+behind the test for it as well. Up to v0.7.0 the compiler forgot that for arrays and strings, and a
+loop that asked for the length of an array inside an `Option` could crash. The fuzzer had not found
+it, because it never wrote such a loop. Now it does.
 
 **39. When does an object need no memory?**
 If it never leaves the function. A function that returns `int?` makes an object for every
