@@ -6,7 +6,7 @@ only = [a[7:].split(",") for a in sys.argv if a.startswith("--only=")]  # starts
 versions = [a for a in sys.argv[1:] if not a.startswith("--")]  # the first one is the base
 print(" ".join(subprocess.run("lscpu | grep 'Model name'", shell=True, capture_output=True, text=True).stdout.split()))
 FUNCTION = re.compile(r"^  \.p2align 6\n(?=_?loonie_fn_)", re.M)
-PLACES = (0, 16, 32, 48)
+PLACES = tuple(range(0, 64, int(os.environ.get("STEP", 16))))
 LONG = re.compile(r"  mov(?:abs)? rdx, (-?\d+)\n  imul rdx\n")
 LABEL = re.compile(r"(\.?Lblock_\w+):$")
 JUMP = re.compile(r"  (?:j\w+|b\.\w+|b|cbn?z|tbn?z) .*?(\.?Lblock_\w+)$")

@@ -9,6 +9,7 @@ jobs:
           - { os: ubuntu-24.04, copy: 1 }
           - { os: ubuntu-24.04, copy: 2 }
           - { os: ubuntu-24.04, copy: 3 }
+          - { os: ubuntu-24.04, copy: 4 }
           - { os: ubuntu-24.04-arm, copy: 1 }
           - { os: ubuntu-24.04-arm, copy: 2 }
     name: blocks (${{ matrix.os }}, ${{ matrix.copy }})
@@ -22,12 +23,11 @@ jobs:
           sudo apt-get update -q; sudo apt-get install -qy linux-tools-common linux-tools-$(uname -r) || sudo apt-get install -qy linux-tools-azure; sudo sysctl -w kernel.perf_event_paranoid=-1
           uname -r | sed 's/^/RESULT /'
           cat /sys/kernel/mm/transparent_hugepage/enabled /sys/kernel/mm/transparent_hugepage/defrag | sed 's/^/RESULT /'
-          for v in base:f28e7a4 new:2bc3fee; do
+          for v in base:68edb0d new:a501b9d; do
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
             cmake -S $name -B $name/build > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
           done
           cp base/bench/sieve.loonie exp/bench_sieve.loonie; cp base/bench/sieve.c exp/bench_sieve.c
-          python3 exp/rounds.py base new 2>&1 | sed 's/^/RESULT /'
           python3 exp/build_time.py base new 2>&1 | sed 's/^/RESULT /'
-          python3 exp/compare.py base new 2>&1 | sed 's/^/RESULT /'
+          STEP=4 python3 exp/compare.py --only=search,best_,int_max,above_int,lisp,chess,bench_matrix base new 2>&1 | sed 's/^/RESULT /'
