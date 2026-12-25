@@ -103,12 +103,12 @@ std::optional<Window> goodStarts(const std::vector<ir::Line>& lines, const Loop&
   for (size_t i = loop.first + 1; i <= loop.last; ++i) {
     if (isLabel(lines[i])) {
       isStraight = false;
-      continue;
+    } else {
+      bytes += lengthOf(lines[i].text);
+      if (isJump(lines[i]) && i != loop.last && isLong(lines, i)) bytes += kLongJumpBytes;
     }
-    bytes += lengthOf(lines[i].text);
-    if (isJump(lines[i]) && i != loop.last && isLong(lines, i)) bytes += kLongJumpBytes;
+    if (bytes > kLineBytes && !isStraight) return std::nullopt;
   }
-  if (bytes > kLineBytes && !isStraight) return std::nullopt;
   if (bytes > kLineBytes && bytes <= 2 * kLineBytes - kGoodStart) {
     return Window{kGoodStart, 2 * kLineBytes - bytes};
   }
