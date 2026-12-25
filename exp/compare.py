@@ -1,7 +1,8 @@
 """Compares compilers without the luck of the place: every program of each one is built at four
 places in memory. The change is that of the means of the four medians. Also counts instructions."""
 import json, os, pathlib, re, statistics, subprocess, sys
-versions = sys.argv[1:]  # the first one is the base
+measure_all = "--all" in sys.argv  # also where only the runtime library differs
+versions = [a for a in sys.argv[1:] if a != "--all"]  # the first one is the base
 print(" ".join(subprocess.run("lscpu | grep 'Model name'", shell=True, capture_output=True, text=True).stdout.split()))
 FUNCTION = re.compile(r"^  \.p2align 6\n(?=_?loonie_fn_)", re.M)
 PLACES = (0, 16, 32, 48)
@@ -44,7 +45,7 @@ for name, (source, arguments) in programs.items():
             subprocess.run(["clang++", file + ".s", f"{version.partition('@')[0]}/build/libloonie_runtime.a", "-o", file, "-pthread"], check=True)
             commands[version, place] = ["./" + file, *arguments]
         sizes[version] = int(subprocess.run(["size", f"{name}-{version}-0"], capture_output=True, text=True).stdout.split("\n")[1].split()[0])
-    if len(set(texts.values())) == 1:
+    if len(set(texts.values())) == 1 and not measure_all:
         print(f"{name:14} the same code"); continue
     in_c = source.with_suffix(".c")
     if in_c.exists():
