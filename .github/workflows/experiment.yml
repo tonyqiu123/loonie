@@ -1,25 +1,13 @@
 name: Experiment
-on: { push: { branches: [native/experiment-fib] } }
+on: { push: { branches: [native/experiment-matrix] } }
 jobs:
-  eight:
+  matrix:
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-24.04, copy: 1 }
-          - { os: ubuntu-24.04, copy: 2 }
-          - { os: ubuntu-24.04, copy: 3 }
-          - { os: ubuntu-24.04, copy: 4 }
-          - { os: ubuntu-24.04, copy: 5 }
-          - { os: ubuntu-24.04, copy: 6 }
-          - { os: ubuntu-24.04, copy: 7 }
-          - { os: ubuntu-24.04, copy: 8 }
-          - { os: ubuntu-24.04-arm, copy: 1 }
-          - { os: ubuntu-24.04-arm, copy: 2 }
-          - { os: ubuntu-24.04-arm, copy: 3 }
-    name: eight (${{ matrix.os }}, ${{ matrix.copy }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+      matrix: { copy: [1, 2, 3, 4, 5, 6, 7, 8] }
+    name: matrix (${{ matrix.copy }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     env: { CXX: clang++ }
     steps:
       - uses: actions/checkout@v5
@@ -28,5 +16,4 @@ jobs:
           git worktree add -q release v0.7.0
           cmake -S release -B release/build > /dev/null
           cmake --build release/build -j4 --target loonie loonie_runtime | tail -1
-          lscpu | grep 'Model name' | sed 's/  */ /g; s/^/RESULT /'
-          python3 exp/eight_against_c.py 2>&1 | sed 's/^/RESULT /'
+          python3 exp/matrix_variants.py release 2>&1 | sed 's/^/RESULT /'
