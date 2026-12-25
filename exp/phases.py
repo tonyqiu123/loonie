@@ -7,7 +7,7 @@ root = pathlib.Path(versions[0])
 main = root / "selfhost/main.loonie"
 programs = {n: (root / f"examples/{n}.loonie", []) for n in ("lisp", "json", "chess")}
 programs["compiler"] = main, ["save-bytecode", str(main)]
-programs |= {n: (pathlib.Path(f"exp/{n}.loonie"), []) for n in ("binary_trees", "ten_rounds")}
+programs |= {n: (pathlib.Path(f"exp/{n}.loonie"), []) for n in ("binary_trees", "matrix_exact", "matrix", "int_dot")}
 raw = {}
 for name, (source, arguments) in programs.items():
     for v in versions: subprocess.run([f"{v}/build/loonie", "build", source, "-o", f"p-{name}-{v}"], check=True)

@@ -32,4 +32,7 @@ jobs:
           done
           export GLIBC_TUNABLES=glibc.malloc.trim_threshold=67108864:glibc.malloc.mmap_threshold=33554432
           STEP=8 python3 exp/compare.py --only=lisp,json,chess,raytracer,compiler,int_dot,matrix,push_,strings,search settled pushes lengths room 2>&1 | sed 's/^/RESULT /'
+          for name in settled pushes lengths room; do
+            python3 exp/first_limit.py $name; cmake --build $name/build -j4 --target loonie_runtime | tail -1
+          done
           python3 exp/phases.py settled pushes lengths room 2>&1 | sed 's/^/RESULT phases /'
