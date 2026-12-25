@@ -45,6 +45,14 @@ Signature signature(Op op) {
     case Op::Pair: return {"ff", 'p'};
     case Op::Half:
     case Op::AddHalves: return {"p", 'f'};
+    case Op::BytesGet: return {"rii", 'B'};
+    case Op::BytesOf: return {"i", 'B'};
+    case Op::BytesEq:
+    case Op::BytesLe:
+    case Op::BytesAnd:
+    case Op::BytesOr: return {"BB", 'B'};
+    case Op::BytesNot: return {"B", 'B'};
+    case Op::BytesCount: return {"B", 'i'};
     case Op::CheckFits: return {"f", 'f'};
     case Op::Lt:
     case Op::Le: return {"ii", 'b'};
@@ -99,6 +107,7 @@ bool matches(char code, Ty ty) {
     case 'f': return ty == Ty::F64;
     case 'p': return ty == Ty::F64x2;
     case 'F': return ty == Ty::F64 || ty == Ty::F64x2;
+    case 'B': return ty == Ty::Bytes;
     case 'b': return ty == Ty::Bool;
     case 'r': return ty == Ty::Ref;
     case 'v': return ty == Ty::Void;

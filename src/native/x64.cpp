@@ -268,6 +268,41 @@ class X64Emitter : public Emitter {
     line("addsd {}, {}", name(instr.def), name(kFloatHelper));
   }
 
+  // The same byte sixteen times.
+  void spreadByte(const MInstr& instr) {
+    std::string to = name(instr.def);
+    line("movd {}, {}", to, name32(instr.a));
+    line("punpcklbw {0}, {0}", to);
+    line("punpcklwd {0}, {0}", to);
+    line("pshufd {0}, {0}, 0", to);
+  }
+
+  void bytesNotAbove(const MInstr& instr) {
+    // There is only a comparison with a sign. But a <= b if a is the smaller one of both.
+    move(kFloatHelper, instr.a);
+    line("pminub {}, {}", name(kFloatHelper), name(instr.b));
+    line("pcmpeqb {}, {}", name(kFloatHelper), name(instr.a));
+    move(instr.def, kFloatHelper);
+  }
+
+  void flipBytes(const MInstr& instr) {
+    line("pcmpeqd {0}, {0}", name(kFloatHelper));  // all ones
+    line("pxor {}, {}", name(kFloatHelper), name(instr.a));
+    move(instr.def, kFloatHelper);
+  }
+
+  void countBytes(const MInstr& instr) {
+    // Adds up the bytes of each half. The sum of both is 255 times the number that is wanted,
+    // and with 255 more, a shift divides that, as the number is not above 16.
+    line("pxor {0}, {0}", name(kFloatHelper));
+    line("psadbw {}, {}", name(kFloatHelper), name(instr.a));
+    line("movq {}, {}", name(instr.def), name(kFloatHelper));
+    line("punpckhqdq {0}, {0}", name(kFloatHelper));
+    line("movq {}, {}", name(kHelper), name(kFloatHelper));
+    line("lea {0}, [{0} + {1} + 255]", name(instr.def), name(kHelper));
+    line("shr {}, 8", name(instr.def));
+  }
+
   // --- Comparisons ---
 
   void compare(const MInstr& instr, bool swap = false) {
@@ -382,6 +417,14 @@ class X64Emitter : public Emitter {
         move(instr.def, instr.a);
         return line("unpckhpd {0}, {0}", name(instr.def));
       case MOp::AddHalves: return addHalves(instr);
+      case MOp::LoadBytes: return loadPair(instr.def, place(instr, 1));
+      case MOp::BytesOf: return spreadByte(instr);
+      case MOp::BytesEq: return two("pcmpeqb", instr, true);
+      case MOp::BytesLe: return bytesNotAbove(instr);
+      case MOp::BytesAnd: return two("pand", instr, true);
+      case MOp::BytesOr: return two("por", instr, true);
+      case MOp::BytesNot: return flipBytes(instr);
+      case MOp::BytesCount: return countBytes(instr);
       case MOp::IntToFloat:
         // It writes only half of the register, so clear it first. Otherwise the
         // processor waits for whatever was there before.

@@ -1,0 +1,11 @@
+// The second text ends in the middle of a loop that looks at sixteen characters at once.
+fn equal(a: string, b: string) -> int {
+  let n = 0;
+  for i in 0..len(a) {
+    if a[i] == b[i] { n += 1; }
+  }
+  return n;
+}
+let line = "0123456789abcdefghijklmnopqrstuvwxyz0123456789";
+print(equal(line, line));
+print(equal(line, line[..37]));

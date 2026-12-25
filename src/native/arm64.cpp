@@ -13,6 +13,7 @@ namespace {
 // x15, x16 and x17 are the scratch registers of the shared code. x14 belongs to this
 // file. x18 is reserved by macOS. x29 and x30 are the frame pointer and return address.
 constexpr Reg kHelper = 14;
+constexpr Reg kFloatHelper = kFirstFloat + 31;
 constexpr Reg kZero = 31;
 
 Target makeArm64(Target::System system) {
@@ -35,7 +36,7 @@ Target makeArm64(Target::System system) {
   }
   target.closure = 9;
   target.scratch = {16, 17, 15};
-  target.floatScratch = {kFirstFloat + 30, kFirstFloat + 31};
+  target.floatScratch = {kFirstFloat + 30, kFloatHelper};
   return target;
 }
 
@@ -198,6 +199,19 @@ class Arm64Emitter : public Emitter {
     line("{} {}, {}{}", op, text(instr.def), text(instr.a), rest);
   }
 
+  // Sixteen bytes at a time.
+  void bytes(std::string_view op, Reg def, Reg a, Reg b = kNoReg) {
+    auto text = [](Reg reg) { return std::format("v{}.16b", reg - kFirstFloat); };
+    line("{} {}, {}{}", op, text(def), text(a), b == kNoReg ? "" : ", " + text(b));
+  }
+
+  void countBytes(const MInstr& instr) {
+    // 255 is -1 with a sign, so the sum of all bytes is the number that is wanted, negated.
+    line("addv b{}, v{}.16b", kFloatHelper - kFirstFloat, instr.a - kFirstFloat);
+    line("smov {}, v{}.b[0]", name(instr.def), kFloatHelper - kFirstFloat);
+    line("neg {0}, {0}", name(instr.def));
+  }
+
   // Loads, stores and copies of two floats at a time.
   void movePair(const MInstr& instr) {
     switch (instr.op) {
@@ -287,6 +301,15 @@ class Arm64Emitter : public Emitter {
       case MOp::SecondHalf:
         return line("mov {}, v{}.d[1]", name(instr.def), instr.a - kFirstFloat);
       case MOp::AddHalves: return line("faddp {}, {}", name(instr.def), pairName(instr.a));
+      case MOp::LoadBytes:
+        return line("ldr q{}, [{}, {}]", instr.def - kFirstFloat, name(instr.a), second(instr));
+      case MOp::BytesOf: return line("dup v{}.16b, w{}", instr.def - kFirstFloat, instr.a);
+      case MOp::BytesEq: return bytes("cmeq", instr.def, instr.a, instr.b);
+      case MOp::BytesLe: return bytes("cmhs", instr.def, instr.b, instr.a);  // b >= a
+      case MOp::BytesAnd: return bytes("and", instr.def, instr.a, instr.b);
+      case MOp::BytesOr: return bytes("orr", instr.def, instr.a, instr.b);
+      case MOp::BytesNot: return bytes("mvn", instr.def, instr.a);
+      case MOp::BytesCount: return countBytes(instr);
       case MOp::IntToFloat: return two("scvtf", instr);
       case MOp::FloatToInt: return two("fcvtzs", instr);
       case MOp::FloatBits: return two("fmov", instr);

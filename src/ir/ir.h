@@ -17,7 +17,8 @@ namespace loonie::ir {
 
 // The machine-level type of a value. The language type is gone by now, except
 // where the garbage collector or the optimizer needs it (Instr::type).
-enum class Ty : uint8_t { Void, I64, F64, Bool, Ref, F64x2 };  // the last one is two floats
+// The last two are for calculating at once: two floats, and sixteen bytes.
+enum class Ty : uint8_t { Void, I64, F64, Bool, Ref, F64x2, Bytes };
 Ty lowered(const Type* type);
 
 // What the optimizer may assume about an instruction.
@@ -74,6 +75,15 @@ enum Trait : unsigned {
   X(Pair, "pair", kPure) /* two floats in one register */                       \
   X(Half, "half", kPure) /* of a pair; imm: 0 or 1 */                           \
   X(AddHalves, "add_halves", kPure)                                             \
+  /* Sixteen bytes at once. A comparison gives 255 for yes and 0 for no */      \
+  X(BytesGet, "bytes.get", kRead) /* string or array, its data, first index */  \
+  X(BytesOf, "bytes.of", kPure) /* int; its lowest byte sixteen times */        \
+  X(BytesEq, "bytes.eq", kPure)                                                 \
+  X(BytesLe, "bytes.le", kPure) /* without a sign */                            \
+  X(BytesAnd, "bytes.and", kPure)                                               \
+  X(BytesOr, "bytes.or", kPure)                                                 \
+  X(BytesNot, "bytes.not", kPure)                                               \
+  X(BytesCount, "bytes.count", kPure) /* how many are 255, if the others are 0 */ \
   X(Lt, "lt", kPure)                                                            \
   X(Le, "le", kPure)                                                            \
   X(Eq, "eq", kPure) /* also bools and references */                            \

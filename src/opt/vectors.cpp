@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "opt/facts.h"
+#include "opt/fast_loop.h"
 #include "opt/memory.h"
 
 namespace loonie::opt {
@@ -23,8 +24,7 @@ using ir::Ty;
 // processor still works on the first, and there are fewer jumps.
 constexpr int kPairs = 2;
 constexpr int64_t kRounds = 2 * kPairs;  // of the old loop, for one of the fast loop
-constexpr int64_t kFarthest = 1 << 20;   // from the loop counter to an index. No sum overflows
-constexpr size_t kLongest = 80;          // instructions in the loop
+constexpr size_t kLongest = 80;  // instructions in the loop
 
 bool isFloatWork(const Instr& instr) {
   switch (instr.op) {
@@ -43,18 +43,25 @@ bool isFloatStore(const Instr& instr) {
   return instr.op == Op::ItemSet && instr.args[3]->ty == Ty::F64;
 }
 
-// A loop of one block that counts up by one, and what the fast version of it needs to know.
+// A loop of one block, and what the fast version of it needs to know.
 class Candidate {
  public:
-  Candidate(Block* body, const MemoryKinds& kinds) : body(body), kinds_(kinds) {}
+  Candidate(const CountedLoop& loop, const MemoryKinds& kinds)
+      : loop(loop), body_(loop.header), kinds_(kinds) {}
 
   bool fits(Facts& facts) {
-    if (body->instrs.size() > kLongest || !findCounter()) return false;
-    for (Instr* instr : body->instrs) {
+    if (body_->instrs.size() > kLongest) return false;
+    if (loop.end->block == body_ && !loop.end->isConst()) return false;
+    for (Instr* instr : body_->instrs) {
       if (!classify(instr)) return false;
     }
     if (stores_.empty() || !findOverlaps()) return false;
-    learnLimits(facts);
+    // All questions come before the first change.
+    loop.learnLimits(facts);
+    for (const Instr* instr : early) {
+      if (instr->op != Op::CheckIndex || instr->args[0]->block == body_) continue;
+      if (facts.lowest(instr->args[0], loop.entry()) >= 0) neverNegative.insert(instr->args[0]);
+    }
     return true;
   }
 
@@ -64,61 +71,31 @@ class Candidate {
     return found == offsets_.end() ? std::nullopt : std::optional(found->second);
   }
 
-  struct Check {
-    Instr* length;
-    int64_t offset;
-  };
-
-  Block* body;
-  Block* outside = nullptr;  // where the loop is entered from
-  Instr* counter = nullptr;
-  Instr* start = nullptr;                     // the first value of the counter
-  Instr* end = nullptr;                       // after the first round, the counter is below this
-  int64_t lowestStart = 0, lowestEnd = 0;     // as far as is known
+  CountedLoop loop;
   std::vector<Instr*> early;                  // gives the same in every round
   std::vector<Instr*> work;                   // what the fast loop does with pairs
-  std::vector<Check> checks;                  // of indexes that change
+  std::vector<IndexCheck> checks;             // of indexes that change
   std::set<const Instr*> neverNegative;       // indexes that `early` checks
   std::set<std::pair<Instr*, Instr*>> apart;  // arrays that must not be the same
 
  private:
-  bool findCounter() {
-    if (body->preds.size() != 2 || body->succs.size() != 2 || body->succs[0] != body) return false;
-    size_t back = body->preds[0] == body ? 0 : 1;
-    outside = body->preds[1 - back];
-    const Instr* test = body->terminator()->args[0];
-    if (outside == body || body->succs[1] == body || test->op != Op::Lt) return false;
-    const Instr* next = test->args[0];
-    end = test->args[1];
-    if (end->block == body || next->op != Op::Add || next->block != body) return false;
-    counter = next->args[0];
-    const Instr* step = next->args[1];
-    if (counter->op != Op::Phi || counter->block != body || counter->args[back] != next) {
-      return false;
-    }
-    start = counter->args[1 - back];
-    return step->isConst() && step->imm == 1;
-  }
-
   // Whether the fast version can deal with it.
   bool classify(Instr* instr) {
-    if (instr == counter) {
+    if (instr == loop.counter) {
       offsets_[instr] = 0;
       return true;
     }
     if (instr->op == Op::Phi) return false;  // a value from the round before
-    if (instr == body->terminator() || instr == body->terminator()->args[0]) return true;
+    if (instr == body_->terminator() || instr == body_->terminator()->args[0]) return true;
     if (canRunEarly(*instr)) {
       isEarly_.insert(instr);
       early.push_back(instr);
       if (isFloatLoad(*instr)) loads_.push_back(instr);
       return true;
     }
-    if (instr->op == Op::Add && instr->args[1]->isConst()) {
-      auto offset = offsetOf(instr->args[0]);
-      if (!offset || std::abs(instr->args[1]->imm) > kFarthest) return false;
-      offsets_[instr] = *offset + instr->args[1]->imm;
-      return std::abs(offsets_[instr]) <= kFarthest;
+    if (auto offset = offsetFromCounter(*instr, offsets_)) {
+      offsets_[instr] = *offset;
+      return true;
     }
     if (instr->op == Op::CheckIndex) {
       auto offset = offsetOf(instr->args[0]);
@@ -145,7 +122,7 @@ class Candidate {
   }
 
   bool isSteady(const Instr* instr) const {
-    return instr->block != body || isEarly_.contains(instr);
+    return instr->block != body_ || isEarly_.contains(instr);
   }
   bool isFloatOfLoop(const Instr* instr) const {
     return isSteady(instr) || isWork_.contains(instr);
@@ -174,7 +151,7 @@ class Candidate {
       default: return isFloatWork(instr);
     }
     int kind = kinds_.of(instr);
-    return std::ranges::none_of(body->instrs, [&](const Instr* other) {
+    return std::ranges::none_of(body_->instrs, [&](const Instr* other) {
       return kinds_.mayWrite(*other, kind);
     });
   }
@@ -196,75 +173,37 @@ class Candidate {
     return true;
   }
 
-  // Asks before the first change, because the facts refer to the old code. Only what is known
-  // on the way into the loop counts: its own checks have not happened yet in the fast version.
-  void learnLimits(Facts& facts) {
-    Facts::Point entry = facts.before(outside->terminator());
-    entry.next = body;
-    lowestStart = facts.lowest(start, entry);
-    lowestEnd = facts.lowest(end, entry);
-    for (const Instr* instr : early) {
-      if (instr->op != Op::CheckIndex || instr->args[0]->block == body) continue;
-      if (facts.lowest(instr->args[0], entry) >= 0) neverNegative.insert(instr->args[0]);
-    }
-  }
-
+  Block* body_;
   const MemoryKinds& kinds_;
   std::unordered_map<const Instr*, int64_t> offsets_;
   std::set<const Instr*> isEarly_, isWork_;
   std::vector<Instr*> loads_, stores_;
 };
 
-// Writes the fast loop:
-//
-//   outside -> conditions -> fast loop -> joined -> old loop
-//                    \______________________/
 class Writer {
  public:
-  Writer(ir::Function& function, const Candidate& loop) : function_(function), loop_(loop) {}
+  Writer(ir::Function& function, const Candidate& old)
+      : old_(old), fast_(function, old.loop) {}
 
   void run() {
-    here_ = function_.addBlock();
-    redirect(loop_.outside, loop_.body, here_, [](const Instr*) { return nullptr; });
-    joined_ = function_.addBlock();
-    first_ = emit(joined_, Op::Phi, Ty::I64, {}, *loop_.counter);
-
-    for (Instr* instr : loop_.early) runEarly(*instr);
-    Instr* last = findLast();
-    for (auto [a, b] : loop_.apart) {
-      const Instr& at = *loop_.counter;
-      Instr* same = emit(here_, Op::Eq, Ty::Bool, {steady(a), steady(b)}, at);
-      require(emit(here_, Op::Not, Ty::Bool, {same}, at));
+    for (const Instr* instr : old_.early) runEarly(*instr);
+    for (auto [a, b] : old_.apart) {
+      const Instr& at = *old_.loop.counter;
+      Instr* same = fast_.emit(fast_.front(), Op::Eq, Ty::Bool, {steady(a), steady(b)}, at);
+      fast_.require(fast_.emit(fast_.front(), Op::Not, Ty::Bool, {same}, at));
     }
-    require(emit(here_, Op::Le, Ty::Bool, {loop_.start, last}, *loop_.counter));
-    writeLoop(last);
-
-    emit(joined_, Op::Jump, Ty::Void, {}, *loop_.counter);
-    connect(joined_, loop_.body);
-    loop_.counter->args.push_back(first_);
+    std::vector<IndexCheck> checks = old_.checks;
+    for (IndexCheck& check : checks) check.length = steady(check.length);
+    fast_.begin(kRounds, checks);
+    // No round needs what another one does, so the order of the pairs does not matter. This one
+    // puts loads next to loads.
+    for (const Instr* instr : old_.work) {
+      for (int pair = 0; pair < kPairs; ++pair) join(*instr, pair);
+    }
+    fast_.end({});
   }
 
  private:
-  // `like` gives the place in the source.
-  Instr* emit(Block* block, Op op, Ty ty, std::vector<Instr*> args, const Instr& like) {
-    Instr* instr = function_.append(block, op, ty, std::move(args), 0, like.loc);
-    instr->inlinedAt = like.inlinedAt;
-    return instr;
-  }
-  Instr* number(int64_t value) {
-    return function_.append(here_, Op::Const, Ty::I64, {}, value);
-  }
-
-  // Without it, everything is left to the old loop.
-  void require(Instr* condition) {
-    emit(here_, Op::Branch, Ty::Void, {condition}, *condition);
-    Block* next = function_.addBlock();
-    connect(here_, next);
-    connect(here_, joined_);
-    first_->args.push_back(loop_.start);
-    here_ = next;
-  }
-
   // What gives the same in every round.
   Instr* steady(Instr* instr) const {
     auto found = steady_.find(instr);
@@ -275,99 +214,52 @@ class Writer {
     std::vector<Instr*> args;
     for (Instr* arg : instr.args) args.push_back(steady(arg));
     if (instr.op == Op::CheckIndex) {
-      if (!loop_.neverNegative.contains(instr.args[0])) {
-        require(emit(here_, Op::Le, Ty::Bool, {number(0), args[0]}, instr));
+      if (!old_.neverNegative.contains(instr.args[0])) {
+        Instr* zero = fast_.number(0);
+        fast_.require(fast_.emit(fast_.front(), Op::Le, Ty::Bool, {zero, args[0]}, instr));
       }
-      require(emit(here_, Op::Lt, Ty::Bool, args, instr));
+      fast_.require(fast_.emit(fast_.front(), Op::Lt, Ty::Bool, args, instr));
       steady_[&instr] = args[0];
       return;
     }
-    Instr* copy = emit(here_, instr.op, instr.ty, std::move(args), instr);
+    Instr* copy = fast_.emit(fast_.front(), instr.op, instr.ty, std::move(args), instr);
     copy->imm = instr.imm;
     copy->type = instr.type;
     steady_[&instr] = copy;
   }
 
-  // The last value of the counter with which the fast loop can do its rounds.
-  Instr* findLast() {
-    int64_t lowest = 0;
-    std::map<Instr*, int64_t, decltype([](auto* a, auto* b) { return a->id < b->id; })> farthest;
-    for (auto [length, offset] : loop_.checks) {
-      lowest = std::max(lowest, -offset);
-      auto [entry, isNew] = farthest.try_emplace(steady(length), offset);
-      if (!isNew) entry->second = std::max(entry->second, offset);
-    }
-    if (loop_.lowestStart < lowest) {
-      require(emit(here_, Op::Le, Ty::Bool, {number(lowest), loop_.start}, *loop_.counter));
-    }
-    // A loop with its test at the end can start with a counter that is not below the end. With
-    // this, no difference below can overflow, because the start is not negative.
-    if (loop_.lowestEnd < 0) {
-      require(emit(here_, Op::Lt, Ty::Bool, {loop_.start, loop_.end}, *loop_.counter));
-    }
-    auto minus = [&](Instr* value, int64_t by) {
-      return emit(here_, Op::Add, Ty::I64, {value, number(-by)}, *loop_.counter);
-    };
-    Instr* last = minus(loop_.end, kRounds + 1);  // one round is for the old loop
-    for (auto [length, offset] : farthest) {
-      Instr* other = minus(length, kRounds + offset);
-      Instr* isLess = emit(here_, Op::Lt, Ty::Bool, {other, last}, *loop_.counter);
-      last = emit(here_, Op::Select, Ty::I64, {isLess, other, last}, *loop_.counter);
-    }
-    return last;
-  }
-
-  void writeLoop(Instr* last) {
-    Block* before = here_;
-    fast_ = function_.addBlock();
-    Instr* counter = emit(fast_, Op::Phi, Ty::I64, {loop_.start}, *loop_.counter);
-    indexes_[0] = counter;
-    Instr* step = number(kRounds);
-    // No round needs what another one does, so the order of the pairs does not matter. This one
-    // puts loads next to loads.
-    for (const Instr* instr : loop_.work) {
-      for (int pair = 0; pair < kPairs; ++pair) join(*instr, pair);
-    }
-    emit(before, Op::Jump, Ty::Void, {}, *loop_.counter);
-    connect(before, fast_);
-
-    Instr* next = emit(fast_, Op::Add, Ty::I64, {counter, step}, *loop_.counter);
-    Instr* goesOn = emit(fast_, Op::Le, Ty::Bool, {next, last}, *loop_.counter);
-    emit(fast_, Op::Branch, Ty::Void, {goesOn}, *loop_.counter);
-    connect(fast_, fast_);
-    counter->args.push_back(next);
-    connect(fast_, joined_);
-    first_->args.push_back(next);
-  }
-
   // Does the work of `instr` for two rounds, those of this pair.
   void join(const Instr& instr, int pair) {
     if (instr.op == Op::IntToFloat) {
-      int64_t offset = *loop_.offsetOf(instr.args[0]) + 2 * pair;
-      Instr* first = emit(fast_, Op::IntToFloat, Ty::F64, {index(offset)}, instr);
-      Instr* second = emit(fast_, Op::IntToFloat, Ty::F64, {index(offset + 1)}, instr);
-      pairs_[pair][&instr] = emit(fast_, Op::Pair, Ty::F64x2, {first, second}, instr);
+      int64_t offset = *old_.offsetOf(instr.args[0]) + 2 * pair;
+      Instr* first = fast_.emit(fast_.body(), Op::IntToFloat, Ty::F64, {index(offset)}, instr);
+      Instr* second =
+          fast_.emit(fast_.body(), Op::IntToFloat, Ty::F64, {index(offset + 1)}, instr);
+      pairs_[pair][&instr] =
+          fast_.emit(fast_.body(), Op::Pair, Ty::F64x2, {first, second}, instr);
       return;
     }
     std::vector<Instr*> args;
     if (instr.op == Op::ItemGet || instr.op == Op::ItemSet) {
       args = {steady(instr.args[0]), steady(instr.args[1]),
-              index(*loop_.offsetOf(instr.args[2]) + 2 * pair)};
+              index(*old_.offsetOf(instr.args[2]) + 2 * pair)};
       if (instr.op == Op::ItemSet) args.push_back(joined(instr.args[3], pair));
     } else {
       for (Instr* arg : instr.args) args.push_back(joined(arg, pair));
     }
     Ty ty = instr.op == Op::ItemSet ? Ty::Void : Ty::F64x2;
-    Instr* both = emit(fast_, instr.op, ty, std::move(args), instr);
+    Instr* both = fast_.emit(fast_.body(), instr.op, ty, std::move(args), instr);
     both->type = instr.type;
     pairs_[pair][&instr] = both;
   }
 
   Instr* index(int64_t offset) {
+    if (offset == 0) return fast_.counter();
     Instr*& found = indexes_[offset];
     if (!found) {
-      Instr* by = number(offset);
-      found = emit(fast_, Op::Add, Ty::I64, {indexes_.at(0), by}, *loop_.counter);
+      Instr* by = fast_.number(offset);
+      found = fast_.emit(fast_.body(), Op::Add, Ty::I64, {fast_.counter(), by},
+                         *old_.loop.counter);
     }
     return found;
   }
@@ -378,17 +270,13 @@ class Writer {
     Instr*& same = twice_[value];
     if (!same) {
       Instr* single = steady(value);
-      same = emit(here_, Op::Pair, Ty::F64x2, {single, single}, *value);
+      same = fast_.emit(fast_.front(), Op::Pair, Ty::F64x2, {single, single}, *value);
     }
     return same;
   }
 
-  ir::Function& function_;
-  const Candidate& loop_;
-  Instr* first_ = nullptr;   // the value of the counter that the old loop starts with now
-  Block* here_ = nullptr;    // the end of the conditions
-  Block* joined_ = nullptr;
-  Block* fast_ = nullptr;
+  const Candidate& old_;
+  FastLoop fast_;
   std::unordered_map<const Instr*, Instr*> steady_;  // the copies of what runs early
   std::unordered_map<const Instr*, Instr*> twice_;   // the same value in both halves
   std::unordered_map<const Instr*, Instr*> pairs_[kPairs];  // by the value of the old loop
@@ -402,8 +290,10 @@ void vectorizeLoops(ir::Function& function) {
   Facts facts(function);
   std::vector<Candidate> loops;
   for (const auto& block : function.blocks) {
-    Candidate loop(block.get(), kinds);
-    if (loop.fits(facts)) loops.push_back(std::move(loop));
+    auto loop = CountedLoop::find(block.get(), block.get());
+    if (!loop) continue;
+    Candidate candidate(*loop, kinds);
+    if (candidate.fits(facts)) loops.push_back(std::move(candidate));
   }
   for (const Candidate& loop : loops) Writer(function, loop).run();
   function.removeUnreachable();

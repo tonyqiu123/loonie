@@ -47,6 +47,11 @@ enum class MOp : uint8_t {
   Pair,         // def = the floats a and b in one register
   SecondHalf,   // def = the float that is the second half of a. The first one needs only a Move
   AddHalves,    // def = the first half of a + the second one
+  // Sixteen bytes in a register for pairs. The comparisons give 255 or 0 for each.
+  LoadBytes,    // def = the bytes from a + b on. On x86-64, imm is added
+  BytesOf,      // def = the lowest byte of a, sixteen times
+  BytesEq, BytesLe, BytesAnd, BytesOr, BytesNot,
+  BytesCount,   // def = how many bytes of a are 255. The others are 0
   IntToFloat, FloatToInt,
   FloatBits,    // def = the bits of the float a
   Load,         // def = the word at a + (b * 8 or imm)
@@ -141,7 +146,7 @@ struct MFunction {
   std::vector<MBlock> blocks;  // in the order they are laid out
   std::vector<bool> isRef;     // by virtual register, counted from kFirstVirtual
   std::vector<bool> isFloat;
-  std::vector<bool> isPair;    // of floats. These have isFloat, too
+  std::vector<bool> isPair;    // of floats, or sixteen bytes. These have isFloat, too
   std::vector<Position> positions;
 
   // Set by the register allocator.

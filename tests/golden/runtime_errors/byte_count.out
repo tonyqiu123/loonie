@@ -1,0 +1,10 @@
+46
+runtime error: index 37 is out of range for a string of length 37
+ --> byte_count.loonie:5:17
+  |
+5 |     if a[i] == b[i] { n += 1; }
+  |                 ^
+stack trace, most recent call first:
+  at equal (byte_count.loonie:5:17)
+  at script (byte_count.loonie:11:7)
+exit code 70

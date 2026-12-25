@@ -908,6 +908,43 @@ TEST(vectors_need_rounds_that_do_not_depend_on_each_other) {
   }
 }
 
+// How often the function loads sixteen bytes, and how often it counts some of them.
+std::string byteWork(const std::string& loop) {
+  std::string dump = dumpOf("fn f(s: string, t: string, flags: [bool], n: int) -> int { let a = 0; "
+                            "let b = 0; " + loop + " return a + 10 * b; }", "f");
+  auto count = [&](const std::string& what) {
+    int n = 0;
+    for (size_t at = 0; (at = dump.find(what, at)) != std::string::npos; ++at) ++n;
+    return n;
+  };
+  return std::format("{} loads, {} counts", count("= bytes.get"), count("= bytes.count"));
+}
+
+TEST(bytes_are_counted_sixteen_at_a_time) {
+  CHECK_EQ(byteWork("for c in s { if c == 'x' { a += 1; } }"), "1 loads, 1 counts");
+  CHECK_EQ(byteWork("for c in s { if c >= 'a' && c <= 'z' || c == '_' { a += 1; } else { b += 1; } }"),
+           "1 loads, 2 counts");
+  CHECK_EQ(byteWork("for i in 0..n { if s[i] == t[i] { a += 1; } }"), "2 loads, 1 counts");
+  CHECK_EQ(byteWork("for i in 1..n { if s[i] != s[i - 1] { a += 1; } }"), "2 loads, 1 counts");
+  CHECK_EQ(byteWork("for flag in flags { if !flag { a += 1; } }"), "1 loads, 1 counts");
+  CHECK_EQ(byteWork("for c in s { if int(c) == n { a += 1; } }"), "1 loads, 1 counts");
+  CHECK_EQ(byteWork("let x = s[0]; for c in s { if c == x { a += 1; } }"), "1 loads, 1 counts");
+}
+
+TEST(bytes_need_a_loop_that_only_counts) {
+  for (const char* loop : {
+           "for c in s { if c == 'x' { a += 2; } }",
+           "for c in s { if c == 'x' { a = a * 2 + 1; } }",
+           "for c in s { if c == 'x' { a += 1; b += a; } }",
+           "for c in s { if c == 'x' { a += 1; } if c < 'y' { a += 1; } }",  // up to 2 in a round
+           "for c in s { if c == 'x' { break; } a += 1; }",
+           "for c in s { if c == 'x' { a += 1; print(a); } }",
+           "for i in 0..n { if s[i * 2] == 'x' { a += 1; } }",
+           "for i in 0..n { if i == 7 { a += 1; } }"}) {
+    CHECK_EQ(byteWork(loop), "0 loads, 0 counts");
+  }
+}
+
 TEST(equal_counters_become_one) {
   auto phis = [](const std::string& loop) {
     std::string dump = dumpOf("fn f(x: [int], n: int) { let j = 0; " + loop + " }", "f");

@@ -237,7 +237,8 @@ class Selector {
       bool isConstant = instr->op == Op::String || instr->op == Op::ByteString ||
                         instr->op == Op::StaticClosure || instr->op == Op::EmptyVariant;
       bool isRef = instr->ty == Ty::Ref && !isConstant;
-      found->second = out_.newRegister(instr->ty == Ty::F64, isRef, instr->ty == Ty::F64x2);
+      bool isPair = instr->ty == Ty::F64x2 || instr->ty == Ty::Bytes;
+      found->second = out_.newRegister(instr->ty == Ty::F64, isRef, isPair);
     }
     return found->second;
   }
@@ -305,9 +306,9 @@ class Selector {
     int64_t distance = sum.args[1]->imm;
     if (distance < -(1 << 20) || distance > (1 << 20) || users_[sum.id].empty()) return false;
     return std::ranges::all_of(users_[sum.id], [&](const Instr* user) {
-      if (user->op != Op::ItemGet && user->op != Op::ItemSet && user->op != Op::StringByte) {
-        return false;
-      }
+      bool isAccess = user->op == Op::ItemGet || user->op == Op::ItemSet ||
+                      user->op == Op::StringByte || user->op == Op::BytesGet;
+      if (!isAccess) return false;
       bool isStore = user->op == Op::ItemSet;
       bool isPair = (isStore ? user->args[3]->ty : user->ty) == Ty::F64x2;
       return user->args[2] == &sum && !(isStore && user->args[3] == &sum) &&
@@ -558,6 +559,19 @@ class Selector {
       case Op::Pair: return binary(MOp::Pair, instr);
       case Op::Half: return unary(instr.imm == 0 ? MOp::Move : MOp::SecondHalf, instr);
       case Op::AddHalves: return unary(MOp::AddHalves, instr);
+      case Op::BytesGet: {
+        MInstr out{.op = MOp::LoadBytes, .def = define(&instr)};
+        item(out, instr);
+        emit(std::move(out));
+        return;
+      }
+      case Op::BytesOf: return unary(MOp::BytesOf, instr);
+      case Op::BytesEq: return binary(MOp::BytesEq, instr);
+      case Op::BytesLe: return binary(MOp::BytesLe, instr);
+      case Op::BytesAnd: return binary(MOp::BytesAnd, instr);
+      case Op::BytesOr: return binary(MOp::BytesOr, instr);
+      case Op::BytesNot: return unary(MOp::BytesNot, instr);
+      case Op::BytesCount: return unary(MOp::BytesCount, instr);
       case Op::IntToFloat: return unary(MOp::IntToFloat, instr);
       case Op::FloatToInt: return unary(MOp::FloatToInt, instr);
       case Op::FloatBits: return unary(MOp::FloatBits, instr);
@@ -847,7 +861,7 @@ class Selector {
   // The address of an item, from the operands (array or string, data, index).
   void item(MInstr& out, const Instr& instr) {
     const Instr* index = instr.args[2];
-    bool isByte = out.op == MOp::LoadByte || out.op == MOp::StoreByte;
+    bool isByte = out.op != MOp::Load && out.op != MOp::Store;
     int64_t size = isByte ? 1 : layout::kWord;
     int64_t distance = 0;  // in items, from the index in the register
     if (isInAddress(*index)) {

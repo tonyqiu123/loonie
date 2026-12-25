@@ -51,6 +51,8 @@ constexpr std::array kPassNotes = {
                               "picks one, so the processor has no branch to guess."},
     PassNote{"vector-loops", "Where a loop treats all floats of an array alike, a second loop in "
                              "front of it does four rounds at once, without any checks."},
+    PassNote{"count-bytes", "Where a loop only counts characters, a second loop in front of it "
+                            "compares sixteen at once."},
     PassNote{"float-pairs", "Where two neighbouring fields are treated alike, one instruction "
                             "calculates with both floats at once."},
     PassNote{"bypass-checks", "Everything uses the operand of a check and not its result, so a "

@@ -5,6 +5,7 @@
 
 #include "opt/cfg.h"
 #include "opt/checks.h"
+#include "opt/counts.h"
 #include "opt/dce.h"
 #include "opt/equality.h"
 #include "opt/gvn.h"
@@ -69,8 +70,9 @@ const std::vector<Pass> kPipeline = {
     // Late, because a branch tells the passes above more than a select does.
     {"if-conversion", convertBranches},
     {"simplify-cfg", simplifyCfg},
-    // Last, so that no other pass has to know about pairs.
+    // Last, so that no other pass has to know about pairs, or about sixteen bytes at once.
     {"vector-loops", vectorizeLoops},
+    {"count-bytes", countBytes},
     {"float-pairs", pairFloats},
     {"dce", removeDeadInstructions},
 };
