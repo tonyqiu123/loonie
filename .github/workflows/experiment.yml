@@ -1,28 +1,24 @@
 name: Experiment
-on: { push: { branches: [native/experiment-rounds] } }
+on: { push: { branches: [native/experiment-xeon] } }
 jobs:
-  rounds:
+  xeon:
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-24.04, copy: 1 }
-          - { os: ubuntu-24.04, copy: 2 }
-          - { os: ubuntu-24.04, copy: 3 }
-          - { os: ubuntu-24.04, copy: 4 }
-          - { os: ubuntu-24.04, copy: 5 }
-          - { os: ubuntu-24.04-arm, copy: 1 }
-          - { os: ubuntu-24.04-arm, copy: 2 }
-    name: rounds (${{ matrix.os }}, ${{ matrix.copy }})
-    runs-on: ${{ matrix.os }}
+      matrix: { copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] }
+    name: xeon (${{ matrix.copy }})
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     env: { CXX: clang++ }
     steps:
+      - id: processor
+        run: |
+          grep -m1 'model name' /proc/cpuinfo
+          if grep -q 8573C /proc/cpuinfo; then echo wanted=yes >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v5
+        if: steps.processor.outputs.wanted
         with: { fetch-depth: 0 }
-      - run: |
-          git worktree add -q old v0.7.0
-          git worktree add -q new origin/native/startup
-          for v in old new; do cmake -S $v -B $v/build > /dev/null; cmake --build $v/build -j4 --target loonie loonie_runtime | tail -1; done
-          git -C new log --oneline -1 | sed 's/^/RESULT /'
-          python3 exp/rounds.py old new 2>&1 | sed 's/^/RESULT /'
+      - if: steps.processor.outputs.wanted
+        run: |
+          git worktree add -q new 2df7cda
+          cmake -S new -B new/build > /dev/null; cmake --build new/build -j4 --target loonie loonie_runtime | tail -1
+          python3 exp/xeon.py new 2>&1 | sed 's/^/RESULT /'
