@@ -564,9 +564,11 @@ MB again after every collection, but glibc gave them back to the system each tim
 back page by page. Now it starts with the highest limits that it would choose for itself later
 ([`int main` src/runtime/runtime.cpp:70](../src/runtime/runtime.cpp#L70)). 150,000 rows of 200 ints,
 each made with `push`, take 61 to 76% less time with that, and 350 page faults instead of 41,000.
-`json` takes 4 to 10% less. But a program can also need much memory once and little for hours. If
-eight collections in a row leave less than a quarter of what it once used, the free pages go back
-([`void Heap::returnMemory` src/heap.cpp:541](../src/heap.cpp#L541)).
+`json` takes 4 to 10% less.
+
+But a program can also need much memory once and little for hours. So if it needs less than a quarter
+of what it once used, and has made 16 times as much since then, the free pages go back
+([`void Heap::returnMemory` src/heap.cpp:542](../src/heap.cpp#L542)).
 
 An array can grow, so its items are an object of their own. But most short arrays never do. So one
 that is made with items has them right behind it, up to 4 KB, and compiled programs make it without

@@ -535,19 +535,23 @@ void Heap::collect() {
 }
 
 // By itself, glibc only gives back what is free at the end of its memory. After a phase that needs
-// much, one object there keeps all of it, for as long as the program runs. But it takes the system
-// time to hand memory out again. So this waits until the program has needed far less for a while.
-// And before it can happen again, the program has to fill as much memory again, which takes longer.
+// much, one object there keeps all of it, for as long as the program runs. But to get memory from
+// the system again takes about as long as to fill it. So it only goes back once the program has made
+// many times as much in small pieces, and then even a program that needs it again and again loses
+// little.
 void Heap::returnMemory(size_t used) {
   mostUsed_ = std::max(mostUsed_, used);
-  bool isSmall = mostUsed_ >= kLeastToReturn && nextCollection_ < mostUsed_ / 4;
-  smallCollections_ = isSmall ? smallCollections_ + 1 : 0;
-  if (smallCollections_ < kSmallCollections) return;
+  if (mostUsed_ < kLeastToReturn || nextCollection_ >= mostUsed_ / 4) {
+    madeSince_ = 0;
+    return;
+  }
+  madeSince_ += nextCollection_ - used_.bytes;
+  if (madeSince_ / kTimesAsMuch < mostUsed_) return;
 #ifdef __GLIBC__
   malloc_trim(0);
 #endif
   mostUsed_ = nextCollection_;
-  smallCollections_ = 0;
+  madeSince_ = 0;
 }
 
 void Heap::clearMarks() {

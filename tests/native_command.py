@@ -27,15 +27,15 @@ let sum = 0;
 for i in 0..40000 { sum += row(200)[i % 200]; }
 print(sum);
 """
-# Needs 80 MB once and little afterwards. Prints how many KB it holds in the end.
+# Needs 24 MB once and little afterwards. Prints how many KB it holds in the end.
 PEAK = """import std.io { readFile };
 fn rows(n: int, size: int) -> int {
   let all: [[int]] = [];
   for i in 0..n { push(all, [i; size]); }
   return len(all[n - 1]);
 }
-let sum = rows(2000, 5000);
-for i in 0..4000 { sum += rows(40, 200); }
+let sum = rows(600, 5000);
+for i in 0..30000 { sum += rows(40, 200); }
 for line in readFile("/proc/self/status").unwrap().split("\\n") {
   if line.startsWith("VmRSS:") { print(line); }
 }
@@ -143,9 +143,9 @@ def test_memory(loonie):
     # gives the memory back to the system, and 350 if not.
     if pages > 3000:
         return f"the system had to hand out {pages} pages"
-    # But not all of the 80 MB may stay after the only phase that needs them.
+    # But the 24 MB may not stay after the only phase that needs them.
     held = re.fullmatch(r"VmRSS:\s+(\d+) kB\n", status)
-    if not held or int(held[1]) > 20 << 10:
+    if not held or int(held[1]) > 15 << 10:
         return f"after a phase that needs much, it still holds {status!r}"
     return None
 
