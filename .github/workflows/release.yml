@@ -47,6 +47,15 @@ jobs:
           mkdir elsewhere && tar -xzf loonie-${{ matrix.name }}.tar.gz -C elsewhere
           cd elsewhere/loonie-${{ matrix.name }}
           bin/loonie build examples/tour.loonie -o tour && ./tour
+      - name: Run the golden programs with the packed compiler
+        run: |
+          # The tests above ran the compiler of the build tree, and people get this one.
+          export LOONIE="$PWD/elsewhere/loonie-${{ matrix.name }}/bin/loonie"
+          ls examples/*.loonie tests/golden/{programs,runtime_errors}/*.loonie > programs.txt
+          for flags in "" --native "--native --no-opt"; do
+            xargs -P4 -I{} sh -c "python3 tests/golden.py \"\$LOONIE\" {} $flags" < programs.txt
+            echo "$(wc -l < programs.txt) programs are right: loonie $flags"
+          done
       - uses: actions/upload-artifact@v5
         with: { name: "loonie-${{ matrix.name }}", path: "loonie-${{ matrix.name }}.tar.gz" }
 
