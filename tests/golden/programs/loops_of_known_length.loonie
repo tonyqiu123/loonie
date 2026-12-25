@@ -1,0 +1,95 @@
+// Loops over arrays whose length the compiler knows, so that it also knows how many rounds are left
+// after those that it does several at once. What comes behind needs the last values of the loop.
+fn sum800(n: int) -> int {
+  let x = [n; 800];
+  let a = 0;
+  for v in x { a += v; }
+  return a;
+}
+fn sum803(n: int) -> int {
+  let x = [n; 803];
+  x[802] = 5;
+  let a = 0;
+  for v in x { a += v; }
+  return a;
+}
+fn sum3(n: int) -> int {
+  let x = [n; 3];
+  let a = 0;
+  for v in x { a += v; }
+  return a;
+}
+print(sum800(3), sum803(3), sum3(3), sum800(-9), sum803(1 << 40));
+
+// The counter, the last item, and two totals.
+fn rest(n: int) -> (int, int, int, float) {
+  let x = [n; 64];
+  for i in 0..64 { x[i] = i * n; }
+  let i = 0;
+  let a = 0;
+  let last = -1;
+  while i < 64 {
+    last = x[i];
+    a += last;
+    i += 1;
+  }
+  let y = [0.5; 64];
+  for j in 0..64 { y[j] = y[j] * 2.0 + float(x[j]); }
+  let b = 0.0;
+  for v in y { b += v; }
+  return (i, last, a, b);
+}
+print(rest(1), rest(-7));
+
+// The total goes around both loops, and the inner one surely runs.
+fn nested(rounds: int, n: int) -> int {
+  let x = [n; 16];
+  let a = 0;
+  for i in 0..rounds {
+    for v in x { a += v; }
+    x[i % 16] = a & 255;
+  }
+  return a;
+}
+print(nested(0, 5), nested(1, 5), nested(40, 5));
+
+// The end of the second loop is the total of the first one, and the third starts there.
+fn chained(n: int) -> int {
+  let x = [n; 32];
+  let y = [1; 200];
+  let end = 0;
+  for v in x { end += v; }
+  let a = 0;
+  for i in 0..end { a += y[i]; }
+  for i in end..200 { a += y[i] * 1000; }
+  return a;
+}
+print(chained(0), chained(1), chained(5), chained(6));
+
+// The first loop keeps the smallest and the largest, and the second one takes them away.
+fn spread(n: int) -> int {
+  let x = [n; 40];
+  for i in 0..40 { x[i] = (i * n + 11) % 41; }
+  let low = x[0];
+  let high = x[0];
+  for v in x {
+    low = min(low, v);
+    high = max(high, v);
+  }
+  for i in 0..40 { x[i] = x[i] - low; }
+  let a = 0;
+  for v in x { a += v; }
+  return a * 100 + high;
+}
+print(spread(7), spread(13), spread(0));
+
+// Letters of a text that is known, and none at all.
+fn letters(s: string) -> int {
+  let n = 0;
+  for c in s {
+    if c == 'a' { n += 1; }
+  }
+  return n;
+}
+print(letters("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+print(letters("bananabananabananabananabananabananabananabananaa"), letters(""));
