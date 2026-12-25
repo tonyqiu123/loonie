@@ -762,6 +762,35 @@ TEST(x64_compares_bytes_from_two_slots) {
   CHECK(text.find("xmm15, xmm15") == std::string::npos);
 }
 
+// Loads stay as they are, see emitJoined().
+TEST(arm64_joins_neighbouring_stores) {
+  using native::MOp;
+  native::Target target = native::arm64(native::Target::System::Linux);
+  const native::Reg v0 = native::kFirstFloat;
+  auto assembly = [&](int64_t first, int64_t second, native::Reg base) {
+    ir::Function source;
+    native::MFunction f;
+    f.source = &source;
+    f.symbol = "f";
+    f.blocks.resize(1);
+    f.blocks[0].instrs = {{.op = MOp::Load, .def = v0, .a = 1, .imm = 0, .isPair = true},
+                          {.op = MOp::Load, .def = v0 + 1, .a = 1, .imm = 16, .isPair = true},
+                          {.op = MOp::Store, .a = 0, .c = v0, .imm = first, .isPair = true},
+                          {.op = MOp::Store, .a = base, .c = v0 + 1, .imm = second, .isPair = true},
+                          {.op = MOp::Return}};
+    std::string text;
+    for (const ir::Line& line : native::emitArm64(f, target)) text += line.text + "\n";
+    CHECK_EQ(count(text, "ldr q"), 2u);
+    return text;
+  };
+  CHECK(assembly(32, 48, 0).find("stp q0, q1, [x0, #32]\n") != std::string::npos);
+  CHECK(assembly(1008, 1024, 0).find("stp q0, q1, [x0, #1008]\n") != std::string::npos);
+  CHECK_EQ(count(assembly(1024, 1040, 0), "str q"), 2u);  // too far for one instruction
+  CHECK_EQ(count(assembly(32, 64, 0), "str q"), 2u);
+  CHECK_EQ(count(assembly(48, 32, 0), "str q"), 2u);
+  CHECK_EQ(count(assembly(32, 48, 1), "str q"), 2u);
+}
+
 TEST(dead_moves_are_removed) {
   using native::MOp;
   native::MFunction f;

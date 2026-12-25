@@ -35,9 +35,13 @@ std::vector<ir::Line> Emitter::run() {
     frame_ = isInFrame && !makesFrame(b) ? ir::Frame::Linked : ir::Frame::None;
     if (b > 0) from_ = block.instrs[0].from;
     if (makesFrame(b)) prologue();
-    for (const MInstr& instr : block.instrs) {
-      from_ = instr.from;
-      emitAny(instr);
+    for (size_t i = 0; i < block.instrs.size(); ++i) {
+      from_ = block.instrs[i].from;
+      if (i + 1 < block.instrs.size() && emitJoined(block.instrs[i], block.instrs[i + 1])) {
+        ++i;
+      } else {
+        emitAny(block.instrs[i]);
+      }
     }
   }
   emitColdParts();

@@ -23,6 +23,8 @@ class Emitter {
  protected:
   // Everything except jumps, branches, guards and the labels behind calls.
   virtual void emit(const MInstr& instr) = 0;
+  // Writes one instruction that does the work of both. Returns false if there is none.
+  virtual bool emitJoined(const MInstr&, const MInstr&) { return false; }
   virtual void prologue() = 0;   // makes the frame
   virtual void linkFrame() = 0;  // saves the frame pointer and sets the new one
   virtual void jumpTo(const std::string& label) = 0;
