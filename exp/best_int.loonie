@@ -1,0 +1,11 @@
+// The largest number of an array of ints.
+fn largest(values: [int]) -> int {
+  let best = values[0];
+  for value in values { if value > best { best = value; } }
+  return best;
+}
+let values: [int] = [];
+for i in 0..2000 { push(values, i * 7919 % 100003); }
+let sum = 0;
+for round in 0..60000 { sum += largest(values); values[round % 2000] += 1; }
+print(sum);

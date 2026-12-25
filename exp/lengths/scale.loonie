@@ -1,0 +1,10 @@
+import std.io;
+fn add(total: [float], values: [float], weight: float) {
+  for i in 0..len(total) { total[i] = total[i] + weight * values[i]; }
+}
+let length = io.arguments()[0].toInt().or(0);
+let rows: [[float]] = [];
+for i in 0..64 { push(rows, [float(i); length]); }
+let total = [0.0; length];
+for round in 0..100000 { for row in rows { add(total, row, 0.5); } }
+print(total);

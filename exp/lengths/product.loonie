@@ -1,0 +1,12 @@
+import std.io;
+fn dot(a: [int], b: [int]) -> int {
+  let sum = 0;
+  for i in 0..len(a) { sum += a[i] * b[i]; }
+  return sum;
+}
+let length = io.arguments()[0].toInt().or(0);
+let rows: [[int]] = [];
+for i in 0..64 { push(rows, [i; length]); }
+let sum = 0;
+for round in 0..100000 { for row in rows { sum += dot(row, rows[3]); } }
+print(sum);

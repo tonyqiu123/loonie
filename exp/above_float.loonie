@@ -1,0 +1,13 @@
+// How many floats are above a limit, and the sum of the ints that belong to them.
+fn above(values: [float], sizes: [int], limit: float) -> int {
+  let n = 0;
+  let total = 0;
+  for i in 0..len(values) { if values[i] > limit { n += 1; total += sizes[i]; } }
+  return total - n;
+}
+let values: [float] = [];
+let sizes: [int] = [];
+for i in 0..2000 { push(values, float(i * 7919 % 100003) / 100.0); push(sizes, i % 100); }
+let sum = 0;
+for round in 0..30000 { sum += above(values, sizes, float(round % 1000)); }
+print(sum);

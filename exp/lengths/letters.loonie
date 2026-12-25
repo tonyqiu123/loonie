@@ -1,0 +1,16 @@
+import std.io;
+fn spaces(text: string) -> int {
+  let n = 0;
+  for c in text { if c == ' ' || c == '\n' { n += 1; } }
+  return n;
+}
+let length = io.arguments()[0].toInt().or(0);
+let texts: [string] = [];
+for i in 0..64 {
+  let text = "";
+  for j in 0..length { text += str(" abc\ndefg"[(i + j * 7) % 9]); }
+  push(texts, text);
+}
+let sum = 0;
+for round in 0..100000 { for text in texts { sum += spaces(text); } }
+print(sum);

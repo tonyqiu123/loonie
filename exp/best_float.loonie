@@ -1,0 +1,15 @@
+// The distance between the largest and the smallest price.
+fn range(values: [float]) -> float {
+  let low = values[0];
+  let high = values[0];
+  for value in values {
+    if value < low { low = value; }
+    if value > high { high = value; }
+  }
+  return high - low;
+}
+let values: [float] = [];
+for i in 0..2000 { push(values, float(i * 7919 % 100003) / 100.0); }
+let sum = 0.0;
+for round in 0..40000 { sum += range(values); values[round % 2000] += 1.0; }
+print(sum);

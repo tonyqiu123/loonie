@@ -1,0 +1,16 @@
+import std.io;
+fn largest(values: [float], start: float) -> float {
+  let best = start;
+  for value in values { if value > best { best = value; } }
+  return best;
+}
+let length = io.arguments()[0].toInt().or(0);
+let rows: [[float]] = [];
+for i in 0..64 {
+  let row: [float] = [];
+  for j in 0..length { push(row, float((i + j * 7919) % 101)); }
+  push(rows, row);
+}
+let sum = 0.0;
+for round in 0..100000 { for row in rows { sum += largest(row, -1.0); } }
+print(sum);

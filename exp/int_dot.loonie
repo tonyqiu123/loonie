@@ -1,0 +1,12 @@
+// The sum of all products of two arrays of ints.
+fn dot(a: [int], b: [int]) -> int {
+  let sum = 0;
+  for i in 0..len(a) { sum += a[i] * b[i]; }
+  return sum;
+}
+let a: [int] = [];
+let b: [int] = [];
+for i in 0..2000 { push(a, i * 37 % 1001); push(b, i * 7919 % 100003); }
+let sum = 0;
+for round in 0..40000 { sum += dot(a, b); a[round % 2000] += 1; }
+print(sum);
