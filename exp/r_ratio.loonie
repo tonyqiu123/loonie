@@ -1,0 +1,20 @@
+// One division per round, next to work that does not need it.
+let prices: [float] = [];
+let amounts: [float] = [];
+let costs: [float] = [];
+for i in 0..1000 { push(prices, 10.0 + float(i % 23)); push(amounts, 1.0 + float(i % 7)); push(costs, 5.0 + float(i % 11)); }
+fn margin(prices: [float], amounts: [float], costs: [float], fee: float) -> float {
+  let sum = 0.0;
+  let spread = 0.0;
+  for i in 0..len(prices) {
+    let ratio = costs[i] / prices[i];
+    let paid = prices[i] * amounts[i] * fee;
+    let spent = costs[i] * amounts[i] + paid * 0.01;
+    spread = spread * 0.99 + ratio * spent;
+    sum += paid - spent + ratio;
+  }
+  return sum + spread;
+}
+let total = 0.0;
+for round in 0..5000 { total += margin(prices, amounts, costs, 1.0 + float(round % 3) * 0.01); }
+print(total);

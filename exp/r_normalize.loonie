@@ -1,0 +1,18 @@
+// Every vector gets the length `size`, and its old length is kept.
+struct Vec { x: float, y: float, z: float, length: float, weight: float }
+let vectors: [Vec] = [];
+for i in 0..1000 { push(vectors, Vec(float(i % 7) + 1.0, float(i % 11) - 5.0, float(i % 13) * 0.5, 0.0, 1.0 + float(i % 3))); }
+fn normalize(vectors: [Vec], size: float) {
+  for v in vectors {
+    let length = sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    v.length = v.length * 0.5 + length * v.weight;
+    let factor = size / length;
+    v.x = v.x * factor;
+    v.y = v.y * factor;
+    v.z = v.z * factor;
+  }
+}
+for round in 0..4000 { normalize(vectors, 1.0 + float(round % 5)); }
+let sum = 0.0;
+for v in vectors { sum += v.x + v.y * v.z + v.length; }
+print(sum);

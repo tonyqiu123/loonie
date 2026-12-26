@@ -1,0 +1,22 @@
+// The energy of points that attract each other: a root and a division per pair.
+struct Point { x: float, y: float, z: float, mass: float, charge: float }
+let points: [Point] = [];
+for i in 0..300 { push(points, Point(float(i * 37 % 101), float(i * 53 % 97), float(i * 71 % 89), 1.0 + float(i % 5), float(i % 3) - 1.0)); }
+fn energy(points: [Point], g: float, k: float) -> float {
+  let sum = 0.0;
+  for i in 0..len(points) {
+    let a = points[i];
+    for j in i + 1..len(points) {
+      let b = points[j];
+      let dx = a.x - b.x;
+      let dy = a.y - b.y;
+      let dz = a.z - b.z;
+      let far = sqrt(dx * dx + dy * dy + dz * dz + 0.01);
+      sum += (k * a.charge * b.charge - g * a.mass * b.mass) / far;
+    }
+  }
+  return sum;
+}
+let total = 0.0;
+for round in 0..200 { total += energy(points, 0.5 + float(round) * 0.001, 0.25); }
+print(total);

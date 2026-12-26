@@ -1,0 +1,16 @@
+// Where a parabola crosses zero.
+struct Parabola { a: float, b: float, c: float, low: float, high: float }
+let all: [Parabola] = [];
+for i in 0..1000 { push(all, Parabola(1.0 + float(i % 4), float(i % 17) - 8.0, -1.0 - float(i % 5), 0.0, 0.0)); }
+fn solve(all: [Parabola], shift: float) {
+  for p in all {
+    let root = sqrt(p.b * p.b - 4.0 * p.a * (p.c - shift));
+    let half = 0.5 / p.a;
+    p.low = (-p.b - root) * half;
+    p.high = (root - p.b) * half;
+  }
+}
+for round in 0..4000 { solve(all, float(round % 9) * 0.1); }
+let sum = 0.0;
+for p in all { sum += p.low * p.high; }
+print(sum);

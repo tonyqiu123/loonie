@@ -1,0 +1,18 @@
+// Balls that are held by a spring and slowed down by the air: force, speed and place depend on
+// each other, and three of them move in each round.
+struct Ball { x: float, y: float, vx: float, vy: float, mass: float, drag: float }
+fn step(b: Ball, dt: float) {
+  let speed = sqrt(b.vx * b.vx + b.vy * b.vy + 0.0001);
+  let slow = b.drag * speed;
+  let ax = (-3.0 * b.x - slow * b.vx) / b.mass;
+  let ay = (-3.0 * b.y - slow * b.vy) / b.mass - 9.81;
+  b.vx = b.vx + ax * dt;
+  b.vy = b.vy + ay * dt;
+  b.x = b.x + b.vx * dt;
+  b.y = b.y + b.vy * dt;
+}
+let one = Ball(1.0, 0.0, 0.5, 0.25, 1.5, 0.1);
+let two = Ball(0.0, 2.0, -0.5, 0.0, 2.5, 0.2);
+let three = Ball(-1.0, 1.0, 0.0, 1.0, 0.5, 0.05);
+for i in 0..2000000 { step(one, 0.001); step(two, 0.001); step(three, 0.001); }
+print(one.x, one.y, two.x, two.y, three.x, three.y);
