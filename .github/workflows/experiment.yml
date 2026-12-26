@@ -1,0 +1,43 @@
+name: Experiment
+on: { push: { branches: [native/experiment-published] } }
+permissions: { contents: read }
+jobs:
+  published:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, file: linux-x86-64 }
+          - { os: ubuntu-24.04-arm, file: linux-arm64 }
+          - { os: macos-15, file: macos-arm64 }
+    name: published (${{ matrix.file }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env: { GH_TOKEN: "${{ github.token }}", FILE: "loonie-${{ matrix.file }}.tar.gz" }
+    steps:
+      - uses: actions/checkout@v5
+      - shell: bash
+        run: |
+          set -u
+          wrong=0
+          for v in v0.8.1 v0.9.0; do
+            mkdir "$v"; gh release download "$v" -R tonyqiu123/loonie -p "$FILE" -p sha256sums.txt -D "$v" || wrong=1
+            (cd "$v" && grep "$FILE" sha256sums.txt | shasum -a 256 -c && tar -xzf "$FILE") || wrong=1
+            compiler="$PWD/$v/${FILE%.tar.gz}/bin/loonie"
+            echo "RESULT $v is $("$compiler" --version | head -1) on $(uname -sm)"
+            for p in examples/tour.loonie exp/refused.loonie exp/wrong_item.loonie; do
+              vm=0; "$compiler" "$p" > vm.txt 2>&1 || vm=$?
+              native=0; "$compiler" --native "$p" > native.txt 2>&1 || native=$?
+              made=0; "$compiler" build "$p" -o program > built.txt 2>&1 || made=$?
+              built=$made; if [ $made = 0 ]; then built=0; ./program > built.txt 2>&1 || built=$?; fi
+              same=right
+              cmp -s vm.txt native.txt && cmp -s vm.txt built.txt && [ "$vm$native$built" = 000 ] || same=WRONG
+              if [ $v = v0.9.0 ] && [ $same = WRONG ]; then wrong=1; fi
+              echo "RESULT $v $p: $same, exit codes: VM $vm, --native $native, loonie build $built, $(wc -l < vm.txt) lines"
+              if [ $p != examples/tour.loonie ]; then
+                echo "RESULT    VM: $(tr '\n' ' ' < vm.txt)| --native: $(tr '\n' ' ' < native.txt)| loonie build: $(tr '\n' ' ' < built.txt)"
+              fi
+              rm -f program
+            done
+          done
+          exit $wrong
