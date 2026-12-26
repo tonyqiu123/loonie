@@ -16,21 +16,10 @@ tokens, its bytecode, its SSA form after each optimization and its machine code.
 
 ## How fast it is
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="bench/results/x86-64-dark.svg">
-  <img alt="Run times of Loonie, Go, LuaJIT, Node.js and CPython as multiples of C" src="bench/results/x86-64-light.svg">
-</picture>
-
-<!-- numbers, written by bench/report.mjs -->
-The measure for native code is C, compiled with clang -O2. On an x86-64 machine (AMD EPYC 9V74), Loonie takes 0.49 to 1.10 times as long, stays below 1.5 times on all 8 programs, and loses most on matrix and spectral_norm. On an arm64 machine (Neoverse V3), Loonie takes 0.44 to 1.06 times as long, stays below 1.5 times on all 8 programs, and loses most on nbody and matrix. On 28 machines with 9 models of processors (2026-12-25), the worst value is 1.22 times clang -O2, for matrix on Intel Xeon Platinum 8573C, and the smallest gain over CPython 3.12 is 19.7 times, for sieve on Intel Xeon 6975P-C. Two machines of the same model can differ.
-<!-- end -->
-
-On `binary_trees` it is faster than C, but uses about five times the memory. On `maximum`, clang's
-vector instructions make C slower on this x86-64 machine: next to C without them, Loonie takes 0.97
-times as long. The [benchmark page](https://tonyqiu123.github.io/loonie/benchmarks.html) explains
-the differences, and has the method, the numbers for arm64, what each optimization is worth and what
-the newest ones made slower.
-`python3 bench/run.py` repeats it.
+The [benchmark page](https://tonyqiu123.github.io/loonie/benchmarks.html) compares eight programs with
+C (clang -O2), Go, LuaJIT, Node.js and CPython, on x86-64 and arm64. It has the numbers with the
+losses, the method, and what each optimization is worth. When v0.8.1 came out, these numbers were those
+of v0.8.0. The two versions differ only in the repair of one mistake.
 
 ## It compiles itself
 
