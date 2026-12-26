@@ -379,7 +379,7 @@ class Arm64Emitter : public Emitter {
       case MOp::PairMin: return bestOfPairs(instr);
       case MOp::PairSelect: return selectPairs(instr.def, instr.a, instr.b, instr.c);
       case MOp::LoadBytes:
-        return line("ldr q{}, [{}, {}]", instr.def - kFirstFloat, name(instr.a), second(instr));
+        return line("ldr q{}, {}", instr.def - kFirstFloat, place(instr, 0));
       case MOp::BytesOf: return line("dup v{}.16b, w{}", instr.def - kFirstFloat, instr.a);
       case MOp::BytesEq: return bytes("cmeq", instr.def, instr.a, instr.b);
       case MOp::BytesLe: return bytes("cmhs", instr.def, instr.b, instr.a);  // b >= a
@@ -392,15 +392,15 @@ class Arm64Emitter : public Emitter {
       case MOp::FloatBits: return two("fmov", instr);
       case MOp::Load:
         if (instr.isPair) return movePair(instr);
-        return line("ldr {}, {}", name(instr.def), place(instr));
+        return line("ldr {}, {}", name(instr.def), place(instr, 3));
       case MOp::LoadByte:
-        return line("ldrb w{}, [{}, {}]", instr.def, name(instr.a), second(instr));
+        return line("ldrb w{}, {}", instr.def, place(instr, 0));
       case MOp::StoreByte:
-        return line("strb {}, [{}, {}]", instr.c == kNoReg ? "wzr" : std::format("w{}", instr.c),
-                    name(instr.a), second(instr));
+        return line("strb {}, {}", instr.c == kNoReg ? "wzr" : std::format("w{}", instr.c),
+                    place(instr, 0));
       case MOp::Store:
         if (instr.isPair) return movePair(instr);
-        return line("str {}, {}", name(instr.c == kNoReg ? kZero : instr.c), place(instr));
+        return line("str {}, {}", name(instr.c == kNoReg ? kZero : instr.c), place(instr, 3));
       case MOp::LoadStatic: return staticMemory("ldr", instr.def, instr);
       case MOp::StoreStatic: return staticMemory("str", instr.a, instr);
       case MOp::Set:
@@ -434,9 +434,13 @@ class Arm64Emitter : public Emitter {
     }
   }
 
-  std::string place(const MInstr& instr) const {
+  // The operand of a load or store, with the index in b shifted by `shift`. There is no room for a
+  // constant next to an index.
+  std::string place(const MInstr& instr, int shift) const {
     if (instr.b == kNoReg) return std::format("[{}, #{}]", name(instr.a), instr.imm);
-    return std::format("[{}, {}, lsl #3]", name(instr.a), name(instr.b));
+    if (instr.imm != 0) throw std::logic_error("an address with a constant and an index");
+    std::string scale = shift ? std::format(", lsl #{}", shift) : "";
+    return std::format("[{}, {}{}]", name(instr.a), name(instr.b), scale);
   }
 
   void staticMemory(std::string_view op, Reg reg, const MInstr& instr) {
