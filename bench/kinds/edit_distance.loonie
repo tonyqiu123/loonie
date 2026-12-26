@@ -1,0 +1,30 @@
+// How many changes turn one text into another: three tests in every round of the inner loop.
+fn distance(a: string, b: string) -> int {
+  let last = [0; len(b) + 1];
+  let row = [0; len(b) + 1];
+  for j in 0..len(b) + 1 { last[j] = j; }
+  for i in 0..len(a) {
+    row[0] = i + 1;
+    for j in 0..len(b) {
+      let best = last[j];
+      if a[i] != b[j] { best += 1; }
+      if last[j + 1] + 1 < best { best = last[j + 1] + 1; }
+      if row[j] + 1 < best { best = row[j] + 1; }
+      row[j + 1] = best;
+    }
+    let t = last;
+    last = row;
+    row = t;
+  }
+  return last[len(b)];
+}
+fn text(length: int, start: int) -> string {
+  let out = "";
+  let seed = start;
+  for i in 0..length {
+    seed = (seed * 1103515245 + 12345) & 2147483647;
+    out += str((seed >> 16) % 4);
+  }
+  return out;
+}
+print(distance(text(7000, 1), text(7000, 2)));

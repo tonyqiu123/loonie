@@ -1,0 +1,65 @@
+// Buyers and sellers with a limit price, first come first served at each price.
+struct Side { head: [int], tail: [int], amount: [int] }
+let prices = 1024;
+let orders = 1500000;
+let next = [0; orders + 1];
+let left = [0; orders + 1];
+fn side() -> Side { return Side([0; prices], [0; prices], [0; prices]); }
+let buys = side();
+let sells = side();
+fn add(book: Side, price: int, order: int, amount: int) {
+  left[order] = amount;
+  if book.head[price] == 0 { book.head[price] = order; } else { next[book.tail[price]] = order; }
+  book.tail[price] = order;
+  book.amount[price] += amount;
+}
+// Takes up to `amount` at this price and returns how much it was.
+fn fill(book: Side, price: int, amount: int) -> int {
+  let taken = 0;
+  while taken < amount && book.head[price] != 0 {
+    let order = book.head[price];
+    let part = amount - taken;
+    if left[order] < part { part = left[order]; }
+    left[order] -= part;
+    taken += part;
+    if left[order] == 0 { book.head[price] = next[order]; }
+  }
+  book.amount[price] -= taken;
+  return taken;
+}
+let lowestSell = prices;
+let highestBuy = -1;
+let seed = 11;
+let volume = 0;
+let turnover = 0;
+for order in 1..orders + 1 {
+  seed = (seed * 1103515245 + 12345) & 2147483647;
+  let amount = (seed >> 7) % 100 + 1;
+  let price = 412 + (seed >> 12) % 200;
+  if (seed >> 25) % 2 == 0 {
+    while amount > 0 && lowestSell <= price {
+      let taken = fill(sells, lowestSell, amount);
+      amount -= taken;
+      volume += taken;
+      turnover += taken * lowestSell;
+      while lowestSell < prices && sells.amount[lowestSell] == 0 { lowestSell += 1; }
+    }
+    if amount > 0 {
+      add(buys, price, order, amount);
+      if price > highestBuy { highestBuy = price; }
+    }
+  } else {
+    while amount > 0 && highestBuy >= price {
+      let taken = fill(buys, highestBuy, amount);
+      amount -= taken;
+      volume += taken;
+      turnover += taken * highestBuy;
+      while highestBuy >= 0 && buys.amount[highestBuy] == 0 { highestBuy -= 1; }
+    }
+    if amount > 0 {
+      add(sells, price, order, amount);
+      if price < lowestSell { lowestSell = price; }
+    }
+  }
+}
+print(volume, turnover, highestBuy, lowestSell);

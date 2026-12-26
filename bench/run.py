@@ -2,7 +2,7 @@
 """Times every benchmark and prints a table.
 
   bench/run.py [--rounds 3] [--only fib,sieve] [--json FILE] [--before PATH]
-               [--column NAME=COMMAND ...]
+               [--kinds] [--column NAME=COMMAND ...]
 
 By default it compares eight ways to run the same algorithm on the same input:
 
@@ -18,6 +18,9 @@ By default it compares eight ways to run the same algorithm on the same input:
 
 A tool that is not installed loses its column. All versions of a program must print
 exactly the same, digit for digit, or the run stops.
+
+--kinds times the programs in bench/kinds instead. They do many more kinds of work, and exist
+only in Loonie and C, so the columns are native, C and scalar.
 
 --before adds native code from another compiler, such as one that was built from an older
 commit. Two runs on two machines would not tell what a change has done.
@@ -52,6 +55,7 @@ import places
 HERE = pathlib.Path(__file__).resolve().parent
 PROGRAMS = ["fib", "nbody", "spectral_norm", "sieve", "binary_trees", "strings", "matrix",
             "maximum"]
+KINDS = sorted(path.stem for path in (HERE / "kinds").glob("*.loonie"))
 
 
 @dataclasses.dataclass
@@ -61,7 +65,7 @@ class Column:
     id: str
     name: str
     how: str                  # for the reader
-    source: str               # the file in this folder; {} is the name of the program
+    source: str               # the file in the folder of the programs; {} is the program
     run: list[str]
     build: list[str] = None   # runs before the clock starts
     assembly: list[str] = None  # or this prints assembly, and `link` builds it at each place
@@ -174,17 +178,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--rounds", type=int, default=3, help="runs at each place in memory")
-    parser.add_argument("--only", default=",".join(PROGRAMS), metavar="NAMES")
+    parser.add_argument("--kinds", action="store_true", help="the programs in bench/kinds")
+    parser.add_argument("--only", metavar="NAMES")
     parser.add_argument("--json", metavar="FILE")
     parser.add_argument("--loonie", default=HERE.parent / "build" / "loonie", metavar="PATH")
     parser.add_argument("--before", metavar="PATH", type=pathlib.Path)
     parser.add_argument("--column", action="append", default=[], metavar="NAME=COMMAND")
     args = parser.parse_args()
     runs = args.rounds * len(places.PLACES)
+    sources = HERE / "kinds" if args.kinds else HERE
+    programs = args.only.split(",") if args.only else KINDS if args.kinds else PROGRAMS
+    others = [c for c in OTHERS if c.id in ("c", "scalar")] if args.kinds else OTHERS
 
     loonie = pathlib.Path(args.loonie).resolve()
     columns = ([column_from(text) for text in args.column]
-               or [native("native", "Loonie native", loonie), *OTHERS])
+               or [native("native", "Loonie native", loonie), *others])
     if args.before:
         before = args.before.resolve()
         columns.append(native("before", "Loonie before", before, version=[before, "--version"]))
@@ -196,7 +204,7 @@ def main():
     load = os.getloadavg()[0]
     with tempfile.TemporaryDirectory() as folder:
         def fill(words, column, program, output):
-            source = HERE / column.source.format(program)
+            source = sources / column.source.format(program)
             return [str(word).format(loonie=loonie, source=source, output=output)
                     for word in words]
 
@@ -212,7 +220,7 @@ def main():
             return [fill(column.run, column, program, path) for path in built]
 
         benchmarks = []
-        for program in args.only.split(","):
+        for program in programs:
             commands = {c.id: build(c, program) for c in columns}
             times = {"cpu": {c.id: [] for c in columns}, "wall": {c.id: [] for c in columns}}
             outputs = {}  # each different one, with the first column that printed it

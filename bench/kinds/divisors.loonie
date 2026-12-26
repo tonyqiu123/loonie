@@ -1,0 +1,14 @@
+// The greatest common divisor of many pairs of numbers: nothing but remainders.
+fn gcd(a: int, b: int) -> int {
+  while b != 0 {
+    let t = a % b;
+    a = b;
+    b = t;
+  }
+  return a;
+}
+let sum = 0;
+for a in 1..1500 {
+  for b in 1..1500 { sum += gcd(a, b); }
+}
+print(sum);

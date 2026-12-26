@@ -250,7 +250,7 @@ if(native_modes)
 endif()
 
 # The benchmarks take too long to run here, but they have to compile.
-file(GLOB benchmarks CONFIGURE_DEPENDS bench/*.loonie)
+file(GLOB benchmarks CONFIGURE_DEPENDS bench/*.loonie bench/kinds/*.loonie)
 foreach(program ${benchmarks})
   cmake_path(GET program STEM name)
   add_test(NAME bench.${name}.compiles COMMAND loonie --dump-bytecode ${program})

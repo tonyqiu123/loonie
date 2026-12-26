@@ -1,0 +1,29 @@
+// The shortest way between all pairs of cities (Floyd and Warshall): a minimum in the inner loop.
+let n = 260;
+let seed = 3;
+let sum = 0;
+for round in 0..5 {
+  let d: [[int]] = [];
+  for i in 0..n {
+    let row = [0; n];
+    for j in 0..n {
+      seed = (seed * 1103515245 + 12345) & 2147483647;
+      row[j] = (seed >> 10) % 10000 + 1;
+    }
+    row[i] = 0;
+    push(d, row);
+  }
+  for k in 0..n {
+    for i in 0..n {
+      let through = d[i][k];
+      for j in 0..n {
+        let length = through + d[k][j];
+        if length < d[i][j] { d[i][j] = length; }
+      }
+    }
+  }
+  for i in 0..n {
+    for j in 0..n { sum += d[i][j]; }
+  }
+}
+print(sum);

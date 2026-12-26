@@ -1,0 +1,13 @@
+// In how many ways 14 queens fit on a board: recursion and single bits.
+fn place(all: int, columns: int, left: int, right: int) -> int {
+  if columns == all { return 1; }
+  let count = 0;
+  let free = all & ~(columns | left | right);
+  while free != 0 {
+    let bit = free & -free;
+    free = free ^ bit;
+    count += place(all, columns | bit, (left | bit) << 1, (right | bit) >> 1);
+  }
+  return count;
+}
+print(place((1 << 14) - 1, 0, 0, 0));
