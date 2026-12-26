@@ -1,0 +1,25 @@
+// Looks for smaller numbers in many short arrays, and finds fewer and fewer.
+fn lower(best: [int], from: [int], step: int) {
+  for i in 0..len(best) {
+    let x = from[i] + step;
+    if x < best[i] { best[i] = x; }
+  }
+}
+let rows: [[int]] = [];
+let x = 5;
+for i in 0..64 {
+  let row = [0; 8 + (i & 15)];
+  for j in 0..len(row) {
+    x = (x * 1103515245 + 12345) & 2147483647;
+    row[j] = x >> 12 & 1023;
+  }
+  push(rows, row);
+}
+let sum = 0;
+for round in 0..3000000 {
+  let best = rows[round & 47];
+  lower(best, rows[(round & 47) + 16], round & 63);
+  best[round % len(best)] = round & 1023;
+  sum = (sum * 31 + best[0]) & 1048575;
+}
+print(sum);

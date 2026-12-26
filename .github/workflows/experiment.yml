@@ -29,9 +29,9 @@ jobs:
       - run: |
           set -o pipefail
           git fetch -q origin native/conditional-stores
-          for v in base:20fdcac now:813f054; do
+          for v in base:20fdcac two:813f054 now:2c7f918; do
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
             cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
           done
-          python3 exp/compare.py base now 2>&1 | sed -u 's/^/RESULT /'
+          python3 exp/compare.py base two now --only=s_,k_shortest,k_edit,k_knap 2>&1 | sed -u 's/^/RESULT /'
