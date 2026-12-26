@@ -59,6 +59,7 @@ def instructions(command):
 examples = pathlib.Path(versions[0] + "/examples")
 main = pathlib.Path(versions[0] + "/selfhost/main.loonie")
 programs = {p.stem: (p, []) for p in sorted(pathlib.Path("exp").glob("*.loonie"))}
+programs |= {"k_" + p.stem: (p, []) for p in sorted(pathlib.Path(versions[0] + "/bench/kinds").glob("*.loonie"))}
 programs |= {n: (examples / f"{n}.loonie", []) for n in ("chess", "json", "lisp", "raytracer")}
 programs["compiler"] = main, ["save-bytecode", str(main)]
 if only: programs = {n: p for n, p in programs.items() if n.startswith(tuple(only[0]))}

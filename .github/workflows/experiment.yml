@@ -15,12 +15,12 @@ jobs:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          for v in base:cb6aee5 now:a7e12d9; do
+          for v in base:5a7005a now:68422ed; do
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
             cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime unit_tests | tail -1; test -x $name/build/loonie
           done
           (now/build/unit_tests last_; now/build/unit_tests early_; now/build/loonie --native --verify-ir now/tests/golden/programs/last_round.loonie | diff - now/tests/golden/programs/last_round.out) 2>&1 | sed -u 's/^/TESTS /'
-          now/build/loonie --dump-ir exp/kinds/edit_distance.loonie | awk '/^; after /{p = $3 == "dce"; if (p) t = ""} p{t = t $0 "\n"} END{print t}' | sed -n 1,95p | sed 's/^/DUMP /'
-          python3 exp/kinds.py base 2>&1 | sed -u 's/^/BASE /'
-          python3 exp/kinds.py now 2>&1 | sed -u 's/^/RESULT /'
+          python3 now/tests/fuzz/fuzz.py now/build/loonie --native --seconds 400 --seed $((${{ matrix.copy }} * 1000)) 2>&1 | tail -60 | cut -c1-3000 | sed -u 's/^/FUZZ /' || true
+          python3 exp/compare.py base now 2>&1 | sed -u 's/^/RESULT /'
+          for name in edit_distance life; do for v in base now; do $v/build/loonie --dump-asm base/bench/kinds/$name.loonie > $name-$v.s; done; diff $name-base.s $name-now.s | sed "s/^/ASM $name /" || true; done
