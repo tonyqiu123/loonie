@@ -8,8 +8,8 @@ Mistakes of releases are also in the [notes of these releases](https://github.co
 | | |
 |---|---|
 | Releases | v0.7.0, v0.7.1 and v0.8.0. v0.6.0 and older ones do not have it |
-| Commits | From `a7c0093` on, 2026-12-24. Not repaired on `main` yet |
-| Machines | Compiled programs on x86-64. Never the VM. On arm64 not shown to be reachable |
+| Commits | `a7c0093` to `347943b`, 2026-12-24 to 2026-12-26. Repaired by `89a15da` |
+| Machines | Compiled programs on x86-64. Never on arm64, and never the VM |
 | Way around it | `--no-opt`, for `loonie --native` and `loonie build`, or the VM (`loonie FILE`) |
 
 This program prints "four" and 70. Compiled for x86-64 by one of these versions, it prints 60 instead:
@@ -34,7 +34,7 @@ Writes are hit in the same way: `b.xs[k + 1] = 8` changes `b.xs[1]`.
 
 **The wrong address can also lie outside of the array**, up to 8 MB away. This reads the word behind the
 last item if `k` turns out to be 4 as late as above, and a write in its place would change memory that
-belongs to something else:
+belongs to something else. With a constant of 1,000,000, such a program crashed (exit code 139):
 
 ```
 if k >= 1 && k <= len(b.xs) { return b.xs[k - 1]; }
@@ -47,8 +47,14 @@ But here it finds out very late that the array has four items and that `k` is 1,
 adds up anything. It also takes an index without a check of its own. The check of `k + 1` is gone,
 because `k + 2` is checked before it, and that of `k - 1` because of the condition.
 
+On arm64, only two items at once have an address like this. Only one pass makes such accesses, and
+always with the counter of a loop as the first part, which is never a constant.
+
 The fuzzer had never made such a program. The mistake came to light in the tests of a new pass, which is
-not on `main` and makes such sums often.
+not on `main` and makes such sums often. Now the fuzzer writes them, and finds the mistake in v0.8.0
+within about a hundred programs. These cases are also in
+[late_index.loonie](../tests/golden/programs/late_index.loonie) and
+[late_index_far.loonie](../tests/golden/programs/late_index_far.loonie).
 
 ## A product is made with the old value of a field
 
