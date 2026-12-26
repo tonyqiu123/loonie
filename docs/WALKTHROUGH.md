@@ -539,7 +539,7 @@ Reference counting makes every copy of a reference more expensive, and it needs 
 work for cycles, such as a list whose tail points at its head. A copying collector makes
 allocation very cheap, but it moves objects, so every pointer in the C++ code would have
 to be updated. Mark-sweep handles cycles and never moves anything; the price is a pause
-that grows with the heap ([`Heap::collect` src/heap.cpp:512](../src/heap.cpp#L512)).
+that grows with the heap ([`Heap::collect` src/heap.cpp:524](../src/heap.cpp#L524)).
 
 Allocation is still cheap. Small objects are cells in blocks of 64 KB, each block with cells
 of one size, and the heap keeps one run of free cells per size
@@ -568,7 +568,7 @@ each made with `push`, take 61 to 76% less time with that, and 350 page faults i
 
 But a program can also need much memory once and little for hours. So if it needs less than a quarter
 of what it once used, and has made 64 times as much since then, the free pages go back
-([`void Heap::returnMemory` src/heap.cpp:541](../src/heap.cpp#L541)).
+([`void Heap::returnMemory` src/heap.cpp:553](../src/heap.cpp#L553)).
 
 An array can grow, so its items are an object of their own. But most short arrays never do. So one
 that is made with items has them right behind it, up to 4 KB, and compiled programs make it without
@@ -922,7 +922,11 @@ That is only right if the loop has no second name for the same array. An array t
 function, and that nobody else has seen yet, has none.
 And if every round pushes, the loop knows how many items are still to come when there is no room, so
 the array grows once ([`void expectPushes` src/opt/room.cpp:34](../src/opt/room.cpp#L34)). An error or a
-`return` can end the loop early, so it takes no more than 4 KB ahead.
+`return` can end the loop early, so it takes no more than 4 KB ahead. And a small array does not get
+exactly as much as it needs, but one of the sizes that doubling makes. Each size of cell in use takes
+a block of 64 KB, so many sizes fill the memory with few objects: with exact sizes, the example
+`chess` had 20 collections where it now has 15
+([`void Heap::grow` src/heap.cpp:465](../src/heap.cpp#L465)).
 
 Together with what question 22 says about memory, a program that makes 150,000 rows of 200 ints takes
 85 to 89% less time than in v0.7.1, and a product of matrices whose rows are made with `push` 24 to

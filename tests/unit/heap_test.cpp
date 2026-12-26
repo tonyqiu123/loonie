@@ -4,6 +4,7 @@
 #include <cstring>
 #include <memory>
 #include <random>
+#include <set>
 #include <utility>
 
 #include "test.h"
@@ -402,6 +403,36 @@ TEST(heap_puts_items_behind_their_array) {
   f.roots.clear();
   f.heap.collect();
   CHECK_EQ(f.heap.stats().bytes, 0u);
+}
+
+TEST(heap_gives_arrays_room_in_few_sizes) {
+  for (ItemKind kind : {ItemKind::Word, ItemKind::Byte}) {
+    Fixture f;
+    std::set<int64_t> small;
+    for (int64_t expected : {1, 2, 3, 4, 5, 7, 8, 11, 12, 20, 23, 24, 40, 47, 60, 100, 500, 512}) {
+      ArrayObject* array = f.heap.newArray(kind);
+      f.roots.push_back(array);
+      f.heap.grow(array, expected);
+      CHECK(array->capacity >= expected);
+      if (ItemsObject::of(array->items)->place == Object::Place::Large) {
+        size_t unused = (array->capacity - expected) * array->itemSize();
+        CHECK(unused < 16);  // only what is there anyway
+      } else {
+        small.insert(array->capacity);
+      }
+    }
+    // Every size takes a block of its own, so there are not many: 5, 11, 23 and 47 words, and one
+    // more where the next one would not be small any more.
+    CHECK(small.size() <= 6);
+    // It has at least twice the room of before, even if fewer items are expected.
+    for (Object* root : f.roots) {
+      auto* array = static_cast<ArrayObject*>(root);
+      int64_t before = array->capacity;
+      while (array->size < before) f.heap.push(array, Value::ofInt(1));
+      f.heap.grow(array, 1);
+      CHECK(array->capacity >= 2 * before);
+    }
+  }
 }
 
 TEST(heap_aligns_the_items_of_long_arrays) {
