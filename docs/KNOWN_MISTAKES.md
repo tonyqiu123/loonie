@@ -1,8 +1,54 @@
 # Known mistakes
 
 Programs that a version of the compiler, or a commit on `main`, has translated into something wrong.
-Mistakes of releases are also in the [notes of the release](https://github.com/tonyqiu123/loonie/releases)
-that repairs them.
+Mistakes of releases are also in the [notes of these releases](https://github.com/tonyqiu123/loonie/releases).
+
+## The wrong item of an array
+
+| | |
+|---|---|
+| Releases | v0.7.0, v0.7.1 and v0.8.0. v0.6.0 and older ones do not have it |
+| Commits | From `a7c0093` on, 2026-12-24. Not repaired on `main` yet |
+| Machines | Compiled programs on x86-64. Never the VM. On arm64 not shown to be reachable |
+| Way around it | `--no-opt`, for `loonie --native` and `loonie build`, or the VM (`loonie FILE`) |
+
+This program prints "four" and 70. Compiled for x86-64 by one of these versions, it prints 60 instead:
+
+```
+struct Box { xs: [int] }
+
+fn pick(n: int) -> int {
+  let b = Box([10, 20, 30, 40]);
+  for i in 0..n {
+    if i == 1 { b.xs = b.xs; }
+  }
+  let k = 0;
+  if len(b.xs) == 4 { k = 1; print("four"); } else { print("other"); }
+  return b.xs[k + 2] + b.xs[k + 1];
+}
+print(pick(3));
+```
+
+It reads `b.xs[1]` where the program says `b.xs[2]`. There is no error message, the result is just wrong.
+Writes are hit in the same way: `b.xs[k + 1] = 8` changes `b.xs[1]`.
+
+**The wrong address can also lie outside of the array**, up to 8 MB away. This reads the word behind the
+last item if `k` turns out to be 4 as late as above, and a write in its place would change memory that
+belongs to something else:
+
+```
+if k >= 1 && k <= len(b.xs) { return b.xs[k - 1]; }
+```
+
+An address on x86-64 has room for a constant. So for an index like `k + 1`, the back end puts `k` into a
+register and the 1 into the address. If `k` is a constant itself, it needs no register, and then the
+back end forgot the 1. That should never happen, because the optimizer adds up constants long before.
+But here it finds out very late that the array has four items and that `k` is 1, and no pass after that
+adds up anything. It also takes an index without a check of its own. The check of `k + 1` is gone,
+because `k + 2` is checked before it, and that of `k - 1` because of the condition.
+
+The fuzzer had never made such a program. The mistake came to light in the tests of a new pass, which is
+not on `main` and makes such sums often.
 
 ## A product is made with the old value of a field
 

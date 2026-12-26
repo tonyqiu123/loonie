@@ -214,8 +214,10 @@ python3 tests/fuzz/fuzz.py build/loonie --native --seconds 60
 The tests reach 96.6% of the lines and 92.0% of the branches of the compiler (measured by the
 nightly workflow on 2026-12-25).
 
-Some mistakes get past all of this. [Known mistakes](docs/KNOWN_MISTAKES.md) lists programs that a
-commit has translated into something wrong, which versions have the mistake, and why no test saw it.
+Some mistakes get past all of this. The newest release, v0.8.0, has one, and so do v0.7.0 and v0.7.1: in
+a rare case, a compiled program on x86-64 reads or writes the wrong item of an array, or memory outside
+of it. Until v0.8.1, `--no-opt` avoids it. [Known mistakes](docs/KNOWN_MISTAKES.md) shows this one and
+others, with the versions that have them and why no test saw them.
 
 ## Known limits
 
