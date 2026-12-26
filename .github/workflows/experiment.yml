@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          for v in base:5a7005a now:68422ed; do
+          for v in base:1f004d1 now:67bae75; do
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
             cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime unit_tests | tail -1; test -x $name/build/loonie
