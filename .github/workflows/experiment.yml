@@ -2,39 +2,22 @@ name: Experiment
 on: { push: { branches: [native/experiment-last-round] } }
 permissions: { contents: read }
 jobs:
-  fuzz:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: "arm64 1", os: ubuntu-24.04-arm, seeds: "111 112 113" }
-          - { name: "arm64 2", os: ubuntu-24.04-arm, seeds: "114 115 116" }
-          - { name: "x86-64 1", os: ubuntu-24.04, seeds: "111 112 113" }
-          - { name: "x86-64 2", os: ubuntu-24.04, seeds: "114 115 116" }
-    name: fuzz (${{ matrix.name }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 110
+  code:
+    name: code of the loops
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     env: { CXX: clang++ }
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          for v in base:669de86 now:ce6bf3b; do
+          for v in base:669de86 without:2cd97b3 now:ce6bf3b; do
             name=${v%%:*}
             git cat-file -e ${v##*:} || git fetch -q origin $(cat exp/hashes.txt | grep ${v##*:})
             git worktree add -q --detach $name ${v##*:}
             cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
+            echo "=== $name edit_distance"; $name/build/loonie --dump-asm $name/bench/kinds/edit_distance.loonie
+            echo "=== $name ir"; $name/build/loonie --dump-ir $name/bench/kinds/edit_distance.loonie
+            echo "=== $name end"
           done
-          echo "RESULT $(now/build/loonie --version | head -1) at $(git -C now rev-parse --short HEAD) on $(uname -m), $(lscpu | grep 'Model name' | tr -s ' ')"
-          for seed in ${{ matrix.seeds }}; do
-            mkdir work-$seed
-            (cd work-$seed; python3 ../exp/reached.py ../base/build/loonie ../now/build/loonie ../now/tests/fuzz/fuzz.py ${seed}000 300 > ../reached-$seed.txt 2>&1
-             python3 ../now/tests/fuzz/fuzz.py ../now/build/loonie --native --seconds 3000 --seed ${seed}000 > ../fuzz-$seed.txt 2>&1; echo "exit code $?" >> ../fuzz-$seed.txt) &
-          done
-          wait; failed=0
-          for seed in ${{ matrix.seeds }}; do
-            sed 's/^/RESULT reached: /' reached-$seed.txt; cut -c1-3000 fuzz-$seed.txt | sed 's/^/RESULT fuzz: /'
-            grep -q "^exit code 0" fuzz-$seed.txt || failed=1
-            for f in work-$seed/fuzz-failure-*.loonie; do test -e $f && { echo "=== $f"; cat $f; }; done || true
-          done
-          exit $failed
+          clang -O2 -S -masm=intel -o - base/bench/kinds/edit_distance.c
