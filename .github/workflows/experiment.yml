@@ -1,12 +1,12 @@
 name: Experiment
-on: { push: { branches: [native/experiment-array-sizes] } }
+on: { push: { branches: [native/experiment-collections] } }
 jobs:
   loops:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
-        copy: [1, 2, 3, 4, 5]
+        copy: [1]
     name: loops (${{ matrix.os }}, ${{ matrix.copy }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 200
@@ -15,10 +15,10 @@ jobs:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          for v in new:01d1e21 steps:de42741; do
+          for v in new:01d1e21 steps:b225363; do
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
             cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
           done
-          STEP=16 python3 exp/compare.py --all new steps 2>&1 | sed -u 's/^/RESULT /'
-          python3 exp/heap_places.py steps array-room chess lisp 2>&1 | sed -u 's/^/PLACES /'
+          which gdb || (sudo apt-get update -qq; sudo apt-get install -y -qq gdb > /dev/null)
+          python3 exp/collections.py chess lisp json -- new steps 2>&1 | sed -u 's/^/RESULT /'
