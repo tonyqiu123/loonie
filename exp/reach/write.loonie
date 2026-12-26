@@ -1,0 +1,14 @@
+struct Box { xs: [int] }
+
+fn change(n: int) {
+  let b = Box([10, 20, 30, 40]);
+  for i in 0..n {
+    if i == 1 { b.xs = b.xs; }
+  }
+  let k = 0;
+  if len(b.xs) == 4 { k = 1; print("four"); } else { print("other"); }
+  b.xs[k + 2] = 7;
+  b.xs[k + 1] = 8;
+  print(b.xs);
+}
+change(3);
