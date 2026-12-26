@@ -3,6 +3,7 @@ on: { push: { branches: [native/experiment-last-round] } }
 permissions: { contents: read }
 jobs:
   fuzz:
+    if: false  # after the decision, on the version that lands
     strategy:
       fail-fast: false
       max-parallel: 4
@@ -32,7 +33,7 @@ jobs:
   loops:
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 3
       matrix:
         copy: [1, 2, 3]
         os: [ubuntu-24.04]
