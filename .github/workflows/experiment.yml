@@ -17,7 +17,7 @@ jobs:
           arch=x86-64; test $(uname -m) = aarch64 && arch=arm64
           echo "RESULT machine: $(uname -m)"
           run() {  # name, compiler
-            for p in small1 write negative beyond_read beyond_write; do
+            for p in small1 write past_end far_outside far_write before_start; do
               vm=$($2 exp/reach/$p.loonie 2>&1 | tr '\n' ' ') || true; native=$($2 --native exp/reach/$p.loonie 2>&1 | tr '\n' ' ') || true; plain=$($2 --native --no-opt exp/reach/$p.loonie 2>&1 | tr '\n' ' ') || true
               same=right; test "$vm" = "$native" || same=WRONG
               $2 build exp/reach/$p.loonie -o program > /dev/null 2>&1 || true; built=$(./program 2>&1 | tr '\n' ' ') || true

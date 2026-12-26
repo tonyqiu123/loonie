@@ -1,0 +1,14 @@
+struct Box { xs: [int] }
+
+fn pick(n: int) -> int {
+  let b = Box([10, 20, 30, 40]);
+  for i in 0..n {
+    if i == 1 { b.xs = b.xs; }
+  }
+  let k = 0;
+  if len(b.xs) == 4 { k = -900000; print("four"); } else { print("other"); }
+  for i in 0..n { print(i); }
+  if k + 900001 >= 0 && k + 900001 < len(b.xs) { return b.xs[k + 900001]; }
+  return -1;
+}
+print(pick(3));
