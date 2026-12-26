@@ -3,6 +3,7 @@
 #include <iterator>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 
 #include "ir/dominators.h"
 #include "ir/ir.h"
@@ -10,6 +11,7 @@
 #include "native/build.h"
 #include "native/coalesce.h"
 #include "native/dead_moves.h"
+#include "native/emit.h"
 #include "native/regalloc.h"
 #include "native/select.h"
 #include "opt/pipeline.h"
@@ -283,6 +285,84 @@ bool allocates(const std::string& body) {
   return dump.find("new.") != std::string::npos;
 }
 }  // namespace
+
+// Item number 5 + -2, for everything that has an address like this. Constants are added up long
+// before, but a late pass can leave such a sum. On arm64, an address has no room for two parts, so
+// there the sum is in a register, except for a pair.
+TEST(select_adds_up_a_constant_index) {
+  using ir::Op;
+  using ir::Ty;
+  TypeTable types;
+  for (const native::Target& target : {native::arm64(native::Target::System::Linux),
+                                       native::x64(native::Target::System::Linux)}) {
+    for (Op op : {Op::ItemGet, Op::ItemSet, Op::StringByte, Op::BytesGet}) {
+      for (Ty ty : {Ty::I64, Ty::I64x2}) {
+        bool isPair = ty == Ty::I64x2, isString = op == Op::StringByte || op == Op::BytesGet;
+        if (isPair && isString) continue;
+        ir::Function f;
+        f.params = {Ty::Ref};
+        f.result = Ty::I64;
+        ir::Block* b = f.addBlock();
+        ir::Instr* object = f.append(b, Op::Param, Ty::Ref);
+        ir::Instr* data = f.append(b, isString ? Op::StringData : Op::ArrayData, Ty::I64, {object});
+        ir::Instr* five = f.append(b, Op::Const, Ty::I64, {}, 5);
+        ir::Instr* back = f.append(b, Op::Const, Ty::I64, {}, -2);
+        ir::Instr* index = f.append(b, Op::Add, Ty::I64, {five, back});
+        ir::Instr* access;
+        if (op == Op::ItemSet) {
+          ir::Instr* value = isPair ? f.append(b, Op::Pair, ty, {five, back}) : five;
+          access = f.append(b, op, Ty::Void, {object, data, index, value});
+        } else {
+          access = f.append(b, op, op == Op::BytesGet ? Ty::Bytes : ty, {object, data, index});
+        }
+        access->type = types.intType;
+        // Without a use, there would be no load.
+        ir::Instr* result = access;
+        if (op == Op::ItemSet) result = five;
+        if (op == Op::ItemGet && isPair) result = f.append(b, Op::AddHalves, Ty::I64, {access});
+        if (op == Op::BytesGet) result = f.append(b, Op::BytesCount, Ty::I64, {access});
+        f.append(b, Op::Return, Ty::Void, {result});
+
+        const native::MFunction out = native::select(f, target);
+        const auto& instrs = out.blocks[0].instrs;
+        // Only this one keeps the object alive.
+        auto found = std::ranges::find_if(
+            instrs, [](const native::MInstr& instr) { return !instr.keepAlive.empty(); });
+        CHECK(found != instrs.end());
+        if (found == instrs.end()) continue;
+        int64_t size = isString ? 1 : 8;
+        bool isInRegister = target.arch == native::Target::Arch::Arm64 && !isPair;
+        CHECK_EQ(found->b != native::kNoReg, isInRegister);
+        CHECK_EQ(found->imm, isInRegister ? 0 : 3 * size);
+      }
+    }
+  }
+}
+
+// It would have to leave one of them out.
+TEST(arm64_refuses_an_address_with_an_index_and_a_constant) {
+  using native::MOp;
+  native::Target target = native::arm64(native::Target::System::Linux);
+  for (MOp op : {MOp::Load, MOp::Store, MOp::LoadByte, MOp::StoreByte, MOp::LoadBytes}) {
+    for (int64_t imm : {0, 8}) {
+      ir::Function source;
+      native::MFunction f;
+      f.source = &source;
+      f.symbol = "f";
+      f.blocks.resize(1);
+      native::Reg value = op == MOp::LoadBytes ? native::kFirstFloat : 2;
+      f.blocks[0].instrs = {{.op = op, .def = value, .a = 0, .b = 1, .c = value, .imm = imm},
+                            {.op = MOp::Return}};
+      bool isRefused = false;
+      try {
+        native::emitArm64(f, target);
+      } catch (const std::logic_error&) {
+        isRefused = true;
+      }
+      CHECK_EQ(isRefused, imm != 0);
+    }
+  }
+}
 
 TEST(scalars_changed_object) {
   CHECK(!allocates("fn f(n: int) -> int { let p = Point(n, 1);"
