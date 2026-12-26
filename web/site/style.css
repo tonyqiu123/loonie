@@ -50,6 +50,7 @@ body { background: var(--water); color: var(--ink); font: 400 16px/1.5 Overpass,
 a { color: var(--lake); text-underline-offset: 3px; }
 :focus-visible { outline: 3px solid var(--brass-fill); outline-offset: 2px; }
 code { font-family: var(--mono); font-size: 0.94em; }
+.whole { white-space: nowrap; }
 
 .top { display: flex; align-items: center; gap: 12px 28px; padding: 14px 24px 0; }
 .brand { display: flex; align-items: center; gap: 10px; margin-right: auto; color: var(--ink); font-size: 24px; font-weight: 800; line-height: 1; text-decoration: none; }
@@ -327,6 +328,7 @@ footer p, .about > p { max-width: 46em; }
   .top { position: relative; flex-wrap: wrap; }
   .top nav { flex-wrap: wrap; width: 100%; }
   .top nav a:last-child { position: absolute; top: 17px; right: 12px; }
+  .kinds tbody th { min-width: 9em; }  /* so that the numbers are in sight */
 }
 
 @media (prefers-reduced-motion: reduce) {

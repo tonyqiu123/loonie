@@ -36,6 +36,12 @@ const kNavigation = [
 // Links to a folder look better than links to its index.html.
 const address = (from, to) => posix.relative(posix.dirname(from), to).replace(/(^|\/)index\.html$/, "$1") || "./";
 
+// A browser may break a line behind any hyphen, also in clang -O2 and 6975P-C. So flags and names
+// with a digit stay whole. Tags are left alone, and so is everything with line breaks of its own.
+export const keepWhole = (html) => html.replace(
+  /<(pre|svg|script|textarea)\b[^]*?<\/\1>|<[^>]*>|(?<=[\s(>])((?:(?:clang|gcc) )?--?[a-z][\w=-]*|\w*\d\w*-[\w-]*\w)/gi,
+  (match) => (match[0] === "<" ? match : `<span class="whole">${match}</span>`));
+
 export function renderLayout({ path, title, description, main, scripts = "" }) {
   const section = path.startsWith("guide/") ? "guide/index.html"
     : ["walkthrough.html", "ir.html"].includes(path) ? "how-it-works.html" : path;
@@ -49,7 +55,7 @@ export function renderLayout({ path, title, description, main, scripts = "" }) {
     address: address("index.html", path).replace("./", ""),
     home: address(path, "index.html"),
     navigation: navigation.join(""),
-    main,
+    main: keepWhole(main),
     scripts,
   });
 }

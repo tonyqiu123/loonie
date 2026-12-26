@@ -11,7 +11,7 @@ import { change } from "../../bench/passes.mjs";
 import { besideRounding, renderPicture, renderTable, worstOf } from "../../bench/report.mjs";
 import { loadReports, mean, median, medians } from "../../bench/results.mjs";
 import { renderMarkdown, slug } from "../../web/markdown.mjs";
-import { renderPages } from "../../web/pages.mjs";
+import { keepWhole, renderPages } from "../../web/pages.mjs";
 import { unpack } from "../../web/site/js/text.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -40,6 +40,14 @@ test("markdown blocks", () => {
 test("headings get the names that GitHub gives them", () => {
   assert.equal(slug("Methods, and `impl`"), "methods-and-impl");
   assert.equal(slug("E301: a wrong type"), "e301");
+});
+
+test("flags and names with a digit do not break at their hyphens", () => {
+  const whole = (text) => `<span class="whole">${text}</span>`;
+  assert.equal(keepWhole("<p>clang -O2, back-end (-ffp-contract=off)</p>"), `<p>${whole("clang -O2")}, back-end (${whole("-ffp-contract=off")})</p>`);
+  assert.equal(keepWhole("a Xeon 6975P-C."), `a Xeon ${whole("6975P-C")}.`);
+  assert.equal(keepWhole("<code>run.py --kinds</code>"), `<code>run.py ${whole("--kinds")}</code>`);
+  assert.equal(keepWhole('<a title="a -b">c</a> <pre>d -e</pre> <!-- f -->'), '<a title="a -b">c</a> <pre>d -e</pre> <!-- f -->');
 });
 
 test("every link inside the website leads somewhere", () => {

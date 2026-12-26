@@ -34,6 +34,11 @@ vector instructions make C slower on this x86-64 machine: next to C without them
 times as long. In an [earlier measurement](https://github.com/tonyqiu123/loonie/actions/runs/51828013015)
 of v0.8.0, the smallest gain over CPython was 19.7 times, for `sieve` on another Xeon 6975P-C.
 
+v0.8.1 makes [the same machine code](https://github.com/tonyqiu123/loonie/actions/runs/51926749189)
+for the 8 programs, so their numbers stay. On 2026-12-26, both versions ran on
+[six machines](bench/results/v0.8.1), and their times differ by up to 4.2%. So a number from one run on
+a shared machine can be off by about 4%, even for the same program.
+
 The [benchmark page](https://tonyqiu123.github.io/loonie/benchmarks.html) explains the differences. It
 has the method, the numbers for arm64, a table of the 18 other programs, what each optimization is
 worth, and what the newest ones made slower. `python3 bench/run.py` repeats the measurement, and with
