@@ -1,0 +1,93 @@
+// Products that do not need the result of a division or a root move in front of it. Every case
+// here has a reason why something has to stay behind.
+struct Point { x: float, y: float, z: float }
+
+// b.y is what was just stored, if a and b are the same.
+fn sameField(a: Point, b: Point, m: float) -> float {
+  let part = m / a.x;
+  a.y = part;
+  return b.y * m + part;
+}
+
+// Nothing has changed b.z, whatever a is.
+fn otherField(a: Point, b: Point, m: float) -> float {
+  let part = m / a.x;
+  a.y = part;
+  return b.z * m + part;
+}
+
+fn sameArray(a: [float], b: [float], i: int, m: float) -> float {
+  a[0] = m / a[1];
+  return b[i] * m + a[0];
+}
+
+let factor = 2.0;
+fn change() -> float {
+  factor = factor + 1.0;
+  return factor;
+}
+fn overCall(a: float, b: float) -> float {
+  let part = a / b;
+  let before = factor * a;
+  let next = change();
+  return part + before + next + factor * b;
+}
+
+// More products than there is room for, and each needs the one in front of it.
+fn many(a: float, b: float) -> float {
+  let root = sqrt(a);
+  let c = a * b;
+  let d = c * a - b;
+  let e = d * b + a;
+  let f = e * c - d;
+  let g = f * d + c;
+  let h = g * e - f;
+  let i = h * 0.001 + root;
+  return a * b + c * d + e * f + g * h * i + root * (a - b) * (c + d) / (e + root);
+}
+
+// The second root needs the first one, the products need neither.
+fn twoRoots(p: Point, scale: float) -> Point {
+  let length = sqrt(p.x * p.x + p.y * p.y + p.z * p.z);
+  let other = sqrt(length + scale * p.x);
+  return Point(p.x * scale / length, p.y * scale / other, p.z * scale * scale + float(1) / 4.0);
+}
+
+fn show(p: Point) { print(p.x, p.y, p.z); }
+
+let one = Point(1.5, 2.5, 3.5);
+let two = Point(0.5, 0.25, 8.0);
+print(sameField(one, two, 3.0), sameField(one, one, 3.0));
+print(otherField(one, two, 3.0), otherField(one, one, 3.0));
+show(one);
+let numbers = [1.0, 4.0, 9.0];
+let others = [0.5, 0.25, 0.125];
+for i in 0..3 { print(sameArray(numbers, others, i, 3.0), sameArray(numbers, numbers, i, 3.0)); }
+print(overCall(7.0, 2.0), overCall(1.0, 4.0));
+print(many(2.0, 3.0), many(0.5, -1.25));
+show(twoRoots(one, 0.75));
+show(twoRoots(two, -0.5));
+
+// Nothing stops the program, and no product becomes another number.
+print(sameField(Point(0.0, 1.0, 2.0), two, 0.0), otherField(Point(0.0, 1.0, 2.0), two, 1.0));
+
+// The same in a loop, where one round waits for the last one.
+let points: [Point] = [];
+for i in 0..20 { push(points, Point(float(i), float(i * i) / 7.0, 1.0 + float(i) / 3.0)); }
+let sum = 0.0;
+for i in 0..len(points) {
+  for j in i + 1..len(points) {
+    let a = points[i];
+    let b = points[j];
+    let dx = a.x - b.x;
+    let dy = a.y - b.y;
+    let far = dx * dx + dy * dy;
+    let near = 0.01 / (far * sqrt(far));
+    a.z = a.z - dx * b.z * near;
+    b.z = b.z + dy * a.z * near;
+    sum += near;
+  }
+}
+print(sum);
+show(points[0]);
+show(points[19]);

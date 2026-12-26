@@ -1339,6 +1339,42 @@ TEST(pairs_join_neighbouring_fields) {
   CHECK(sum.find("add_halves") != std::string::npos);
 }
 
+namespace {
+// Which loads (l), stores (s), products (m), divisions (d) and calls (c) f has, in order.
+std::string orderAfterEarlyWork(const std::string& body) {
+  std::string dump = dumpAfter({"early-work"},
+                               "struct V { x: float, y: float } fn g() { print(1); }"
+                               "fn f(a: V, b: V, m: float) -> float { " + body + " }"
+                               "print(f(V(1.0, 2.0), V(1.0, 2.0), 3.0));");
+  const std::pair<std::string_view, char> letters[] = {
+      {"field.get", 'l'}, {"field.set", 's'}, {"fmul", 'm'}, {"fdiv", 'd'}, {" call ", 'c'}};
+  std::string order;
+  std::istringstream lines(dump);
+  for (std::string line; std::getline(lines, line);) {
+    for (auto [op, letter] : letters) {
+      if (line.find(op) != line.npos) order += letter;
+    }
+  }
+  return order;
+}
+}  // namespace
+
+TEST(early_work_moves_in_front_of_a_division) {
+  CHECK_EQ(orderAfterEarlyWork("let q = m / a.x; return q + b.y * m;"), "llmd");
+  // A store to another field does not matter.
+  CHECK_EQ(orderAfterEarlyWork("a.x = m / a.x; return b.y * m;"), "llmds");
+  // The load alone has nothing to win.
+  CHECK_EQ(orderAfterEarlyWork("let q = m / a.x; return q + b.y;"), "ldl");
+}
+
+TEST(early_work_leaves_what_has_to_wait) {
+  CHECK_EQ(orderAfterEarlyWork("let q = m / a.x; return q * m;"), "ldm");
+  // a and b can be the same object.
+  CHECK_EQ(orderAfterEarlyWork("a.y = m / a.x; return b.y * m;"), "ldslm");
+  // No value should have to survive a call for this.
+  CHECK_EQ(orderAfterEarlyWork("let q = m / a.x; g(); return q + b.y * m;"), "ldclm");
+}
+
 TEST(pairs_leave_what_has_to_stay_single) {
   for (std::string body : {
            "a.x = b.x; print(a.x); a.y = b.y;",       // somebody looks in between

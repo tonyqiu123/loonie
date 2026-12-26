@@ -7,6 +7,7 @@
 #include "opt/checks.h"
 #include "opt/counts.h"
 #include "opt/dce.h"
+#include "opt/early_work.h"
 #include "opt/equality.h"
 #include "opt/gvn.h"
 #include "opt/inline.h"
@@ -80,6 +81,8 @@ const std::vector<Pass> kPipeline = {
     {"count-bytes", countBytes},
     {"float-pairs", pairFloats},
     {"dce", removeDeadInstructions},
+    // Only the order changes from here on.
+    {"early-work", workBeforeDivisions},
 };
 
 }  // namespace

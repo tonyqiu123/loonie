@@ -59,6 +59,8 @@ constexpr std::array kPassNotes = {
                             "compares sixteen at once."},
     PassNote{"float-pairs", "Where two neighbouring fields are treated alike, one instruction "
                             "calculates with both floats at once."},
+    PassNote{"early-work", "Products that do not need the result of a division or a root go in front "
+                           "of it, because it takes long."},
     PassNote{"bypass-checks", "Everything uses the operand of a check and not its result, so a "
                               "checked value needs one register. Nothing may move after this."},
 };
