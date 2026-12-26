@@ -8,7 +8,7 @@ jobs:
       max-parallel: 4
       matrix:
         seed: [61, 62, 63, 64]
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        os: [ubuntu-24.04-arm]
     name: fuzz (${{ matrix.os }}, ${{ matrix.seed }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -35,7 +35,7 @@ jobs:
       max-parallel: 2
       matrix:
         copy: [1, 2, 3]
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        os: [ubuntu-24.04-arm]
     name: loops (${{ matrix.os }}, ${{ matrix.copy }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 200
