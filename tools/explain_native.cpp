@@ -57,6 +57,8 @@ constexpr std::array kPassNotes = {
                              "front of it does four rounds at once, without any checks."},
     PassNote{"count-bytes", "Where a loop only counts characters, a second loop in front of it "
                             "compares sixteen at once."},
+    PassNote{"last-round", "What one round has computed, read or written stays in a register if the "
+                           "next round needs it again."},
     PassNote{"float-pairs", "Where two neighbouring fields are treated alike, one instruction "
                             "calculates with both floats at once."},
     PassNote{"early-work", "Products that do not need the result of a division or a root go in front "

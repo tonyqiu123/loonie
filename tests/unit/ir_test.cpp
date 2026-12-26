@@ -4,6 +4,7 @@
 #include <set>
 #include <sstream>
 #include <stdexcept>
+#include <tuple>
 
 #include "ir/dominators.h"
 #include "ir/ir.h"
@@ -1428,6 +1429,62 @@ TEST(pairs_join_neighbouring_fields) {
   std::string sum = withVectors("return b.x * b.x + b.y * b.y;");
   CHECK_EQ(pairsIn(sum), 2u);
   CHECK(sum.find("add_halves") != std::string::npos);
+}
+
+namespace {
+// How many instructions `op` are in loops of a single block, once f has this body.
+size_t inLoop(std::string_view op, const std::string& body, const std::string& pass = "last-round") {
+  std::string dump = dumpAfter({"simplify-cfg", "gvn", "loop-rotation", "licm", pass},
+                               "struct C { value: int, step: int } fn g() { print(1); }"
+                               "fn f(xs: [int], ys: [int], a: C, b: C, n: int, t: string) -> int {"
+                               " let s = 0; " + body + " return s; }"
+                               "print(f([1, 2], [3, 4], C(1, 2), C(3, 4), 2, \"ab\"));");
+  std::istringstream lines(dump);
+  bool isLoop = false;
+  size_t found = 0;
+  for (std::string line; std::getline(lines, line);) {
+    if (line.starts_with("b")) {
+      std::string name = line.substr(0, line.find(':'));
+      isLoop = (line + " ").find(" " + name + " ") != line.npos;
+    } else if (isLoop && line.find(op) != line.npos) {
+      ++found;
+    }
+  }
+  return found;
+}
+}  // namespace
+
+TEST(last_round_keeps_what_was_there) {
+  const std::tuple<std::string, std::string, size_t, size_t> cases[] = {
+      // Written by the last round, read by it, or both.
+      {"item.get", "for i in 1..len(xs) { xs[i] = xs[i] + xs[i - 1]; }", 2, 1},
+      {"item.get", "for i in 0..len(xs) - 1 { s += xs[i] * xs[i + 1]; }", 2, 1},
+      {"item.get", "for i in 2..len(xs) { xs[i] = xs[i - 1] ^ xs[i - 2]; }", 2, 0},
+      // Another array of the same type can be written, but not at this place.
+      {"item.get", "for i in 1..n { ys[i] = xs[i - 1]; xs[i] = i; }", 1, 0},
+      {"field.get", "for i in 0..n { a.value = a.value * 3 + i; }", 1, 0},
+      {"string.byte", "for i in 1..n { s += int(t[i]) ^ int(t[i - 1]); }", 2, 1},
+      {"mul", "let i = 0; while i * i < n { s += i * i; i += 1; }", 2, 1},
+  };
+  for (const auto& [op, body, before, after] : cases) {
+    CHECK_EQ(inLoop(op, body, "dce"), before);
+    CHECK_EQ(inLoop(op, body), after);
+  }
+}
+
+TEST(last_round_reads_again_what_may_have_changed) {
+  const std::tuple<std::string, std::string, size_t> cases[] = {
+      // xs and ys can be the same array.
+      {"item.get", "for i in 0..n { let next = xs[i + 1]; ys[i + 1] = i; s += xs[i] + next; }", 2},
+      {"field.get", "for i in 0..n { a.value = a.value + 1; b.value = i; }", 1},
+      // Any function can change them.
+      {"item.get", "for i in 1..n { xs[i] = i; g(); s += xs[i - 1]; }", 1},
+      // Not known whether the last round wrote to this place.
+      {"item.get", "for i in 0..n { xs[s & 7] = i; s += xs[i]; }", 1},
+      // In the first round the place may not exist, and something happens before that shows.
+      {"item.get", "for i in 0..n { print(i); s += xs[i - 1]; xs[i] = i; }", 1},
+  };
+  for (const auto& [op, body, count] : cases) CHECK_EQ(inLoop(op, body), count);
 }
 
 namespace {

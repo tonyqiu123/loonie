@@ -1,0 +1,17 @@
+// The item in front of xs[i] is known from the round before. In the first round it has to be read, but
+// not before the check of xs[i] has failed: it is far outside of the memory.
+fn addUp(xs: [int], from: int, to: int) -> int {
+  if from < 1 {
+    return 0;
+  }
+  for i in from..to {
+    let here = xs[i];
+    xs[i] = here + xs[i - 1];
+  }
+  return xs[to - 1];
+}
+
+let far = 3000000000000;
+for ends in [(0, 4), (2, 4), (1, 4), (far, far + 4)] {
+  print(addUp([1, 2, 3, 4], ends.0, ends.1));
+}

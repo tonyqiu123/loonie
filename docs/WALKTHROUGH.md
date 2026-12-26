@@ -916,7 +916,7 @@ writes the next one, and through memory that makes every round wait for the one 
 runs out of room again and again: each time it moves to a place of twice the size.
 
 So the length stays in a register while the loop runs
-([`void keepLengths` src/opt/lengths.cpp:292](../src/opt/lengths.cpp#L292)). It goes back into the array
+([`void keepLengths` src/opt/lengths.cpp:281](../src/opt/lengths.cpp#L281)). It goes back into the array
 wherever somebody could look at it: behind the loop, in front of a call, and before the array grows.
 That is only right if the loop has no second name for the same array. An array that was made in this
 function, and that nobody else has seen yet, has none.
