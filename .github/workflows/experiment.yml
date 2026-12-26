@@ -1,57 +1,40 @@
 name: Experiment
-on: { push: { branches: [native/experiment-last-round] } }
+on: { push: { branches: [native/experiment-undefined] } }
 permissions: { contents: read }
 jobs:
-  fuzz:
-    if: false  # after the decision, on the version that lands
-    strategy:
-      fail-fast: false
-      max-parallel: 4
-      matrix:
-        seed: [61, 62, 63, 64]
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
-    name: fuzz (${{ matrix.os }}, ${{ matrix.seed }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
-    env: { CXX: clang++ }
+  undefined:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    env: { CXX: clang++, GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          for v in base:12513c4 now:89d1a17; do
+          gh release download v0.8.1 -R tonyqiu123/loonie -p "loonie-linux-arm64.tar.gz"; mkdir old; tar -xzf loonie-linux-arm64.tar.gz -C old
+          released=$(realpath $(find old -type f -name loonie -perm -u+x | head -1))
+          for v in main:12513c4 first:4ea4eab final:89d1a17; do
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
             cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
           done
-          echo "RESULT $(now/build/loonie --version | head -1) at $(git -C now rev-parse --short HEAD) on $(uname -m)"
-          mkdir work; cd work
-          python3 ../exp/reached.py ../base/build/loonie ../now/build/loonie ../now/tests/fuzz/fuzz.py ${{ matrix.seed }}000 300 2>&1 | sed 's/^/RESULT reached: /'
-          code=0; python3 ../now/tests/fuzz/fuzz.py ../now/build/loonie --native --seconds 2100 --seed ${{ matrix.seed }}000 > fuzz.txt 2>&1 || code=$?
-          cut -c1-3000 fuzz.txt | sed 's/^/RESULT fuzz: /'
-          for f in fuzz-failure-*.loonie fuzz-slow-*.loonie; do test -e $f && { echo "=== $f"; cat $f; }; done || true
-          exit $code
-  loops:
-    strategy:
-      fail-fast: false
-      max-parallel: 6
-      matrix:
-        copy: [1, 2, 3, 4]
-        os: [ubuntu-24.04]
-        include:
-          - { copy: 5, os: ubuntu-24.04-arm }
-          - { copy: 6, os: ubuntu-24.04-arm }
-    name: loops (${{ matrix.os }}, ${{ matrix.copy }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 200
-    env: { CXX: clang++ }
-    steps:
-      - uses: actions/checkout@v5
-        with: { fetch-depth: 0 }
-      - run: |
-          for v in base:12513c4 now:89d1a17; do
-            name=${v%%:*}
-            git worktree add -q --detach $name ${v##*:}
-            cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
+          mkdir work; cd work; cp ../exp/undefined.loonie .
+          python3 -c "import sys; sys.path.insert(0, '../first/tests/fuzz'); import fuzz; open('fuzz_63000_types.loonie', 'w').write(fuzz.DECLARATIONS)"
+          for v in v0.8.1 main first final; do
+            compiler=$(realpath ../$v/build/loonie 2> /dev/null || true); test $v != v0.8.1 || compiler=$released
+            for flags in "" "--few-registers" "--few-registers --gc-stress" "--no-opt --few-registers"; do
+              for time in 1 2 3; do
+                code=0; $compiler --native --verify-ir $flags undefined.loonie > out.txt 2> err.txt || code=$?
+                echo "RESULT $v [$flags] exit code $code: $(tail -1 err.txt | cut -c1-120)"
+              done
+            done
           done
-          python3 exp/compare.py base now 2>&1 | sed -u 's/^/RESULT /'
-          for name in edit_distance life; do for v in base now; do $v/build/loonie --dump-asm base/bench/kinds/$name.loonie > $name-$v.s; done; diff $name-base.s $name-now.s | sed "s/^/ASM $name /" || true; done
+          worst=first; for v in final main; do ../$v/build/loonie --dump-asm --few-registers undefined.loonie 2>&1 > /dev/null | grep -q "before it is defined" && worst=$v; done
+          echo "RESULT reducing with $worst"
+          compiler=$(realpath ../$worst/build/loonie)
+          python3 ../exp/reduce.py undefined.loonie "used before it is defined" $compiler --dump-asm --few-registers 2>&1 | sed 's/^/RESULT /'
+          sed 's/^/REDUCED /' reduced.loonie; echo
+          for v in v0.8.1 main first final; do
+            compiler=$(realpath ../$v/build/loonie 2> /dev/null || true); test $v != v0.8.1 || compiler=$released
+            for flags in "" "--few-registers"; do code=0; $compiler --native --verify-ir $flags reduced.loonie > out.txt 2> err.txt || code=$?; echo "RESULT $v [$flags] reduced: exit code $code: $(tail -1 err.txt | cut -c1-120)"; done
+          done
+          compiler=$(realpath ../$worst/build/loonie); $compiler --dump-ir reduced.loonie 2>&1 | sed 's/^/IR /'
