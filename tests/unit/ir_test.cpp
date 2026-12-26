@@ -805,6 +805,26 @@ TEST(x64_compares_bytes_from_two_slots) {
   CHECK(text.find("xmm15, xmm15") == std::string::npos);
 }
 
+// It writes only half of its register and would wait for the old value of the rest.
+TEST(x64_roots_forget_the_old_value) {
+  using native::MOp;
+  native::Target target = native::x64(native::Target::System::Linux);
+  native::Reg a = native::kFirstFloat, b = native::kFirstFloat + 1;
+  ir::Function source;
+  native::MFunction f;
+  f.source = &source;
+  f.symbol = "f";
+  f.blocks.resize(1);
+  f.blocks[0].instrs = {{.op = MOp::FSqrt, .def = b, .a = a},
+                        {.op = MOp::FSqrt, .def = b, .a = b},
+                        {.op = MOp::FSqrt, .def = a, .a = b, .isPair = true},
+                        {.op = MOp::Return}};
+  std::string text;
+  for (const ir::Line& line : native::emitX64(f, target)) text += line.text + "\n";
+  CHECK(text.find("  xorpd xmm1, xmm1\n  sqrtsd xmm1, xmm0\n  sqrtsd xmm1, xmm1\n"
+                  "  sqrtpd xmm0, xmm1\n") != std::string::npos);
+}
+
 // Loads stay as they are, see emitJoined().
 TEST(arm64_joins_neighbouring_stores) {
   using native::MOp;

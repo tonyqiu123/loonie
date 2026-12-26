@@ -251,6 +251,10 @@ class X64Emitter : public Emitter {
     move(instr.def, to);
   }
 
+  // For instructions that write only half of a float register: the processor waits for whatever
+  // wrote the other half. If that was the last round of a loop, no round can start early.
+  void forgetOldValue(Reg reg) { line("xorpd {0}, {0}", name(reg)); }
+
   void negateFloat(const MInstr& instr) {
     move(instr.def, instr.a);
     moveImmediate(kFloatHelper, std::bit_cast<int64_t>(-0.0));
@@ -443,8 +447,9 @@ class X64Emitter : public Emitter {
       case MOp::FDiv: return floats("div", instr, false);
       case MOp::FNeg: return negateFloat(instr);
       case MOp::FSqrt:
-        return line("{} {}, {}", instr.isPair ? "sqrtpd" : "sqrtsd", name(instr.def),
-                    name(instr.a));
+        if (instr.isPair) return line("sqrtpd {}, {}", name(instr.def), name(instr.a));
+        if (instr.def != instr.a) forgetOldValue(instr.def);
+        return line("sqrtsd {}, {}", name(instr.def), name(instr.a));
       case MOp::Pair: return makePair(instr);
       case MOp::SecondHalf:
         move(instr.def, instr.a);
@@ -462,9 +467,7 @@ class X64Emitter : public Emitter {
       case MOp::BytesNot: return flipBytes(instr);
       case MOp::BytesCount: return countBytes(instr);
       case MOp::IntToFloat:
-        // It writes only half of the register, so clear it first. Otherwise the
-        // processor waits for whatever was there before.
-        line("xorpd {0}, {0}", name(instr.def));
+        forgetOldValue(instr.def);
         return line("cvtsi2sd {}, {}", name(instr.def), name(instr.a));
       case MOp::FloatToInt: return line("cvttsd2si {}, {}", name(instr.def), name(instr.a));
       case MOp::FloatBits: return line("movq {}, {}", name(instr.def), name(instr.a));
