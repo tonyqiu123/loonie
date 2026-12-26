@@ -1,11 +1,11 @@
 name: Experiment
-on: { push: { branches: [native/experiment-v0.9.0] } }
+on: { push: { branches: [native/experiment-stores] } }
 permissions: { contents: read }
 jobs:
   wide:
     strategy:
       fail-fast: false
-      max-parallel: 6
+      max-parallel: 11
       matrix:
         include:
           - { copy: 1, os: ubuntu-24.04 }
@@ -28,25 +28,10 @@ jobs:
         with: { fetch-depth: 0 }
       - run: |
           set -o pipefail
-          git worktree add -q --detach new 20fdcac
-          for v in base:v0.8.1 again:v0.8.1 now:20fdcac; do
+          git fetch -q origin native/conditional-stores
+          for v in base:20fdcac now:813f054; do
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
             cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
-            test -d $name/bench/kinds || cp -r new/bench/kinds $name/bench/kinds
           done
-          for v in base now; do
-            echo 'print(7);' > one.loonie; $v/build/loonie build one.loonie -o one-$v 2>&1 | tail -1; ls -l one-$v | awk -v v=$v '{print "RESULT size of a small program, " v ": " $5}'
-            strip -o stripped one-$v; ls -l stripped | awk -v v=$v '{print "RESULT the same, stripped, " v ": " $5}'
-          done
-          python3 - <<'PY'
-          import subprocess, time, statistics
-          def once(command):
-              start = time.perf_counter(); subprocess.run(command, check=True, stdout=subprocess.DEVNULL); return (time.perf_counter() - start) * 1000
-          for what, make in (("run a small program", lambda v: [f"./one-{v}"]), ("build a small program", lambda v: [f"{v}/build/loonie", "build", "one.loonie", "-o", "again-one"]), ("build the compiler", lambda v: [f"{v}/build/loonie", "build", "base/selfhost/main.loonie", "-o", "again-one"])):
-              times = {v: [] for v in ("base", "again", "now")}
-              for _ in range(15 if "build" in what else 200):
-                  for v in times: times[v].append(once(make(v if v != "again" or "run" not in what else "base")))
-              print("RESULT", what + ":", " ".join(f"{v} {statistics.median(t):.2f} ms" for v, t in times.items()))
-          PY
-          python3 exp/compare.py base again now 2>&1 | sed -u 's/^/RESULT /'
+          python3 exp/compare.py base now 2>&1 | sed -u 's/^/RESULT /'
