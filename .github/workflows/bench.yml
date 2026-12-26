@@ -12,6 +12,13 @@ on:
         description: How many machines of each architecture
         type: number
         default: 1
+      arch:
+        description: Measure only x86-64 or only arm64
+        type: choice
+        options: [both, x86-64, arm64]
+      kinds:
+        description: Measure only the programs in bench/kinds
+        type: boolean
       passes:
         description: Measure each pass of the native optimizer, too, on the first machine of each
         type: boolean
@@ -32,11 +39,11 @@ jobs:
     needs: count
     name: ${{ matrix.arch }}, ${{ matrix.number }}
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
-    timeout-minutes: 40
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        arch: [x86-64, arm64]
+        arch: ${{ fromJSON(inputs.arch == 'both' && '["x86-64", "arm64"]' || format('["{0}"]', inputs.arch)) }}
         number: ${{ fromJSON(needs.count.outputs.numbers) }}
     steps:
       - uses: actions/checkout@v5
@@ -66,6 +73,7 @@ jobs:
           cmake --build build-before -j4 --target loonie
 
       - name: Run
+        if: "!inputs.kinds"
         shell: bash  # with pipefail, so that a failure in front of the pipe counts
         run: >
           python3 bench/run.py --json bench-${{ matrix.arch }}.json

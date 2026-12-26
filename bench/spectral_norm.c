@@ -4,10 +4,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-// Loonie and Python round after every operation. By default clang joins a multiplication
-// and an addition into one step on arm64, which changes the last digits.
-#pragma STDC FP_CONTRACT OFF
-
 static double element(int64_t i, int64_t j) {
   return 1.0 / (double)((i + j) * (i + j + 1) / 2 + i + 1);
 }
