@@ -3,10 +3,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-// Loonie and Python round after every operation. By default clang joins a multiplication
-// and an addition into one step on arm64, which changes the last digits.
-#pragma STDC FP_CONTRACT OFF
-
 static double* newRow(int64_t n) {
   double* row = malloc(n * sizeof(double));
   for (int64_t j = 0; j < n; j++) row[j] = 0.0;
