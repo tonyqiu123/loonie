@@ -952,8 +952,8 @@ the time of the same loops in C on both of those processors.
 First, what C means here: `nbody`, `matrix` and `spectral_norm` turn off joined operations with
 `#pragma STDC FP_CONTRACT OFF`. On arm64, clang would otherwise compute a product and a sum in one
 step and round only once. Loonie and Python round after both, and the programs should all print the
-same digits. So the ratios of these three on a Neoverse are not next to a plain `clang -O2`. Numbers
-with its default follow.
+same digits. So the ratios of these three on a Neoverse are not next to a plain `clang -O2`. On x86-64
+that is so for `nbody`, which gets other code there, too. Numbers with clang's defaults follow.
 
 One reason is gone: clang computes the x and the y of a body in `nbody` with one instruction,
 and Loonie does the same now ([`class Pairing` src/opt/pairs.cpp:48](../src/opt/pairs.cpp#L48)).

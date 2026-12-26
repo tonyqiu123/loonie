@@ -29,7 +29,8 @@ Three of the C programs are not compiled with clang's defaults: `nbody`, `matrix
 turn off joined operations (`#pragma STDC FP_CONTRACT OFF`). On arm64, clang would otherwise compute a
 product and a sum in one step and round only once. Loonie and Python round after both, and the
 programs should all print the same digits. So on arm64, the numbers of these three are not next to a
-plain `clang -O2`. Numbers with its default follow.
+plain `clang -O2`. On x86-64 that is so for `nbody`, which gets other code there, too. Numbers with
+clang's defaults follow.
 
 On `binary_trees` it is faster than C, but uses about five times the memory. On `maximum`, clang's
 vector instructions make C slower on this x86-64 machine: next to C without them, Loonie takes 0.97
