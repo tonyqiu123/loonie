@@ -1,0 +1,10 @@
+// A sum in a field of an object.
+struct Total { value: int, count: int }
+fn add(total: Total, xs: [int]) {
+  for x in xs { total.value = total.value + (x ^ total.value); total.count += 1; }
+}
+let total = Total(0, 0);
+let xs = [3; 2000];
+for i in 0..len(xs) { xs[i] = i * 7; }
+for round in 0..12000 { add(total, xs); }
+print(total.value, total.count);

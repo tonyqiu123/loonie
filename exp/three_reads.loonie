@@ -1,0 +1,8 @@
+// Reads only: every round reads what the last two have read. A load each, nothing waits.
+let xs = [0; 2000];
+for i in 0..len(xs) { xs[i] = i * 7; }
+let sum = 0;
+for round in 0..12000 {
+  for i in 1..len(xs) - 1 { sum += (xs[i - 1] ^ xs[i]) & xs[i + 1]; }
+}
+print(sum);

@@ -9,7 +9,7 @@ jobs:
       max-parallel: 4
       matrix:
         seed: [61, 62, 63, 64]
-        os: [ubuntu-24.04]
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
     name: fuzz (${{ matrix.os }}, ${{ matrix.seed }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          for v in base:12513c4 now:4ea4eab; do
+          for v in base:12513c4 now:89d1a17; do
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
             cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
@@ -33,13 +33,13 @@ jobs:
   loops:
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 6
       matrix:
-        copy: [1, 2, 3]
+        copy: [1, 2, 3, 4]
         os: [ubuntu-24.04]
         include:
-          - { copy: 4, os: ubuntu-24.04-arm }
           - { copy: 5, os: ubuntu-24.04-arm }
+          - { copy: 6, os: ubuntu-24.04-arm }
     name: loops (${{ matrix.os }}, ${{ matrix.copy }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 200
@@ -48,11 +48,10 @@ jobs:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          for v in base:12513c4 now:4ea4eab stores:4ea4eab; do
+          for v in base:12513c4 now:89d1a17; do
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
-            test $name != stores || git -C stores apply ../exp/only_stores.patch
             cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
           done
-          python3 exp/compare.py base now stores 2>&1 | sed -u 's/^/RESULT /'
-          for name in edit_distance life; do for v in base now stores; do $v/build/loonie --dump-asm base/bench/kinds/$name.loonie > $name-$v.s; done; diff $name-base.s $name-now.s | sed "s/^/ASM $name /" || true; diff $name-base.s $name-stores.s | sed "s/^/ASM stores $name /" || true; done
+          python3 exp/compare.py base now 2>&1 | sed -u 's/^/RESULT /'
+          for name in edit_distance life; do for v in base now; do $v/build/loonie --dump-asm base/bench/kinds/$name.loonie > $name-$v.s; done; diff $name-base.s $name-now.s | sed "s/^/ASM $name /" || true; done

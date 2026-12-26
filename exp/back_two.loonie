@@ -1,0 +1,9 @@
+// Every round reads what the last two have written.
+let xs = [1; 2000];
+let sum = 0;
+for round in 0..12000 {
+  xs[1] = round;
+  for i in 2..len(xs) { xs[i] = (xs[i - 2] + xs[i - 1]) & 1048575; }
+  sum += xs[1999];
+}
+print(sum);
