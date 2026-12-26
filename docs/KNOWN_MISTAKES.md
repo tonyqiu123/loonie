@@ -7,10 +7,10 @@ Mistakes of releases are also in the [notes of these releases](https://github.co
 
 | | |
 |---|---|
-| Releases | v0.7.0, v0.7.1 and v0.8.0. v0.6.0 and older ones do not have it |
+| Releases | v0.7.0, v0.7.1 and v0.8.0. Repaired in v0.8.1. v0.6.0 and older ones do not have it |
 | Commits | `a7c0093` to `347943b`, 2026-12-24 to 2026-12-26. Repaired by `89a15da` |
 | Machines | Compiled programs on x86-64. Never on arm64, and never the VM |
-| Way around it | `--no-opt`, for `loonie --native` and `loonie build`, or the VM (`loonie FILE`) |
+| Way around it | v0.8.1. In the older ones, `--no-opt`, for `loonie --native` and `loonie build`, or the VM (`loonie FILE`) |
 
 This program prints "four" and 70. Compiled for x86-64 by one of these versions, it prints 60 instead:
 

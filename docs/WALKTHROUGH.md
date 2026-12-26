@@ -1144,5 +1144,6 @@ fourth showed that one root of the collector is redundant today, which a comment
 [`VM::markRoots` src/vm.cpp:51](../src/vm.cpp#L51) now says.
 
 None of this is a proof. v0.7.0 to v0.8.0 went through all of it, and in a rare case their compiled
-programs on x86-64 still read or write the wrong item of an array, or memory outside of it.
-[Known mistakes](KNOWN_MISTAKES.md) has the program that shows it, and the others that got through.
+programs on x86-64 still read or write the wrong item of an array, or memory outside of it. v0.8.1
+repairs that. [Known mistakes](KNOWN_MISTAKES.md) has the program that shows it, and the others that
+got through.
