@@ -1,0 +1,22 @@
+fn sort(xs: [int], from: int, to: int) {
+  let low = from;
+  let high = to;
+  let pivot = xs[(from + to) >> 1];
+  while low <= high {
+    while xs[low] < pivot { low += 1; }
+    while xs[high] > pivot { high -= 1; }
+    if low <= high {
+      let t = xs[low]; xs[low] = xs[high]; xs[high] = t;
+      low += 1; high -= 1;
+    }
+  }
+  if from < high { sort(xs, from, high); }
+  if low < to { sort(xs, low, to); }
+}
+let xs = [0; 500000];
+let seed = 42;
+for i in 0..len(xs) { seed = (seed * 1103515245 + 12345) & 2147483647; xs[i] = seed; }
+sort(xs, 0, len(xs) - 1);
+let sum = 0;
+for i in 0..len(xs) { sum = (sum * 31 + xs[i]) & 1048575; }
+print(sum);

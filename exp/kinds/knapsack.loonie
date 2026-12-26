@@ -1,0 +1,15 @@
+let room = 100000;
+let best = [0; room + 1];
+let seed = 7;
+for item in 0..400 {
+  seed = (seed * 1103515245 + 12345) & 2147483647;
+  let weight = (seed >> 8) % 900 + 50;
+  let value = (seed >> 4) % 1000 + 1;
+  let i = room;
+  while i >= weight {
+    let with = best[i - weight] + value;
+    if with > best[i] { best[i] = with; }
+    i -= 1;
+  }
+}
+print(best[room]);

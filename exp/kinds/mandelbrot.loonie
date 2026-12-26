@@ -1,0 +1,21 @@
+let size = 400;
+let inside = 0;
+let steps = 0;
+for row in 0..size {
+  for column in 0..size {
+    let cr = 2.0 * float(column) / float(size) - 1.5;
+    let ci = 2.0 * float(row) / float(size) - 1.0;
+    let zr = 0.0;
+    let zi = 0.0;
+    let i = 0;
+    while i < 100 && zr * zr + zi * zi <= 4.0 {
+      let t = zr * zr - zi * zi + cr;
+      zi = 2.0 * zr * zi + ci;
+      zr = t;
+      i += 1;
+    }
+    steps += i;
+    if i == 100 { inside += 1; }
+  }
+}
+print(inside, steps);

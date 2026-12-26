@@ -1,0 +1,16 @@
+let table = [0; 256];
+for i in 0..256 {
+  let c = i;
+  for k in 0..8 { if (c & 1) == 1 { c = 3988292384 ^ (c >> 1); } else { c = c >> 1; } }
+  table[i] = c;
+}
+fn crc(text: string) -> int {
+  let c = 4294967295;
+  for i in 0..len(text) { c = table[(c ^ int(text[i])) & 255] ^ (c >> 8); }
+  return c ^ 4294967295;
+}
+let text = "";
+for i in 0..200000 { text += str(i % 90 + 10); }
+let sum = 0;
+for i in 0..100 { sum = (sum + crc(text)) & 4294967295; }
+print(crc("123456789"), sum);

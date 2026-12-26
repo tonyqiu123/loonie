@@ -1,0 +1,19 @@
+let slots = 65536;
+let keys = [0; slots];
+let counts = [0; slots];
+fn slotOf(key: int) -> int {
+  let i = (key * 2654435761 >> 7) & slots - 1;
+  while keys[i] != 0 && keys[i] != key { i = i + 1 & slots - 1; }
+  return i;
+}
+let seed = 1;
+for i in 0..4000000 {
+  seed = (seed * 1103515245 + 12345) & 2147483647;
+  let key = (seed >> 9) % 30000 + 1;
+  let slot = slotOf(key);
+  keys[slot] = key;
+  counts[slot] += 1;
+}
+let sum = 0;
+for i in 0..slots { sum = (sum * 31 + counts[i] * keys[i]) & 1048575; }
+print(sum);

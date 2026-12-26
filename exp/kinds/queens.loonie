@@ -1,0 +1,12 @@
+fn place(all: int, columns: int, left: int, right: int) -> int {
+  if columns == all { return 1; }
+  let count = 0;
+  let free = all & ~(columns | left | right);
+  while free != 0 {
+    let bit = free & -free;
+    free = free ^ bit;
+    count += place(all, columns | bit, (left | bit) << 1, (right | bit) >> 1);
+  }
+  return count;
+}
+print(place((1 << 12) - 1, 0, 0, 0));

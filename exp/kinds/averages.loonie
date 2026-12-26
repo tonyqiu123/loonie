@@ -1,0 +1,28 @@
+// Two averages over the last prices, and a trade whenever they cross.
+let n = 200000;
+let prices = [0.0; n];
+let seed = 21;
+let price = 1000.0;
+for i in 0..n {
+  seed = (seed * 1103515245 + 12345) & 2147483647;
+  price = price + float((seed >> 12) % 201 - 100) / 100.0;
+  prices[i] = price;
+}
+fn trade(prices: [float], short: int, long: int) -> float {
+  let a = 0.0;
+  let b = 0.0;
+  for i in 0..long { if i >= long - short { a = a + prices[i]; } b = b + prices[i]; }
+  let money = 0.0;
+  let held = false;
+  for i in long..len(prices) {
+    a = a + prices[i] - prices[i - short];
+    b = b + prices[i] - prices[i - long];
+    let isAbove = a / float(short) > b / float(long);
+    if isAbove && !held { money = money - prices[i]; held = true; }
+    if !isAbove && held { money = money + prices[i]; held = false; }
+  }
+  return money;
+}
+let best = -1.0e18;
+for short in 5..15 { for long in 20..26 { let m = trade(prices, short, long); if m > best { best = m; } } }
+print(int(best * 100.0));

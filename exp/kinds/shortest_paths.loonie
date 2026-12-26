@@ -1,0 +1,21 @@
+let n = 260;
+let d: [[int]] = [];
+let seed = 3;
+for i in 0..n {
+  let row = [0; n];
+  for j in 0..n { seed = (seed * 1103515245 + 12345) & 2147483647; row[j] = (seed >> 10) % 10000 + 1; }
+  row[i] = 0;
+  push(d, row);
+}
+for k in 0..n {
+  for i in 0..n {
+    let through = d[i][k];
+    for j in 0..n {
+      let length = through + d[k][j];
+      if length < d[i][j] { d[i][j] = length; }
+    }
+  }
+}
+let sum = 0;
+for i in 0..n { for j in 0..n { sum += d[i][j]; } }
+print(sum);
