@@ -567,6 +567,22 @@ class Generator:
         shown = ", ".join(f"{p}.{f}" for p in (a, b) for f in "xyzw")
         return f"{{ let {m} = {factor}; {' '.join(lines)} print({sums}, {shown}); }}"
 
+    def load_behind_check(self):
+        """A division, and a product that does not need it. But a factor of the product may only be
+        read behind a check that comes after the division: sometimes the index is so large that there
+        is no memory. The check of one item is good for its neighbours, too."""
+        r = self.rng
+        items, i, before, m, d = (self.fresh(prefix) for prefix in "viimd")
+        size, least = r.randint(2, 5), r.randint(1, 2)
+        # Out of an array, so that the compiler does not know them.
+        last = r.choice([f"{size - 1}"] * 3 + [f"{size}", f"{r.randint(1, 9)} * 1000000000000"])
+        first, second = r.sample([f"{items}[{i}]", f"{items}[{before}]"], 2)
+        return (f"{{ let {items} = [{self.expr('float', 1)}; {size}]; {items}[1] = 1.5; "
+                f"for {i} in [0, 1, {self.expr('int', 1)} & 1, {last}] {{ if {i} >= {least} {{ "
+                f"let {before} = {i} - {r.randint(1, least)}; let {m} = {items}[{i} & 1]; "
+                f"let {d} = {m} / ({m} + float({before})); "
+                f"print({first} {r.choice('+-*')} {d} + {second} {r.choice('+-*')} {m}); }} }} }}")
+
     def walk_items(self):
         """Loops whose index is nearly always inside of the array. Compiled code has no check where
         that can be proved, so a wrong proof reads something else instead of reporting an error."""
@@ -1054,7 +1070,8 @@ class Generator:
                          "const", "push", "item", "field", "block", "local", "leave", "match", "match",
                          "if let", "while let", "let else", "early", "assert",
                          "take apart", "at once", "change", "change", "build", "points", "walk",
-                         "numbers", "bytes", "missing", "tested", "grow", "grow", "kept", "peaks"])
+                         "numbers", "bytes", "missing", "tested", "grow", "grow", "kept", "peaks",
+                         "checked"])
         depth = r.randint(1, 3)
         if kind in ("for", "while", "each", "while let") and self.loops >= 2:
             kind = "print"
@@ -1179,6 +1196,8 @@ class Generator:
             return self.build_text()
         if kind == "points":
             return self.change_points()
+        if kind == "checked":
+            return self.load_behind_check()
         if kind == "walk":
             return self.walk_items()
         if kind == "numbers":

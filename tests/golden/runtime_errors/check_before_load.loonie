@@ -1,0 +1,15 @@
+// The check of xs[i] is also good for xs[before], which has none of its own. So that item may not be
+// read earlier, although its product does not need the division: it is far outside of the memory.
+fn ends(xs: [float], i: int, m: float) -> float {
+  if i < 1 {
+    return 0.0;
+  }
+  let before = i - 1;
+  let part = m / (m + float(before));
+  return xs[i] * part + xs[before] * m;
+}
+
+let xs = [1.5, 2.0, 3.0];
+for i in [0, 1, 2, 3000000000000] {
+  print(ends(xs, i, xs[0]));
+}

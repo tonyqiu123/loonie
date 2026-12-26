@@ -40,23 +40,34 @@ bool isOperand(const Instr* instr) {
          instr->has(ir::kRead);
 }
 
+// Whether a check in front of `load` can be what makes it safe: that an index is in range, although
+// this load has no check of its own any more, or that a global has its value. If the index is the
+// result of a check, the load waits for that one anyway.
+bool needsChecks(const Instr& load) {
+  return load.op != Op::ItemGet || load.args[2]->op != Op::CheckIndex;
+}
+
 // What can go in front of instruction number `slow` of the block, in the same order.
 std::vector<Instr*> findWork(const Block& block, size_t slow, const MemoryKinds& memory) {
   std::unordered_set<const Instr*> waiting = {block.instrs[slow]};
   std::vector<Instr*> ready;
   std::vector<const Instr*> writes;
+  bool isBehindCheck = false;
+  auto canLoad = [&](const Instr& load) {
+    if (isBehindCheck && needsChecks(load)) return false;
+    return std::ranges::none_of(writes, [&](const Instr* w) { return memory.mayChange(*w, load); });
+  };
   for (Instr* instr : block.instrs | std::views::drop(slow + 1)) {
     if (instr->has(ir::kCall | ir::kAlloc)) break;  // the values would have to survive it
     bool isReady = std::ranges::none_of(instr->args, [&](Instr* a) { return waiting.contains(a); });
-    bool wasWritten = instr->has(ir::kRead) && std::ranges::any_of(writes, [&](const Instr* w) {
-      return memory.mayChange(*w, *instr);
-    });
-    if ((isWork(instr) || isOperand(instr)) && isReady && !wasWritten) {
+    if (instr->has(ir::kRead) && !canLoad(*instr)) isReady = false;
+    if ((isWork(instr) || isOperand(instr)) && isReady) {
       ready.push_back(instr);
     } else {
       waiting.insert(instr);
     }
     if (instr->has(ir::kWrite)) writes.push_back(instr);
+    if (instr->has(ir::kGuard)) isBehindCheck = true;
   }
   std::vector<Instr*> found;
   std::unordered_set<const Instr*> needed;
