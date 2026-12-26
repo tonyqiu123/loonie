@@ -1,0 +1,32 @@
+name: Experiment
+on: { push: { branches: [native/experiment-same-code] } }
+permissions: { contents: read }
+jobs:
+  same:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    name: same code (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env: { CXX: clang++ }
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - shell: bash
+        run: |
+          set -eu
+          git worktree add -q --detach old v0.9.0
+          git worktree add -q --detach new d4bbb75
+          for v in old new; do
+            cmake -S $v -B $v/build -DCMAKE_BUILD_TYPE=Release > /dev/null
+            cmake --build $v/build -j4 --target loonie loonie_runtime | tail -1
+          done
+          cmp old/build/libloonie_runtime.a new/build/libloonie_runtime.a && echo "RESULT the runtime library is the same" || echo "RESULT the runtime library differs as a file"
+          mkdir a b; (cd a && ar x ../old/build/libloonie_runtime.a); (cd b && ar x ../new/build/libloonie_runtime.a)
+          for f in a/*; do objdump -d --no-show-raw-insn $f | tail -n +3 > one.txt; objdump -d --no-show-raw-insn b/$(basename $f) | tail -n +3 > two.txt; cmp -s one.txt two.txt || echo "RESULT other code in $(basename $f)"; done
+          for p in new/bench/*.loonie new/bench/kinds/*.loonie; do
+            old/build/loonie --dump-asm $p > one.s; new/build/loonie --dump-asm $p > two.s
+            if cmp -s one.s two.s; then echo "RESULT $(basename $p .loonie): the same machine code"; else echo "RESULT $(basename $p .loonie): OTHER machine code"; fi
+          done
