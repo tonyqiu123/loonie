@@ -1341,8 +1341,10 @@ TEST(pairs_join_neighbouring_fields) {
 
 namespace {
 // Which loads (l), stores (s), products (m), divisions (d) and calls (c) f has, in order.
-std::string orderAfterEarlyWork(const std::string& body) {
-  std::string dump = dumpAfter({"early-work"},
+std::string orderAfterEarlyWork(const std::string& body, bool withPairs = false) {
+  std::set<std::string> passes = {"early-work"};
+  if (withPairs) passes.insert("float-pairs");
+  std::string dump = dumpAfter(passes,
                                "struct V { x: float, y: float } fn g() { print(1); }"
                                "fn f(a: V, b: V, m: float) -> float { " + body + " }"
                                "print(f(V(1.0, 2.0), V(1.0, 2.0), 3.0));");
@@ -1373,9 +1375,9 @@ TEST(early_work_leaves_what_has_to_wait) {
   CHECK_EQ(orderAfterEarlyWork("a.y = m / a.x; return b.y * m;"), "ldslm");
   // A pair is stored that has this field as its second one, or loaded.
   CHECK_EQ(orderAfterEarlyWork("let q = m / a.x; a.x = q * 2.0; a.y = q * 3.0;"
-                               "return q + b.y * m;"), "ldmslm");
+                               "return q + b.y * m;", true), "ldmslm");
   CHECK_EQ(orderAfterEarlyWork("let q = m / a.x; a.y = q; b.x = b.x * m; b.y = b.y * m;"
-                               "return q;"), "ldslms");
+                               "return q;", true), "ldslms");
   // No value should have to survive a call for this.
   CHECK_EQ(orderAfterEarlyWork("let q = m / a.x; g(); return q + b.y * m;"), "ldclm");
 }
