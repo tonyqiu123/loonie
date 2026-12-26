@@ -1,0 +1,70 @@
+name: Experiment
+on: { push: { branches: [native/experiment-late-index] } }
+permissions: { contents: read }
+jobs:
+  released:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, arch: x86-64, seeds: "41 42 43" }
+          - { os: ubuntu-24.04, arch: x86-64, seeds: "51 52 53" }
+          - { os: ubuntu-24.04-arm, arch: arm64, seeds: "11" }
+    name: v0.8.0 (${{ matrix.arch }}, ${{ matrix.seeds }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    env: { CXX: clang++, GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          gh release download v0.8.0 -R tonyqiu123/loonie -p "loonie-linux-${{ matrix.arch }}.tar.gz" -p sha256sums.txt
+          grep "loonie-linux-${{ matrix.arch }}" sha256sums.txt | sha256sum -c
+          mkdir old; tar -xzf loonie-linux-${{ matrix.arch }}.tar.gz -C old; old=$(realpath $(find old -type f -name loonie -perm -u+x | head -1)); echo "RESULT $($old --version | head -1) on $(uname -m)"
+          cat > far_read.loonie <<'PROGRAM'
+          struct Box { xs: [int] }
+          fn read(n: int) -> int {
+            let b = Box([10, 20, 30, 40]);
+            for i in 0..n { if i == 1 { b.xs = b.xs; } }
+            let k = 0;
+            if len(b.xs) == 4 { k = 1000000; print("four"); } else { print("other"); }
+            for i in 0..n { print(i); }
+            if k >= 999997 && k < len(b.xs) + 999997 { return b.xs[k - 999997]; }
+            return -1;
+          }
+          print("read", read(3));
+          PROGRAM
+          sed 's/return b.xs\[k - 999997\];/b.xs[k - 999997] = 7; return b.xs[3];/' far_read.loonie > far_write.loonie
+          for p in far_read far_write; do
+            code=0; $old --native $p.loonie > out.txt 2> err.txt || code=$?
+            echo "RESULT $p with --native: exit code $code, output: $(tr '\n' ' ' < out.txt), errors: $(tr '\n' ' ' < err.txt)"
+            $old build $p.loonie -o program; code=0; ./program > out.txt 2> err.txt || code=$?
+            echo "RESULT $p with loonie build: exit code $code, output: $(tr '\n' ' ' < out.txt), errors: $(tr '\n' ' ' < err.txt)"
+          done
+          for p in late_index late_index_far; do $old --native tests/golden/programs/$p.loonie 2>&1 | diff tests/golden/programs/$p.out - | sed "s/^/RESULT $p: /" || true; done
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build build -j4 --target loonie loonie_runtime | tail -1
+          mkdir failures; cd failures
+          for seed in ${{ matrix.seeds }}; do
+            python3 ../tests/fuzz/fuzz.py $old --native --seconds 1000 --seed ${seed}000 2>&1 | cut -c1-300 | sed 's/^/RESULT fuzz: /' || true
+          done
+          for f in fuzz-failure-*.loonie; do
+            test -e $f || continue
+            $old $f > vm.txt 2>&1 || true; $old --native $f > native.txt 2>&1 || true; ../build/loonie --native $f > now.txt 2>&1 || true
+            echo "RESULT $f: v0.8.0 is $(cmp -s vm.txt native.txt && echo right || echo WRONG), the repair is $(cmp -s vm.txt now.txt && echo right || echo WRONG)"
+          done
+  repaired:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        seed: [31, 32, 33, 34]
+    name: 64bd443 (${{ matrix.os }}, ${{ matrix.seed }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env: { CXX: clang++ }
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build build -j4 --target loonie loonie_runtime | tail -1
+          echo "RESULT $(build/loonie --version | head -1) on $(uname -m)"
+          mkdir failures; cd failures; python3 ../tests/fuzz/fuzz.py ../build/loonie --native --seconds 1500 --seed ${{ matrix.seed }}000 2>&1 | sed 's/^/RESULT fuzz: /'
+          for f in fuzz-failure-*.loonie fuzz-slow-*.loonie; do test -e $f && { echo "=== $f"; cat $f; }; done || true
