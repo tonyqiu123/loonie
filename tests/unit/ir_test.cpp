@@ -1340,16 +1340,17 @@ TEST(pairs_join_neighbouring_fields) {
 }
 
 namespace {
-// Which loads (l), stores (s), products (m), divisions (d) and calls (c) f has, in order.
-std::string orderAfterEarlyWork(const std::string& body, bool withPairs = false) {
-  std::set<std::string> passes = {"early-work"};
-  if (withPairs) passes.insert("float-pairs");
+// The loads (l), stores (s), products (m), divisions (d), calls (c) and checks (k) of f, in order.
+std::string orderAfterEarlyWork(const std::string& body, std::set<std::string> passes = {}) {
+  passes.insert("early-work");
   std::string dump = dumpAfter(passes,
                                "struct V { x: float, y: float } fn g() { print(1); }"
+                               "let late = V(1.0, 2.0);"
                                "fn f(a: V, b: V, m: float) -> float { " + body + " }"
                                "print(f(V(1.0, 2.0), V(1.0, 2.0), 3.0));");
   const std::pair<std::string_view, char> letters[] = {
-      {"field.get", 'l'}, {"field.set", 's'}, {"fmul", 'm'}, {"fdiv", 'd'}, {" call ", 'c'}};
+      {"field.get", 'l'}, {"item.get", 'l'}, {"field.set", 's'}, {"fmul", 'm'},
+      {"fdiv", 'd'}, {" call ", 'c'}, {"check.", 'k'}};
   std::string order;
   std::istringstream lines(dump);
   for (std::string line; std::getline(lines, line);) {
@@ -1375,11 +1376,21 @@ TEST(early_work_leaves_what_has_to_wait) {
   CHECK_EQ(orderAfterEarlyWork("a.y = m / a.x; return b.y * m;"), "ldslm");
   // A pair is stored that has this field as its second one, or loaded.
   CHECK_EQ(orderAfterEarlyWork("let q = m / a.x; a.x = b.x * q; a.y = b.y * q;"
-                               "return q + b.y * m;", true), "ldlmslm");
+                               "return q + b.y * m;", {"float-pairs"}), "ldlmslm");
   CHECK_EQ(orderAfterEarlyWork("let q = m / a.x; a.y = q; b.x = b.x * m; b.y = b.y * m;"
-                               "return q;", true), "ldslms");
+                               "return q;", {"float-pairs"}), "ldslms");
   // No value should have to survive a call for this.
   CHECK_EQ(orderAfterEarlyWork("let q = m / a.x; g(); return q + b.y * m;"), "ldclm");
+}
+
+TEST(early_work_leaves_loads_behind_their_checks) {
+  // Without its value, a global is no object that has fields.
+  CHECK_EQ(orderAfterEarlyWork("let q = m / a.x; return q + late.y * m;"), "ldklm");
+  // The check of i has made the one of j superfluous.
+  std::string start = "let xs = [m, a.y, m]; let i = int(m); if i < 1 { return 0.0; }"
+                      "let j = i - 1;";
+  CHECK_EQ(orderAfterEarlyWork(start + "let q = m / a.x; return xs[i] * q + xs[j] * m;",
+                               {"gvn", "check-elimination"}), "lkldklmlm");
 }
 
 TEST(pairs_leave_what_has_to_stay_single) {

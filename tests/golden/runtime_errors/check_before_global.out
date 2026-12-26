@@ -1,0 +1,9 @@
+runtime error: 'late' is used before its let statement has run
+  --> check_before_global.loonie:13:17
+   |
+13 |   return part + late.y * m;
+   |                 ^~~~
+stack trace, most recent call first:
+  at share (check_before_global.loonie:13:17)
+  at script (check_before_global.loonie:8:7)
+exit code 70

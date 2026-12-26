@@ -1,0 +1,12 @@
+0.0
+4.25
+4.8
+runtime error: index 3000000000000 is out of range for an array of length 3
+ --> check_before_load.loonie:9:12
+  |
+9 |   return xs[i] * part + xs[before] * m;
+  |            ^
+stack trace, most recent call first:
+  at ends (check_before_load.loonie:9:12)
+  at script (check_before_load.loonie:14:9)
+exit code 70

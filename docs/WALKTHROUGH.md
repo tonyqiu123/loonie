@@ -963,7 +963,7 @@ The rest was only the order of the instructions. A processor starts one as soon 
 there, so the order should not matter much. But with the same instructions in nine orders, the inner
 loop took 1.02 to 1.12 times as long as in C on five N2 machines. The best one does the products that
 do not need the square root before it, and now the compiler moves them there
-([`void workBeforeDivisions` src/opt/early_work.cpp:75](../src/opt/early_work.cpp#L75)). `nbody` takes
+([`void workBeforeDivisions` src/opt/early_work.cpp:86](../src/opt/early_work.cpp#L86)). `nbody` takes
 1.02 to 1.03 times as long as in C on an N2 now, and 0.99 on a Neoverse V3. Why the processor does not
 find that order itself is not known. Before that, two other ideas were wrong: that the objects cost the
 time, and that pairs of floats lie in two cache lines.

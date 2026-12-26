@@ -1,0 +1,14 @@
+// share() may not read the point before it knows that there is one, although the product does not need
+// the division.
+struct Point {
+  x: float,
+  y: float,
+}
+
+print(share(float(len(str(20)))));
+let late = Point(1.0, 2.0);
+
+fn share(m: float) -> float {
+  let part = m / (m + 1.0);
+  return part + late.y * m;
+}
