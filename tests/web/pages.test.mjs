@@ -6,8 +6,10 @@ import { dirname, join, posix } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { kindsVerdict } from "../../bench/kinds.mjs";
 import { change } from "../../bench/passes.mjs";
-import { loadReports, mean, median, medians, renderPicture, renderTable, worstOf } from "../../bench/report.mjs";
+import { besideRounding, renderPicture, renderTable, worstOf } from "../../bench/report.mjs";
+import { loadReports, mean, median, medians } from "../../bench/results.mjs";
 import { renderMarkdown, slug } from "../../web/markdown.mjs";
 import { renderPages } from "../../web/pages.mjs";
 import { unpack } from "../../web/site/js/text.js";
@@ -98,6 +100,29 @@ test("the worst value is that of the worst machine", () => {
   assert.equal(worstOf([machine("A", 1, 90), machine("B", 3, 90), machine("A", 2, 43)]),
     "On 3 machines with 2 models of processors (2026-12-26), the worst value is 1.50 times clang -O2, for fib on B, " +
     "and the smallest gain over CPython 3.12 is 21.5 times, for fib on A. Two machines of the same model can differ.");
+});
+
+test("the worst value next to C that rounds is from a machine that measured it", () => {
+  const machine = (cpu, native, columns) => ({
+    machine: `${cpu}, Linux 7.0`, places: 1,
+    columns: ["native", "c", ...columns].map((id) => ({ id, name: "" })),
+    benchmarks: [{ name: "matrix", wall: { native: [native], c: [2], rounded: [3] }, cpu: { native: [native], c: [2], rounded: [3] } }],
+  });
+  assert.match(besideRounding([machine("X", 9, []), machine("V", 3.3, ["rounded"]), machine("N", 3, ["rounded"])]),
+    /the worst value on arm64 is 1\.10, for matrix on V\.$/);
+});
+
+test("the sentence about the other kinds names every large loss, on its worst machine", () => {
+  const machine = (cpu, native) => ({
+    machine: `${cpu}, Linux 7.0`, date: "2026-12-26", commit: "1234567", places: 1,
+    columns: [{ id: "native", name: "" }, { id: "c", name: "" }],
+    benchmarks: Object.entries(native).map(([name, time]) =>
+      ({ name, wall: { native: [time], c: [2] }, cpu: { native: [time], c: [2] } })),
+  });
+  assert.equal(kindsVerdict([machine("A", { life: 2, maze: 3, table: 1 }), machine("B", { life: 4, maze: 1, table: 2 })]),
+    "For 3 programs of other kinds, the times next to C are up to 2.00 for life (B), up to 1.50 for maze (A), " +
+    "and below 1.5 for the other 1 (2 machines with 2 models, 2026-12-26, commit 1234567).");
+  assert.match(kindsVerdict([machine("A", { life: 2, maze: 1 })]), /are up to 1\.00 for life \(A\), and less for the other 1 /);
 });
 
 test("the table of passes counts like bench/passes.py", () => {

@@ -949,17 +949,18 @@ as for the numbers above. A program that counts the spaces and vowels of long te
 the time of the same loops in C on both of those processors.
 
 **52. Why is native code slower than C in some benchmarks?**
-First, what C means here: `nbody`, `matrix` and `spectral_norm` turn off joined operations with
-`#pragma STDC FP_CONTRACT OFF`. On arm64, clang would otherwise compute a product and a sum in one
-step and round only once. Loonie and Python round after both, and the programs should all print the
-same digits. So the ratios of these three on a Neoverse are not next to a plain `clang -O2`. On x86-64
-that is so for `nbody`, which gets other code there, too. Numbers with clang's defaults follow.
+The largest reason on arm64 is a promise. If a product and a sum stand in one expression, clang computes
+them in one step there, which rounds once. Loonie always rounds after both, so that a program prints the
+same digits on every processor and in the VM. On a Neoverse V3, v0.8.0 takes 1.34 to 1.35 times as long
+as `clang -O2` for `matrix`, but 1.02 times as long as the same C with `-ffp-contract=off`. For `nbody`
+these numbers are 1.20 to 1.21 and 1.06, and on an N2 1.32 to 1.33 and 1.10. This loss stays. The rest of
+this answer is about the others, so on arm64 it compares with C that rounds after both, too.
 
-One reason is gone: clang computes the x and the y of a body in `nbody` with one instruction,
+One of them is gone: clang computes the x and the y of a body in `nbody` with one instruction,
 and Loonie does the same now ([`class Pairing` src/opt/pairs.cpp:48](../src/opt/pairs.cpp#L48)).
 On a Neoverse N2, that took it from 1.54 to 1.12 times the time of C.
 
-The rest was only the order of the instructions. A processor starts one as soon as its operands are
+What was left of `nbody` was only the order of the instructions. A processor starts one as soon as its operands are
 there, so the order should not matter much. But with the same instructions in nine orders, the inner
 loop took 1.02 to 1.12 times as long as in C on five N2 machines. The best one does the products that
 do not need the square root before it, and now the compiler moves them there
@@ -975,10 +976,10 @@ was done. Which register a root gets was luck until then. Now the register is cl
 ([`void forgetOldValue` src/native/x64.cpp:256](../src/native/x64.cpp#L256)), and the order does not
 matter there, so it stays as it was.
 
-The largest gap that is left is in `matrix`. In v0.8.0 it takes 1.01 to 1.18 times as long as in C on
+The largest gap on x86-64 is in `matrix`. In v0.8.0 it takes 1.01 to 1.19 times as long as in C on
 eight processors: AMD EPYC 7763, 9V45 and 9V74, Intel Xeon 8370C, 6973P-C and 6975P-C, Neoverse N2 and
-V3. A ninth one differs from machine to machine: an Intel Xeon 8573C gave 1.22 now, and with v0.7.0 one
-gave 1.09 and another one 1.29.
+V3. A ninth one differs from machine to machine: three Intel Xeon 8573C gave 1.08, 1.22 and 1.28 now, and
+with v0.7.0 one gave 1.09 and another one 1.29.
 
 Both compilers do four rounds of the inner loop at once, on x86-64 even with the same 13 instructions.
 To see what the loop itself costs, let the program compute more products and count only the time outside
@@ -1012,7 +1013,7 @@ On arm64, Loonie stored the four floats with two instructions. One that stores b
 src/native/arm64.cpp:316](../src/native/arm64.cpp#L316)). The same for loads made short loops slower
 and nothing faster, so they stay apart.
 
-Another one is what the language promises. A string never changes, so adding a character makes
+Another reason is what the language promises about strings. One never changes, so adding a character makes
 a new object where C stores a byte. If a loop only appends to a string and reads its bytes or
 its length, and never uses an older version again, nobody can see the difference, and the
 compiler writes into one buffer ([`canBeBuilt`

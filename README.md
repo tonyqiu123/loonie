@@ -22,22 +22,22 @@ tokens, its bytecode, its SSA form after each optimization and its machine code.
 </picture>
 
 <!-- numbers, written by bench/report.mjs -->
-The measure for native code is C, compiled with clang -O2. On an x86-64 machine (AMD EPYC 9V74), Loonie takes 0.49 to 1.10 times as long, stays below 1.5 times on all 8 programs, and loses most on matrix and spectral_norm. On an arm64 machine (Neoverse V3), Loonie takes 0.44 to 1.06 times as long, stays below 1.5 times on all 8 programs, and loses most on nbody and matrix. On 28 machines with 9 models of processors (2026-12-25), the worst value is 1.22 times clang -O2, for matrix on Intel Xeon Platinum 8573C, and the smallest gain over CPython 3.12 is 19.7 times, for sieve on Intel Xeon 6975P-C. Two machines of the same model can differ.
+The measure for native code is C, compiled with clang -O2. On an x86-64 machine (AMD EPYC 9V74), Loonie takes 0.42 to 1.12 times as long, stays below 1.5 times on all 8 programs, and loses most on matrix and spectral_norm. On an arm64 machine (Neoverse V3), Loonie takes 0.47 to 1.34 times as long, stays below 1.5 times on all 8 programs, and loses most on matrix and nbody.
+
+On 24 machines with 7 models of processors (2026-12-26), the worst value is 1.35 times clang -O2, for matrix on Neoverse V3, and the smallest gain over CPython 3.12 is 21.6 times, for sieve on Intel Xeon 6975P-C. Two machines of the same model can differ. On arm64, clang computes a product and a sum in one step and rounds once, if they stand in one expression. Loonie always rounds after both. Next to C that does so, too (-ffp-contract=off), the worst value on arm64 is 1.10, for nbody on Neoverse N2.
+
+For 18 programs of other kinds, the times next to C are up to 2.68 for edit_distance (Intel Xeon 6975P-C), up to 1.76 for shortest_paths (AMD EPYC 9V74), and below 1.5 for the other 16 (16 machines with 6 models, 2026-12-26, commit 080547e).
 <!-- end -->
 
-Three of the C programs are not compiled with clang's defaults: `nbody`, `matrix` and `spectral_norm`
-turn off joined operations (`#pragma STDC FP_CONTRACT OFF`). On arm64, clang would otherwise compute a
-product and a sum in one step and round only once. Loonie and Python round after both, and the
-programs should all print the same digits. So on arm64, the numbers of these three are not next to a
-plain `clang -O2`. On x86-64 that is so for `nbody`, which gets other code there, too. Numbers with
-clang's defaults follow.
-
 On `binary_trees` it is faster than C, but uses about five times the memory. On `maximum`, clang's
-vector instructions make C slower on this x86-64 machine: next to C without them, Loonie takes 0.97
-times as long. The [benchmark page](https://tonyqiu123.github.io/loonie/benchmarks.html) explains
-the differences, and has the method, the numbers for arm64, what each optimization is worth and what
-the newest ones made slower.
-`python3 bench/run.py` repeats it.
+vector instructions make C slower on this x86-64 machine: next to C without them, Loonie takes 0.98
+times as long. In an [earlier measurement](https://github.com/tonyqiu123/loonie/actions/runs/51828013015)
+of v0.8.0, the smallest gain over CPython was 19.7 times, for `sieve` on another Xeon 6975P-C.
+
+The [benchmark page](https://tonyqiu123.github.io/loonie/benchmarks.html) explains the differences. It
+has the method, the numbers for arm64, a table of the 18 other programs, what each optimization is
+worth, and what the newest ones made slower. `python3 bench/run.py` repeats the measurement, and with
+`--kinds` it runs the 18.
 
 ## It compiles itself
 
