@@ -1,0 +1,44 @@
+name: Experiment
+on: { push: { branches: [native/experiment-reached] } }
+permissions: { contents: read }
+jobs:
+  reached:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        version: [v0.8.0, d092149]
+        seed: [101, 202]
+    name: reached (${{ matrix.os }}, ${{ matrix.version }}, ${{ matrix.seed }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env: { CXX: clang++ }
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - run: |
+          git worktree add -q --detach now ${{ matrix.version }}
+          python3 - <<'PY'
+          p = "now/src/native/select.cpp"; s = open(p).read()
+          old = "      distance = index->args[1]->imm;\n"
+          assert s.count(old) == 1
+          s = s.replace(old, old + '      if (index->args[0]->isConst()) { fprintf(stderr, "REACHED\\n"); abort(); }\n')
+          open(p, "w").write("#include <cstdio>\n#include <cstdlib>\n" + s)
+          PY
+          cmake -S now -B now/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build now/build -j4 | tail -1
+          cat > reach.loonie <<'PROGRAM'
+          fn pick(xs: [int], m: int) -> int {
+            let i = 0;
+            let back = 0;
+            i = 3;
+            back = -1;
+            let j = i + back;
+            return xs[i] * m + xs[j];
+          }
+          print(pick([10, 11, 12, 13, 14], 100));
+          PROGRAM
+          sed -i 's/^          //' reach.loonie
+          echo "RESULT the program: $(now/build/loonie --native --no-opt reach.loonie 2>&1 | head -2 | tr '\n' ' ')"
+          (cd now/build && ctest -j4 -R native 2>&1 | tail -12) | sed 's/^/RESULT tests: /' || true
+          for f in now/bench/*.loonie now/examples/*.loonie now/selfhost/main.loonie; do now/build/loonie --dump-asm $f 2>&1 >/dev/null | grep -q REACHED && echo "RESULT reached by $f"; done || true
+          python3 now/tests/fuzz/fuzz.py now/build/loonie --native --seconds 1200 --seed ${{ matrix.seed }}000 2>&1 | tail -30 | cut -c1-600 | sed 's/^/RESULT fuzz: /' || true
