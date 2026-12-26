@@ -2,10 +2,15 @@ name: Experiment
 on: { push: { branches: [native/experiment-last-round] } }
 permissions: { contents: read }
 jobs:
-  code:
-    name: code of the loops
+  loops:
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        copy: [1, 2, 3, 4, 5, 6, 7, 8]
+    name: life and back_one (${{ matrix.copy }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     env: { CXX: clang++ }
     steps:
       - uses: actions/checkout@v5
@@ -15,7 +20,7 @@ jobs:
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
             cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
-            for p in exp/back_one exp/back_two bench/kinds/edit_distance; do
-              echo "=== $name $p"; $name/build/loonie --dump-asm $(test -e $p.loonie && echo $p.loonie || echo $name/$p.loonie)
-            done
+            echo "RESULT life of $name: $($name/build/loonie --dump-asm $name/bench/kinds/life.loonie | sha256sum | cut -c1-16)"
           done
+          python3 exp/compare.py base now --all --only=k_life,k_edit_distance 2>&1 | sed -u 's/^/RESULT /'
+          python3 exp/compare.py base now now@nop now@read base@nop --only=back_one 2>&1 | sed -u 's/^/RESULT /'

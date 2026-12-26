@@ -26,10 +26,17 @@ def align_vector_loops(text, bytes):
     for i in reversed(starts): lines.insert(i, f"  .p2align {bytes.bit_length() - 1}")
     print(f"aligned {len(starts)} loops to {bytes}", file=sys.stderr)
     return "\n".join(lines)
+CHANGES = {"nop": "  nop\n", "read": "  mov r11, qword ptr [rcx + r8*8 - 8]\n"}
+def add_to_loop(text, line):
+    """Puts one more instruction into the inner loop of back_one, in front of its comparison."""
+    text, count = re.subn(r"(?m)^(?=  cmp \w+, 2000\n  jl )", lambda m: line, text)
+    assert count == 1, count
+    return text
 def assembly(version, source):
     """The code of NAME, or for NAME@memory the same code with the long constants in memory."""
     compiler, _, change = version.partition("@")
     text = subprocess.run([f"{compiler}/build/loonie", "--dump-asm", source], capture_output=True, text=True, check=True).stdout
+    if change in CHANGES: return add_to_loop(text, CHANGES[change])
     if change.startswith("loops"): return align_vector_loops(text, int(change[5:]))
     if change == "memory":
         numbers = dict.fromkeys(LONG.findall(text))
@@ -71,7 +78,7 @@ for name, (source, arguments) in programs.items():
         for place in PLACES:
             file = f"{name}-{version}-{place}"
             code = FUNCTION.sub(f"  .p2align 6\n  .space {place}\n" if place else "  .p2align 6\n", text)
-            if "@" in version: code = placed.place(code, version.partition("@")[2])
+            if "@" in version and version.partition("@")[2] not in CHANGES: code = placed.place(code, version.partition("@")[2])
             open(file + ".s", "w").write(code)
             link(version, file)
             commands[version, place] = ["./" + file, *arguments]
