@@ -682,6 +682,61 @@ class Generator:
         return (f"{{ let {xs} = {items}[..{r.choice([0, 1, 2, 5, 9])}]; let {total} = 0; "
                 f"{loop} print({total}); }}")
 
+    def reuse_neighbours(self):
+        """Loops whose rounds need what the round before has read, written or computed. Two names can
+        stand for the same array or the same point, and then a write through one changes the other."""
+        r = self.rng
+        xs, ys, p, q, i, total, m = (self.fresh(kind) for kind in "vvppivm")
+        steps_back = r.random() < 0.15  # and then `continue` would never end
+        times = r.choice(["", "", "", "", "", "2 * "])
+
+        def index():
+            offset = r.choice([-2, -1, -1, 0, 0, 0, 1, 1, 2])
+            return f"{times}{i}" + (f" {'+' if offset > 0 else '-'} {abs(offset)}" if offset else "")
+
+        def value(depth=0):
+            kind = r.random()
+            if depth < 2 and kind < 0.45:
+                return f"({value(depth + 1)} {r.choice('++-*^&|')} {value(depth + 1)})"
+            return r.choice([f"{r.choice([xs, ys])}[{index()}]"] * 5 +
+                            [i, total, f"{i} * {i}", f"{i} * 7", f"({i} + 1) * 7", f"{r.randint(0, 9)}",
+                             f"int({r.choice([p, q])}.{r.choice('xy')} * 0.5)"])
+
+        def step(depth=0):
+            kind = r.random()
+            if kind < 0.35:
+                return f"{r.choice([xs, ys])}[{index()}] = {value()};"
+            if kind < 0.60:
+                return f"{total} = {total} * 3 + {value()};"
+            if kind < 0.75:
+                a, field = r.choice([p, q]), r.choice("xy")
+                return (f"{a}.{field} = {r.choice([p, q])}.{r.choice('xy')} {r.choice('+-*')} "
+                        f"{r.choice([f'{p}.x', f'{q}.y', f'float({i})', '0.5'])};")
+            if kind < 0.80:
+                return f"{r.choice([xs, ys])}[{total} & 7] = {value()};"
+            if kind < 0.82:
+                return f"{r.choice([f'push({xs}, {i})', f'pop({ys})', f'print({total})'])};"
+            if depth == 0:
+                body = " ".join(step(1) for _ in range(r.randint(1, 2)))
+                leave = r.choice([*[""] * 6, " continue;" if not steps_back else "", " break;"])
+                return f"if {value()} {r.choice(['<', '==', '>='])} {value()} {{ {body}{leave} }}"
+            return f"let {self.fresh('m')} = {value()};"
+
+        body = " ".join(step() for _ in range(r.randint(1, 5)))
+        low, high = r.choice([(2, 9)] * 6 + [(1, 9), (0, 9), (2, 10), (2, 12), (3, 3)])
+        loop = f"for {i} in {low}..{high} {{ {body} }}"
+        if steps_back:
+            loop = f"let {i} = {high}; while {i} > {low} {{ {body} {i} -= {r.choice([1, 1, 2])}; }}"
+        size = 24 if times else 12
+        numbers = lambda: ", ".join(str(r.randint(-9, 99)) for _ in range(size))
+        point = lambda: f"Point({', '.join(str(r.randint(-3, 9) / 2) for _ in range(4))})"
+        # Out of arrays, in four ways, so that the compiler does not know which of them are the same.
+        way, points = self.fresh("i"), self.fresh("v")
+        return (f"{{ let {m} = [[{numbers()}], [{numbers()}]]; let {points} = [{point()}, {point()}]; "
+                f"for {way} in 0..4 {{ let {xs} = {m}[{way} & 1]; let {ys} = {m}[{way} >> 1]; "
+                f"let {p} = {points}[{way} >> 1]; let {q} = {points}[{way} & 1]; let {total} = 1; "
+                f"{loop} print({total}, {xs}, {ys}, {p}.x, {p}.y, {q}.x, {q}.y); }} }}")
+
     def change_numbers(self):
         """Loops over arrays of floats or ints, of which compiled code does several rounds at once.
         They calculate, add up, count, and look for the best number, some only under a condition. Some
@@ -1125,7 +1180,7 @@ class Generator:
                          "if let", "while let", "let else", "early", "assert",
                          "take apart", "at once", "change", "change", "build", "points", "walk",
                          "numbers", "bytes", "missing", "tested", "grow", "grow", "kept", "peaks",
-                         "checked", "late"])
+                         "checked", "late", "neighbours"])
         depth = r.randint(1, 3)
         if kind in ("for", "while", "each", "while let") and self.loops >= 2:
             kind = "print"
@@ -1254,6 +1309,8 @@ class Generator:
             return self.load_behind_check()
         if kind == "late":
             return self.late_index()
+        if kind == "neighbours":
+            return self.reuse_neighbours()
         if kind == "walk":
             return self.walk_items()
         if kind == "numbers":

@@ -11,6 +11,7 @@
 #include "opt/equality.h"
 #include "opt/gvn.h"
 #include "opt/inline.h"
+#include "opt/last_round.h"
 #include "opt/lengths.h"
 #include "opt/licm.h"
 #include "opt/mem2reg.h"
@@ -79,6 +80,8 @@ const std::vector<Pass> kPipeline = {
     // Last, so that no other pass has to know about pairs, or about sixteen bytes at once.
     {.name = "vector-loops", .runWithOptions = vectorizeLoops},
     {"count-bytes", countBytes},
+    // Behind the loops that do many rounds at once: those cannot wait for the last round.
+    {"last-round", reuseLastRound},
     {"float-pairs", pairFloats},
     {"dce", removeDeadInstructions},
     // Only the order changes from here on.
