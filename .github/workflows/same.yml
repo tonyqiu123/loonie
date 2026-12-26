@@ -1,0 +1,38 @@
+name: Same code
+on: push
+permissions:
+  contents: read
+jobs:
+  same:
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-24.04, arch: x86-64 }
+          - { os: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the eight with both releases
+        run: |
+          for v in v0.8.0 v0.8.1; do
+            mkdir -p $v/out
+            gh release download $v -R ${{ github.repository }} -p loonie-linux-${{ matrix.arch }}.tar.gz -D $v
+            tar -xzf $v/*.tar.gz -C $v
+            bin=$(find $v -type f -name loonie | head -1)
+            "$bin" --version
+            for f in bench/*.loonie; do
+              n=$(basename $f .loonie)
+              "$bin" build $f -o $v/out/$n
+              objdump -d --no-show-raw-insn $v/out/$n | tail -n +4 > $v/out/$n.txt
+              "$bin" --dump-asm $f > $v/out/$n.s
+            done
+          done
+          for f in bench/*.loonie; do
+            n=$(basename $f .loonie)
+            file=different; cmp -s v0.8.0/out/$n v0.8.1/out/$n && file=same
+            text=different; cmp -s v0.8.0/out/$n.txt v0.8.1/out/$n.txt && text=same
+            asm=different; cmp -s v0.8.0/out/$n.s v0.8.1/out/$n.s && asm=same
+            echo "RESULT ${{ matrix.arch }} $n file=$file instructions=$text assembly=$asm lines=$(wc -l < v0.8.1/out/$n.s) bytes_that_differ=$(cmp -l v0.8.0/out/$n v0.8.1/out/$n 2>/dev/null | wc -l)"
+          done
