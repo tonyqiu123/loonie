@@ -1,5 +1,5 @@
 name: Experiment
-on: { push: { branches: [native/experiment-early] } }
+on: { push: { branches: [native/experiment-roots] } }
 jobs:
   loops:
     strategy:
