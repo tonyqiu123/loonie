@@ -1,0 +1,18 @@
+struct Box { xs: [int], n: int }
+fn pick(m: int) -> int {
+  let ys = [m, m * 2, m * 3];
+  let b = Box(ys, 0);
+  for i in 0..m {
+    b.xs = ys;
+    b.n += i;
+  }
+  let k = 0;
+  if len(b.xs) == 3 {
+    k = 1;
+    print("three");
+  } else {
+    print("other", b.n);
+  }
+  return b.xs[k + 1];
+}
+print(pick(5));

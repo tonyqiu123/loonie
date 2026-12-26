@@ -1,0 +1,35 @@
+name: Experiment
+on: { push: { branches: [native/experiment-reach-versions] } }
+permissions: { contents: read }
+jobs:
+  versions:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env: { CXX: clang++, GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - run: |
+          arch=x86-64; test $(uname -m) = aarch64 && arch=arm64
+          echo "RESULT machine: $(uname -m)"
+          run() {  # name, compiler
+            for p in small1 small2 small3 late later; do
+              vm=$($2 exp/reach/$p.loonie 2>&1 | tr '\n' ' ') || true; native=$($2 --native exp/reach/$p.loonie 2>&1 | tr '\n' ' ') || true; plain=$($2 --native --no-opt exp/reach/$p.loonie 2>&1 | tr '\n' ' ') || true
+              same=right; test "$vm" = "$native" || same=WRONG
+              echo "RESULT $1 $p: $same, VM: $vm, compiled: $native, without the optimizer: $plain"
+            done
+          }
+          for v in v0.5.0 v0.6.0 v0.7.0 v0.7.1 v0.8.0; do
+            mkdir -p $v; gh release download $v -R tonyqiu123/loonie -p "loonie-linux-$arch.tar.gz" -D $v; tar -xzf $v/loonie-linux-$arch.tar.gz -C $v
+            compiler=$(find $v -type f -name loonie -perm -u+x | head -1); echo "RESULT $v is $($compiler --version | head -1)"
+            run $v $compiler
+          done
+          for v in main:d092149 repair:1f004d1; do
+            name=${v%%:*}; git worktree add -q --detach $name ${v##*:}
+            cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1
+            run $name $name/build/loonie
+          done

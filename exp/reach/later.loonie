@@ -1,0 +1,21 @@
+struct Box { xs: [int], n: int }
+fn pick(m: int) -> int {
+  let ys = [m, m * 2, m * 3, m * 4];
+  let b = Box(ys, 0);
+  for i in 0..m {
+    if i % 3 == 1 {
+      b.xs = b.xs;
+      b.n += i;
+    }
+  }
+  let k = 0;
+  if len(b.xs) == 4 {
+    k = 1;
+    print("four");
+  } else {
+    print("other", b.n);
+  }
+  let first = b.xs[k + 2];
+  return first * 1000 + b.xs[k + 1];
+}
+print(pick(5));

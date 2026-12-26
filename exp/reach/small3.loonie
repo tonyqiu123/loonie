@@ -1,0 +1,9 @@
+fn pick(n: int) -> int {
+  let xs = [10, 20, 30, 40];
+  let ys = xs;
+  for i in 0..n { ys = xs; }
+  let k = 0;
+  if len(ys) == 4 { k = 1; print("four"); }
+  return ys[k + 2] + ys[k + 1];
+}
+print(pick(3));
