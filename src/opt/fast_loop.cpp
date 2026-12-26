@@ -150,9 +150,21 @@ void FastLoop::begin(const std::vector<IndexCheck>& checks) {
   if (!checks.empty() || !isLongEnough_) {
     require(emit(front_, Op::Le, Ty::Bool, {starts_[0], lastStart_}, *loop_.counter));
   }
-  body_ = function_.addBlock();
+  header_ = body_ = function_.addBlock();
   exit_ = function_.addBlock();
-  counter_ = emit(body_, Op::Phi, Ty::I64, {starts_[0]}, *loop_.counter);
+  counter_ = emit(header_, Op::Phi, Ty::I64, {starts_[0]}, *loop_.counter);
+}
+
+void FastLoop::storeIf(Instr* condition, bool expected, std::vector<Instr*> args,
+                       const Instr& like) {
+  Block *detour = function_.addBlock(), *after = function_.addBlock();
+  emit(body_, Op::Branch, Ty::Void, {condition}, like);
+  connect(body_, expected ? detour : after);
+  connect(body_, expected ? after : detour);
+  emit(detour, Op::ItemSet, Ty::Void, std::move(args), like)->type = like.type;
+  emit(detour, Op::Jump, Ty::Void, {}, like);
+  connect(detour, after);
+  body_ = after;
 }
 
 void FastLoop::end(std::vector<Instr*> others, Instr* again) {
@@ -161,13 +173,13 @@ void FastLoop::end(std::vector<Instr*> others, Instr* again) {
   Instr* end = inFront(loop_.end);
   Instr* no = constant(Ty::Bool, 0);
   emit(front_, Op::Jump, Ty::Void, {}, at);
-  connect(front_, body_);
+  connect(front_, header_);
 
   Instr* next = emit(body_, Op::Add, Ty::I64, {counter_, step}, at);
   setNext(counter_, next);
   Instr* goesOn = emit(body_, Op::Le, Ty::Bool, {next, lastStart_}, at);
   emit(body_, Op::Branch, Ty::Void, {goesOn}, at);
-  connect(body_, body_);
+  connect(body_, header_);
   connect(body_, exit_);
 
   others.insert(others.begin(), next);

@@ -1,0 +1,125 @@
+// Compiled code does several rounds of these loops at once, although only some of them store. The
+// others write the old item. Every length gets its turn, because the last rounds are left to the
+// ordinary loop.
+fn improve(best: [int], from: [int], step: int) {
+  for i in 0..len(best) {
+    let length = from[i] + step;
+    if length < best[i] { best[i] = length; }
+  }
+}
+fn cut(values: [float], limit: float) {
+  for i in 0..len(values) {
+    if values[i] > limit { values[i] = limit; }
+  }
+}
+// Stores where the comparison says no, which it does for NaN.
+fn keepBelow(values: [float], limit: float, other: float) {
+  for i in 0..len(values) {
+    if values[i] < limit {} else { values[i] = other; }
+  }
+}
+// Counts what it changes.
+fn raise(values: [int], least: int) -> int {
+  let changed = 0;
+  for i in 0..len(values) {
+    if values[i] < least {
+      values[i] = least;
+      changed += 1;
+    }
+  }
+  return changed;
+}
+// The array that it writes to may be the one that it reads from.
+fn shifted(to: [int], from: [int]) {
+  for i in 1..len(to) {
+    if from[i - 1] > to[i] { to[i] = from[i - 1]; }
+  }
+}
+// Two stores to one item: the second one must not bring back what was there before the first.
+fn twice(a: [int], b: [int], limit: int) {
+  for i in 0..len(a) {
+    let old = b[i];
+    a[i] = i;
+    if old > limit { b[i] = old - limit; }
+  }
+}
+
+let huge = 9223372036854775807;
+for n in 0..15 {
+  let a: [int] = [];
+  let b: [int] = [];
+  let x: [float] = [];
+  for i in 0..n {
+    push(a, i * 7919 % 101 - 50);
+    push(b, i * 104729 % 89 - 40);
+    push(x, float(i * 7919 % 101) / 4.0 - 12.0);
+  }
+  improve(a, b, 5);
+  print(n, a, b);
+  improve(a, a, -1);
+  improve(b, a, huge);  // the sum does not fit, and wraps around
+  print(a, b, raise(a, -20), raise(a, -20), a);
+  cut(x, 3.5);
+  keepBelow(x, 1.0, -0.5);
+  print(x);
+  shifted(a, b);
+  shifted(b, b);
+  print(a, b);
+  twice(a, b, 3);
+  twice(a, a, 3);
+  print(a, b);
+}
+
+// NaN and zeros with and without a sign, at each place.
+let nan = 0.0 / 0.0;
+for at in 0..9 {
+  let x = [0.0; 9];
+  x[at] = nan;
+  x[(at + 1) % 9] = -0.0;
+  x[(at + 2) % 9] = 2.0;
+  cut(x, -0.0);
+  print(x);
+  keepBelow(x, 0.0, 7.0);
+  print(x);
+}
+
+// All shortest ways between nine cities.
+let ways: [[int]] = [];
+for i in 0..9 {
+  push(ways, [1000; 9]);
+  ways[i][i] = 0;
+  ways[i][(i * 4 + 1) % 9] = i + 2;
+  ways[i][(i + 5) % 9] = 9 - i;
+}
+for k in 0..9 {
+  for i in 0..9 {
+    let through = ways[i][k];
+    for j in 0..9 {
+      let length = through + ways[k][j];
+      if length < ways[i][j] { ways[i][j] = length; }
+    }
+  }
+}
+for row in ways { print(row); }
+
+// The error comes in the same round, after the same stores.
+let short = [9, 9, 9, 9, 9, 9, 9];
+let long = [1, 20, 3, 40, 5, 60, 7, 80, 9, 10];
+fn tooFar(best: [int], from: [int]) {
+  for i in 0..len(from) {
+    if from[i] < best[i] {
+      best[i] = from[i];
+      print(best);
+    }
+  }
+}
+fn tooFarInSilence(best: [int], from: [int]) {
+  for i in 0..len(from) {
+    if from[i] < best[i] { best[i] = from[i]; }
+  }
+}
+improve(short, long, 1);
+print(short);
+tooFar(long, short);
+print(long);
+tooFarInSilence(short, long);

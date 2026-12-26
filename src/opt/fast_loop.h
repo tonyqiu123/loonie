@@ -68,7 +68,7 @@ class FastLoop {
   ir::Instr* emit(ir::Block* block, ir::Op op, ir::Ty ty, std::vector<ir::Instr*> args,
                   const ir::Instr& like);
   ir::Block* front() const { return front_; }  // the end of the conditions
-  ir::Block* body() const { return body_; }
+  ir::Block* body() const { return body_; }    // the end of the work so far
   ir::Block* exit() const { return exit_; }    // runs once, after the fast loop
   ir::Instr* number(int64_t value) { return constant(ir::Ty::I64, value); }
   ir::Instr* constant(ir::Ty ty, int64_t bits);  // in front of the loop
@@ -87,6 +87,9 @@ class FastLoop {
     return emit(body_, ir::Op::Phi, first->ty, {first}, *first);
   }
   static void setNext(ir::Instr* carried, ir::Instr* next) { carried->args.push_back(next); }
+  // Adds a store that only happens if `condition` is `expected`. `args` are those of the store.
+  void storeIf(ir::Instr* condition, bool expected, std::vector<ir::Instr*> args,
+               const ir::Instr& like);
 
   // Takes the values that the other phis have after the fast loop. If `again` is there and true,
   // they do not count, and the old loop does all rounds.
@@ -105,6 +108,7 @@ class FastLoop {
   const CountedLoop& loop_;
   int64_t rounds_;       // at once
   ir::Block* front_;
+  ir::Block* header_ = nullptr;
   ir::Block* body_ = nullptr;
   ir::Block* exit_ = nullptr;
   ir::Block* joined_;

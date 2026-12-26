@@ -27,13 +27,18 @@ constexpr size_t kMostWideTotals = 2;
 // together (measured on a Neoverse N2).
 constexpr int64_t kLeastForSingles = 12;
 
+// Single numbers need more groups as well, for as few jumps back as with pairs.
+int countGroups(const Candidate& old) {
+  if (old.totals.size() > kMostWideTotals) return kGroups;
+  return old.totals.empty() && !old.needsSingles ? kGroups : kGroupsForTotals;
+}
+
 class Writer {
  public:
   Writer(ir::Function& function, const Candidate& old, int pairRegisters)
       : old_(old),
         width_(old.needsSingles ? 1 : 2),
-        groups_(old.totals.empty() || old.totals.size() > kMostWideTotals ? kGroups
-                                                                          : kGroupsForTotals),
+        groups_(countGroups(old)),
         isGroupByGroup_(old.needsSingles || old.pairsAtOnce(std::ssize(groups_)) > pairRegisters),
         fast_(function, old.loop, width_ * std::ssize(groups_), phisOf(old.totals),
               old.needsSingles ? kLeastForSingles : 0) {
@@ -170,12 +175,8 @@ class Writer {
 
   // Does the work of `instr` for the rounds of a group.
   Instr* joinedWork(const Instr& instr, const Group& group) {
-    if (auto pick = old_.pickOf(&instr)) {
-      Instr* mask = joined(pick->condition, group);
-      Instr *yes = joined(pick->yes, group), *no = joined(pick->no, group);
-      Op op = width_ == 1 ? Op::Select : Op::PairSelect;
-      return emit(op, typeOf(instr.ty), {mask, yes, no}, instr);
-    }
+    auto pick = old_.pickOf(&instr);
+    if (pick && instr.op != Op::ItemSet) return picked(*pick, group, instr);
     if (instr.op == Op::IntToFloat) {
       int64_t offset = *old_.offsetOf(instr.args[0]) + group.offset;
       Instr* first = emit(Op::IntToFloat, Ty::F64, {index(offset)}, instr);
@@ -187,7 +188,15 @@ class Writer {
     if (instr.op == Op::ItemGet || instr.op == Op::ItemSet) {
       Instr* at = index(*old_.offsetOf(instr.args[2]) + group.offset);
       args = {steady(instr.args[0]), steady(instr.args[1]), at};
-      if (instr.op == Op::ItemSet) args.push_back(joined(instr.args[3], group));
+      // Storing in every round would take longer here if the condition is nearly always the same.
+      if (pick && width_ == 1) {
+        args.push_back(joined(instr.args[3], group));
+        fast_.storeIf(joined(pick->condition, group), pick->yes == instr.args[3], args, instr);
+        return nullptr;
+      }
+      if (instr.op == Op::ItemSet) {
+        args.push_back(pick ? picked(*pick, group, instr) : joined(instr.args[3], group));
+      }
     } else {
       for (Instr* arg : instr.args) args.push_back(joined(arg, group));
     }
@@ -199,6 +208,13 @@ class Writer {
     Instr* both = emit(instr.op, ty, std::move(args), instr);
     both->type = instr.type;
     return both;
+  }
+
+  Instr* picked(const Pick& pick, const Group& group, const Instr& like) {
+    Instr* mask = joined(pick.condition, group);
+    Instr *yes = joined(pick.yes, group), *no = joined(pick.no, group);
+    Op op = width_ == 1 ? Op::Select : Op::PairSelect;
+    return emit(op, typeOf(pick.yes->ty), {mask, yes, no}, like);
   }
 
   Instr* index(int64_t offset) {
