@@ -2,56 +2,88 @@ name: Experiment
 on: { push: { branches: [native/experiment-last-round] } }
 permissions: { contents: read }
 jobs:
-  fuzz:
-    if: false  # after the decision, on the version that lands
+  code:  # of main and of the repair of the shared factor
     strategy:
       fail-fast: false
-      max-parallel: 4
       matrix:
-        seed: [61, 62, 63, 64]
         os: [ubuntu-24.04, ubuntu-24.04-arm]
-    name: fuzz (${{ matrix.os }}, ${{ matrix.seed }})
+    name: code (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 40
     env: { CXX: clang++ }
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          for v in base:12513c4 now:89d1a17; do
+          for v in main:3f5cd7d repair:669de86; do
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
             cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
           done
-          echo "RESULT $(now/build/loonie --version | head -1) at $(git -C now rev-parse --short HEAD) on $(uname -m)"
-          mkdir work; cd work
-          python3 ../exp/reached.py ../base/build/loonie ../now/build/loonie ../now/tests/fuzz/fuzz.py ${{ matrix.seed }}000 300 2>&1 | sed 's/^/RESULT reached: /'
-          code=0; python3 ../now/tests/fuzz/fuzz.py ../now/build/loonie --native --seconds 2100 --seed ${{ matrix.seed }}000 > fuzz.txt 2>&1 || code=$?
-          cut -c1-3000 fuzz.txt | sed 's/^/RESULT fuzz: /'
-          for f in fuzz-failure-*.loonie fuzz-slow-*.loonie; do test -e $f && { echo "=== $f"; cat $f; }; done || true
-          exit $code
-  loops:
+          cd main; same=0; other=""; failed=""
+          for p in bench/*.loonie bench/kinds/*.loonie examples/*.loonie tests/golden/programs/*.loonie selfhost/main.loonie; do
+            build/loonie --dump-asm $p > ../main.s 2> ../main.err && ../repair/build/loonie --dump-asm $p > ../repair.s 2> ../repair.err || { failed="$failed $p"; continue; }
+            test $(wc -l < ../main.s) -gt 40 || failed="$failed $p(short)"
+            if cmp -s ../main.s ../repair.s; then same=$((same + 1)); else other="$other $p"; fi
+            case $p in bench/*.loonie) echo "RESULT $p: $(wc -l < ../main.s) lines, $(sha256sum < ../main.s | cut -c1-12) and $(sha256sum < ../repair.s | cut -c1-12)";; esac
+          done
+          echo "RESULT on $(uname -m), the same code: $same programs; other code:$other; not compiled:$failed"
+  fuzz:
     strategy:
       fail-fast: false
-      max-parallel: 6
       matrix:
-        copy: [1, 2, 3, 4]
-        os: [ubuntu-24.04]
         include:
-          - { copy: 5, os: ubuntu-24.04-arm }
-          - { copy: 6, os: ubuntu-24.04-arm }
-    name: loops (${{ matrix.os }}, ${{ matrix.copy }})
+          - { name: "arm64 1", os: ubuntu-24.04-arm, seeds: "101 102 103" }
+          - { name: "arm64 2", os: ubuntu-24.04-arm, seeds: "104 105 106" }
+          - { name: "x86-64 1", os: ubuntu-24.04, seeds: "101 102 103" }
+    name: fuzz (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 200
+    timeout-minutes: 100
     env: { CXX: clang++ }
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          for v in base:12513c4 now:89d1a17; do
+          for v in base:669de86 now:2cd97b3; do
+            name=${v%%:*}
+            git worktree add -q --detach $name ${v##*:}
+            cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
+          done
+          echo "RESULT $(now/build/loonie --version | head -1) at $(git -C now rev-parse --short HEAD) on $(uname -m), $(lscpu | grep 'Model name' | tr -s ' ')"
+          for seed in ${{ matrix.seeds }}; do
+            mkdir work-$seed
+            (cd work-$seed; python3 ../exp/reached.py ../base/build/loonie ../now/build/loonie ../now/tests/fuzz/fuzz.py ${seed}000 300 > ../reached-$seed.txt 2>&1
+             python3 ../now/tests/fuzz/fuzz.py ../now/build/loonie --native --seconds 3000 --seed ${seed}000 > ../fuzz-$seed.txt 2>&1; echo "exit code $?" >> ../fuzz-$seed.txt) &
+          done
+          wait; failed=0
+          for seed in ${{ matrix.seeds }}; do
+            sed 's/^/RESULT reached: /' reached-$seed.txt; cut -c1-3000 fuzz-$seed.txt | sed 's/^/RESULT fuzz: /'
+            grep -q "^exit code 0" fuzz-$seed.txt || failed=1
+            for f in work-$seed/fuzz-failure-*.loonie; do test -e $f && { echo "=== $f"; cat $f; }; done || true
+          done
+          exit $failed
+  loops:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { copy: 1, os: ubuntu-24.04 }
+          - { copy: 2, os: ubuntu-24.04 }
+          - { copy: 3, os: ubuntu-24.04 }
+          - { copy: 4, os: ubuntu-24.04 }
+          - { copy: 5, os: ubuntu-24.04-arm }
+          - { copy: 6, os: ubuntu-24.04-arm }
+    name: loops (${{ matrix.os }}, ${{ matrix.copy }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    env: { CXX: clang++ }
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - run: |
+          for v in base:669de86 now:2cd97b3; do
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
             cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
           done
           python3 exp/compare.py base now 2>&1 | sed -u 's/^/RESULT /'
-          for name in edit_distance life; do for v in base now; do $v/build/loonie --dump-asm base/bench/kinds/$name.loonie > $name-$v.s; done; diff $name-base.s $name-now.s | sed "s/^/ASM $name /" || true; done
