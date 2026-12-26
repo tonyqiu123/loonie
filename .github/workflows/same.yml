@@ -36,3 +36,17 @@ jobs:
             asm=different; cmp -s v0.8.0/out/$n.s v0.8.1/out/$n.s && asm=same
             echo "RESULT ${{ matrix.arch }} $n file=$file instructions=$text assembly=$asm lines=$(wc -l < v0.8.1/out/$n.s) bytes_that_differ=$(cmp -l v0.8.0/out/$n v0.8.1/out/$n 2>/dev/null | wc -l)"
           done
+      - name: Which bytes differ
+        run: |
+          for n in fib binary_trees; do
+            readelf -SW v0.8.1/out/$n | grep -E '^ +\[' | sed "s/^/SECTION $n /"
+            cmp -l v0.8.0/out/$n v0.8.1/out/$n | sed "s/^/BYTE $n /"
+            for v in v0.8.0 v0.8.1; do strings -t d v0.8.0/out/$n > a.txt; strings -t d v0.8.1/out/$n > b.txt; done
+            diff a.txt b.txt | sed "s/^/STRING $n /" || true
+          done
+          # The same program under one name, so that only the version can make a difference.
+          for v in v0.8.0 v0.8.1; do
+            bin=$(find $v -type f -name loonie | head -1)
+            for f in bench/*.loonie; do "$bin" build $f -o same_name && cp same_name $v/$(basename $f .loonie).same; done
+          done
+          for f in bench/*.loonie; do n=$(basename $f .loonie); echo "ONENAME $n $(cmp -l v0.8.0/$n.same v0.8.1/$n.same | wc -l) bytes differ: $(cmp -l v0.8.0/$n.same v0.8.1/$n.same | tr '\n' ';')"; done
