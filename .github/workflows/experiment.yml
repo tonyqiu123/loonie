@@ -1,12 +1,41 @@
 name: Experiment
 on: { push: { branches: [native/experiment-last-round] } }
+permissions: { contents: read }
 jobs:
+  fuzz:
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        seed: [61, 62, 63, 64]
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    name: fuzz (${{ matrix.os }}, ${{ matrix.seed }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env: { CXX: clang++ }
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - run: |
+          for v in base:12513c4 now:4ea4eab; do
+            name=${v%%:*}
+            git worktree add -q --detach $name ${v##*:}
+            cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
+          done
+          echo "RESULT $(now/build/loonie --version | head -1) at $(git -C now rev-parse --short HEAD) on $(uname -m)"
+          mkdir work; cd work
+          python3 ../exp/reached.py ../base/build/loonie ../now/build/loonie ../now/tests/fuzz/fuzz.py ${{ matrix.seed }}000 300 2>&1 | sed 's/^/RESULT reached: /'
+          code=0; python3 ../now/tests/fuzz/fuzz.py ../now/build/loonie --native --seconds 2100 --seed ${{ matrix.seed }}000 > fuzz.txt 2>&1 || code=$?
+          cut -c1-3000 fuzz.txt | sed 's/^/RESULT fuzz: /'
+          for f in fuzz-failure-*.loonie fuzz-slow-*.loonie; do test -e $f && { echo "=== $f"; cat $f; }; done || true
+          exit $code
   loops:
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
         copy: [1, 2, 3]
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
     name: loops (${{ matrix.os }}, ${{ matrix.copy }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 200
@@ -15,12 +44,10 @@ jobs:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          for v in base:1f004d1 now:67bae75; do
+          for v in base:12513c4 now:4ea4eab; do
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
-            cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime unit_tests | tail -1; test -x $name/build/loonie
+            cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
           done
-          (now/build/unit_tests last_; now/build/unit_tests early_; now/build/loonie --native --verify-ir now/tests/golden/programs/last_round.loonie | diff - now/tests/golden/programs/last_round.out) 2>&1 | sed -u 's/^/TESTS /'
-          python3 now/tests/fuzz/fuzz.py now/build/loonie --native --seconds 400 --seed $((${{ matrix.copy }} * 1000)) 2>&1 | tail -60 | cut -c1-3000 | sed -u 's/^/FUZZ /' || true
           python3 exp/compare.py base now 2>&1 | sed -u 's/^/RESULT /'
           for name in edit_distance life; do for v in base now; do $v/build/loonie --dump-asm base/bench/kinds/$name.loonie > $name-$v.s; done; diff $name-base.s $name-now.s | sed "s/^/ASM $name /" || true; done
