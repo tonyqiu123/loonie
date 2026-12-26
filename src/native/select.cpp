@@ -900,27 +900,32 @@ class Selector {
     }
   }
 
-  // The address of an item, from the operands (array or string, data, index).
+  // The address of an item, from the operands (array or string, data, index). The parts of the
+  // index that are known all go into one number, and `out.imm` is set in one place only. What is
+  // left out here is no error, but another item.
   void item(MInstr& out, const Instr& instr) {
     const Instr* index = instr.args[2];
     bool isByte = out.op != MOp::Load && out.op != MOp::Store;
     int64_t size = isByte ? 1 : layout::kWord;
-    int64_t distance = 0;  // in items, from the index in the register
+    int64_t known = 0;  // in items
     if (isInAddress(*index)) {
-      distance = index->args[1]->imm;
+      known = index->args[1]->imm;
       index = index->args[0];
     }
-    out.a = reg(instr.args[1]);
-    if (index->isConst() && index->imm < (1 << 20) &&
-        target_.fitsImmediate(out.op, index->imm * size)) {
-      out.imm = index->imm * size;
-    } else if (out.isPair && target_.arch == Target::Arch::Arm64) {
-      out.a = address(instr.args[1], index);
-      out.imm = distance * size;
-    } else {
-      out.b = reg(index);
-      out.imm = distance * size;
+    // A late pass can leave a sum of two constants.
+    constexpr int64_t kFar = 1 << 20;
+    if (index->isConst() && -kFar < index->imm && index->imm < kFar &&
+        target_.fitsImmediate(out.op, (known + index->imm) * size)) {
+      known += index->imm;
+      index = nullptr;
     }
+    out.a = reg(instr.args[1]);
+    if (index && out.isPair && target_.arch == Target::Arch::Arm64) {
+      out.a = address(instr.args[1], index);
+    } else if (index) {
+      out.b = reg(index);
+    }
+    out.imm = known * size;
     out.keepAlive.push_back(reg(instr.args[0]));
   }
 
