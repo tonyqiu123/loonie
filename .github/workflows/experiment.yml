@@ -5,8 +5,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
-        copy: [1, 2, 3, 4]
+        os: [ubuntu-24.04-arm]
+        copy: [1, 2, 3, 4, 5]
     name: loops (${{ matrix.os }}, ${{ matrix.copy }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 200
@@ -20,4 +20,4 @@ jobs:
             git worktree add -q --detach $name ${v##*:}
             cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
           done
-          python3 exp/why_nbody.py new 2>&1 | sed -u 's/^/RESULT /'
+          python3 exp/nbody_order.py new 2>&1 | sed -u 's/^/RESULT /'
