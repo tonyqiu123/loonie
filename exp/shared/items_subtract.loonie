@@ -1,0 +1,7 @@
+fn change(xs: [float], ys: [float]) { for i in 0..len(xs) { if i < len(ys) { ys[i] = (xs[i] - 0.1) * 0.1; } } }
+let xs = [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5];
+let ys = [0.0; 10];
+fn nothing(xs: [float], ys: [float]) {}
+let kept = [nothing, change];
+for k in 0..2 { kept[k](xs, ys); }  // so it stays a function
+print(ys);

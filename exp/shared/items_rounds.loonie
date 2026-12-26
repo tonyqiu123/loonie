@@ -1,0 +1,3 @@
+let xs = [0.5; 10];
+for round in 0..5 { for i in 0..len(xs) { xs[i] = 0.1 - xs[i] * 0.1; } }
+print(xs);

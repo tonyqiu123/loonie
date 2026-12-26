@@ -1,0 +1,64 @@
+// The same number is a factor and something else, too, for two neighbouring fields in a loop. A
+// product on arm64 takes one float for both halves, and all others need it twice in a register.
+struct Point { x: float, y: float }
+
+fn plus(p: Point, n: int) {
+  for i in 0..n {
+    p.x = (p.x + 3.0) * 3.0;
+    p.y = (p.y + 3.0) * 3.0;
+  }
+}
+fn minus(p: Point, n: int) {
+  for i in 0..n {
+    p.x = 0.1 - p.x * 0.1;
+    p.y = 0.1 - p.y * 0.1;
+  }
+}
+fn divided(p: Point, n: int) {
+  for i in 0..n {
+    p.x = 3.0 / p.x - p.x * 3.0;
+    p.y = 3.0 / p.y - p.y * 3.0;
+  }
+}
+// Both factors are the same number twice.
+fn alone(p: Point, n: int) {
+  for i in 0..n {
+    p.x = 2.5 * 2.5 + p.x * 2.5;
+    p.y = 2.5 * 2.5 + p.y * 2.5;
+  }
+}
+// The number is in front of two loops, and only the inner one has the product.
+fn nested(p: Point, n: int) {
+  let k = 1.1;
+  for i in 0..n {
+    p.x = p.x + k;
+    p.y = p.y + k;
+    for j in 0..i {
+      p.x = p.x * k;
+      p.y = p.y * k;
+    }
+  }
+}
+// Not in every round, and the constant starts a variable, too.
+fn sometimes(p: Point, n: int) {
+  let last = 0.7;
+  for i in 0..n {
+    if i & 1 == 1 {
+      p.x = (p.x - 0.7) * 0.7;
+      p.y = (p.y - 0.7) * 0.7;
+      last = p.x;
+    }
+  }
+  print(last);
+}
+fn once(p: Point, n: int) {
+  p.x = (p.x + 3.0) * 3.0;
+  p.y = (p.y + 3.0) * 3.0;
+}
+
+// Out of an array, so that no call is replaced by the function itself.
+for change in [plus, minus, divided, alone, nested, sometimes, once] {
+  let p = Point(0.5, 0.25);
+  change(p, 4);
+  print(p.x, p.y);
+}
