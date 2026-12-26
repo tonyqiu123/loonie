@@ -9,11 +9,12 @@
 // Charts use wall time, the time somebody waits. Go and Node.js collect garbage in extra
 // threads, so their CPU time would look worse than they are. The tables have it, too.
 
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const results = join(dirname(fileURLToPath(import.meta.url)), "results");
+import { kindsVerdict } from "./kinds.mjs";
+import { loadKinds, loadMachines, loadReports, machineOf, processorOf, results, rowsOf } from "./results.mjs";
 
 const kAbout = {
   fib: "function calls",
@@ -26,79 +27,9 @@ const kAbout = {
   maximum: "loops over ints with an if",
 };
 
-const byValue = (a, b) => a - b;
-
-export function median(times) {
-  const sorted = times.toSorted(byValue);
-  const middle = sorted.length >> 1;
-  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
-}
-
-// The median at each place in memory: bench/run.py goes through the places in turn.
-export function medians(times, places) {
-  return Array.from({ length: places }, (_, place) =>
-    median(times.filter((_, run) => run % places === place)));
-}
-
 // The columns of the chart. C without vector instructions tells how good clang's are, and is not
 // one more language, so it is only in the table.
 export const charted = (report) => report.columns.filter(({ id }) => id !== "scalar");
-
-export const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
-
-const jsonFiles = (folder) => readdirSync(folder).filter((name) => name.endsWith(".json")).sort();
-
-// The newest results of each kind of machine. Files are named by date and architecture.
-export function loadReports() {
-  const newest = new Map();
-  for (const file of jsonFiles(results)) newest.set(file.slice("2026-12-24-".length, -".json".length), file);
-  return [...newest].sort().reverse().map(([arch, file]) => {
-    const report = JSON.parse(readFileSync(join(results, file), "utf8"));
-    // An older version of Loonie says something about a change, not about the languages.
-    const columns = report.columns.filter(({ id }) => id !== "before");
-    return { ...report, columns, arch, file };
-  });
-}
-
-// The same commit on more machines. They have no charts, but they count for the worst value.
-export function loadMachines() {
-  const folder = join(results, "machines");
-  const machines = [...loadReports(), ...jsonFiles(folder).map((file) => JSON.parse(readFileSync(join(folder, file), "utf8")))];
-  const commits = new Set(machines.map(({ commit }) => commit));
-  if (commits.size > 1) throw new Error(`the results are from different commits: ${[...commits].join(", ")}`);
-  return machines;
-}
-
-// "INTEL(R) XEON(R) PLATINUM 8573C, Linux 7.0" shouts, others add "CPU @ 2.80GHz" or "64-Core
-// Processor". Older results do not tell the name of an arm64 processor.
-function processorOf(report) {
-  return report.machine.split(",")[0].replace(/\((R|TM)\)| CPU @ .*| \d+-Core Processor/g, "")
-    .replace(/\b(INTEL|XEON|PLATINUM|GOLD)\b/g, (word) => word[0] + word.slice(1).toLowerCase());
-}
-
-export function machineOf(report) {
-  const cpu = processorOf(report);
-  const known = cpu !== "aarch64" ? `${cpu}, ` : "";
-  return `${known}${report.arch}${report.ci ? ", a shared GitHub runner" : ""}`;
-}
-
-// One row per column of the report: { id, name, wall, cpu, low, high, ratio }, times in ms.
-export function rowsOf(report, benchmark) {
-  const typical = (times) => mean(medians(times, report.places));
-  const c = typical(benchmark.wall.c);
-  return report.columns.map(({ id, name }) => {
-    const wall = benchmark.wall[id];
-    return {
-      id,
-      name,
-      wall: typical(wall) * 1000,
-      cpu: typical(benchmark.cpu[id]) * 1000,
-      low: Math.min(...wall) * 1000,
-      high: Math.max(...wall) * 1000,
-      ratio: typical(wall) / c,
-    };
-  });
-}
 
 const milliseconds = (value) => (value < 10 ? value.toFixed(1) : Math.round(value).toLocaleString("en"));
 const times = (ratio) => (ratio < 10 ? ratio.toFixed(2) : ratio < 100 ? ratio.toFixed(1) : ratio.toFixed(0));
@@ -223,8 +154,9 @@ export function worstOf(machines) {
 
 // Loonie's native code next to C in words, on every machine: a loss on one of them must not
 // hide behind the other. The website and the README use this.
-export function verdict(reports, machines) {
-  return ["The measure for native code is C, compiled with clang -O2.", ...reports.map(besideC), worstOf(machines)].join(" ");
+export function verdict(reports, machines, kinds) {
+  return ["The measure for native code is C, compiled with clang -O2.", ...reports.map(besideC),
+    worstOf(machines), kindsVerdict(kinds)].join(" ");
 }
 
 // The files that are made from the results: path and content.
@@ -237,7 +169,7 @@ function* outputs() {
   }
   const readme = join(results, "../../README.md");
   yield [readme, readFileSync(readme, "utf8")
-    .replace(/(<!-- numbers[^>]*-->\n)[^]*?(\n<!-- end -->)/, (_, start, end) => start + verdict(reports, loadMachines()) + end)];
+    .replace(/(<!-- numbers[^>]*-->\n)[^]*?(\n<!-- end -->)/, (_, start, end) => start + verdict(reports, loadMachines(), loadKinds()) + end)];
 }
 
 function main() {

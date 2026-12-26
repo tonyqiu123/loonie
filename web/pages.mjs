@@ -5,8 +5,10 @@ import { readFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { renderKindsTable } from "../bench/kinds.mjs";
 import { loadPasses, renderPassTable } from "../bench/passes.mjs";
-import { charted, kPanel, loadMachines, loadReports, machineOf, panelHeight, renderPanel, renderTable, verdict } from "../bench/report.mjs";
+import { charted, kPanel, panelHeight, renderPanel, renderTable, verdict } from "../bench/report.mjs";
+import { loadKinds, loadMachines, loadReports, machineOf } from "../bench/results.mjs";
 import { renderMarkdown } from "./markdown.mjs";
 import { escapeHtml, highlight } from "./site/js/highlight.js";
 import { pack } from "./site/js/text.js";
@@ -128,6 +130,7 @@ async function documentPage(file, path) {
 
 function benchmarkPage() {
   const reports = loadReports();
+  const kinds = loadKinds();
   const charts = reports.map((report) => {
     const height = panelHeight(charted(report).length);
     const panels = report.benchmarks.map((benchmark) =>
@@ -150,7 +153,10 @@ function benchmarkPage() {
       path,
       title: "Benchmarks - Loonie",
       description: "Loonie's native code and its virtual machine next to C, Go, LuaJIT, Node.js and CPython, with the losses and the method.",
-      main: fill(template("benchmarks"), { verdict: verdict(reports, loadMachines()), charts: charts.join("\n"), passes: passes.join("\n"), runs: reports[0].runs }),
+      main: fill(template("benchmarks"), {
+        verdict: verdict(reports, loadMachines(), kinds), charts: charts.join("\n"), kinds: renderKindsTable(kinds),
+        passes: passes.join("\n"), runs: reports[0].runs,
+      }),
     }),
   };
 }

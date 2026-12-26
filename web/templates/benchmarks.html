@@ -17,6 +17,12 @@
   <div><dt>sieve</dt><dd>The inner loop has no checks left, and the items of a <code>[bool]</code> take one byte each, as in C. The array has 20 million of them, and since v0.8.0 it lies in pages of 2 MB on Linux. That took an EPYC 9V74 from 56 to 44 ms, where C needs 55. C gains about as much if it asks for such pages, so this lead is not the work of the compiler.</dd></div>
 </dl>
 
+<h2>18 programs of other kinds</h2>
+<p>The eight programs above have been looked at for weeks, so they say little about the next one that somebody writes. These 18 are of other kinds, and were written to see how far apart Loonie and C are. They exist only in these two languages, with the same algorithm, 64-bit numbers and the same output. The table says how many times as long as clang -O2 Loonie takes. If there were several machines of a model, it has the highest value of them. It is measured with a newer version than the charts, and the last column has the highest values of v0.8.0.</p>
+<div class="table passes kinds" tabindex="0">{{kinds}}</div>
+<p>The two largest losses are <code>edit_distance</code> and <code>shortest_paths</code>. Both look for a minimum in the inner loop. Why that costs so much more on some processors than on others is not explained yet. Seven programs stay below 1.1 on every machine, and <code>queens</code> is the only one that is faster than C on all of them.</p>
+<p>To repeat it: <code>python3 bench/run.py --kinds</code>. The programs are in <a href="https://github.com/tonyqiu123/loonie/tree/main/bench/kinds">bench/kinds</a>, and every single time is in <a href="https://github.com/tonyqiu123/loonie/tree/main/bench/results/kinds">bench/results/kinds</a>.</p>
+
 <h2>What v0.8.0 made slower</h2>
 <p>51 programs, next to v0.7.1, in <a href="https://github.com/tonyqiu123/loonie/actions/runs/51814678431">one run on ten machines</a> with five models of processors. Most of them are small and do one kind of work. Here is every one that got slower by more than the noise of its machine.</p>
 <ul>

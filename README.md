@@ -22,15 +22,15 @@ tokens, its bytecode, its SSA form after each optimization and its machine code.
 </picture>
 
 <!-- numbers, written by bench/report.mjs -->
-The measure for native code is C, compiled with clang -O2. On an x86-64 machine (AMD EPYC 9V74), Loonie takes 0.49 to 1.10 times as long, stays below 1.5 times on all 8 programs, and loses most on matrix and spectral_norm. On an arm64 machine (Neoverse V3), Loonie takes 0.44 to 1.06 times as long, stays below 1.5 times on all 8 programs, and loses most on nbody and matrix. On 28 machines with 9 models of processors (2026-12-25), the worst value is 1.22 times clang -O2, for matrix on Intel Xeon Platinum 8573C, and the smallest gain over CPython 3.12 is 19.7 times, for sieve on Intel Xeon 6975P-C. Two machines of the same model can differ.
+The measure for native code is C, compiled with clang -O2. On an x86-64 machine (AMD EPYC 9V74), Loonie takes 0.49 to 1.10 times as long, stays below 1.5 times on all 8 programs, and loses most on matrix and spectral_norm. On an arm64 machine (Neoverse V3), Loonie takes 0.44 to 1.06 times as long, stays below 1.5 times on all 8 programs, and loses most on nbody and matrix. On 28 machines with 9 models of processors (2026-12-25), the worst value is 1.22 times clang -O2, for matrix on Intel Xeon Platinum 8573C, and the smallest gain over CPython 3.12 is 19.7 times, for sieve on Intel Xeon 6975P-C. Two machines of the same model can differ. For 18 programs of other kinds, the times next to C are up to 2.60 for edit_distance (Neoverse V3), up to 1.74 for shortest_paths (AMD EPYC 9V74), and below 1.5 for the other 16 (16 machines with 6 models, 2026-12-26, commit 2bd7c50).
 <!-- end -->
 
 On `binary_trees` it is faster than C, but uses about five times the memory. On `maximum`, clang's
 vector instructions make C slower on this x86-64 machine: next to C without them, Loonie takes 0.97
 times as long. The [benchmark page](https://tonyqiu123.github.io/loonie/benchmarks.html) explains
-the differences, and has the method, the numbers for arm64, what each optimization is worth and what
-the newest ones made slower.
-`python3 bench/run.py` repeats it.
+the differences, and has the method, the numbers for arm64, a table of the 18 other programs, what
+each optimization is worth and what the newest ones made slower.
+`python3 bench/run.py` repeats it, and with `--kinds` it runs the 18.
 
 ## It compiles itself
 

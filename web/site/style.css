@@ -286,6 +286,8 @@ th, td { padding: 7px 18px 6px 0; border-bottom: 1px solid var(--edge); text-ali
 .passes td, .passes thead th + th { text-align: right; }
 .passes .much { font-weight: 700; }
 .passes .noise { color: var(--slate); }
+.kinds tbody th { min-width: 19em; white-space: normal; }
+.kinds small { display: block; color: var(--slate); font-size: 13px; font-weight: 400; }
 .reasons { grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); }
 
 footer { padding: 20px 24px 40px; }

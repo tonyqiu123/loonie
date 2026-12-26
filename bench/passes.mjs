@@ -5,7 +5,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { mean, medians } from "./report.mjs";
+import { mean, medians } from "./results.mjs";
 
 const results = join(dirname(fileURLToPath(import.meta.url)), "results/passes");
 

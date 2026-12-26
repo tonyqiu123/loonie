@@ -5,7 +5,7 @@ name: Site
 on:
   push:
     branches: ["**"]
-    paths: ["**", "!editors/**", "!bench/**", "bench/results/**"]
+    paths: ["**", "!editors/**", "!bench/**", "bench/*.mjs", "bench/results/**"]
   workflow_dispatch:
 
 concurrency:
