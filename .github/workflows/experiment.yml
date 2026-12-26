@@ -17,6 +17,7 @@ jobs:
       - run: |
           gh release download v0.8.1 -R tonyqiu123/loonie -p "loonie-linux-arm64.tar.gz"; mkdir old; tar -xzf loonie-linux-arm64.tar.gz -C old
           released=$(realpath $(find old -type f -name loonie -perm -u+x | head -1))
+          git fetch -q origin refs/keep/last-round-first; git cat-file -t 4ea4eab; git cat-file -t 89d1a17
           for v in main:12513c4 first:4ea4eab final:89d1a17; do
             name=${v%%:*}
             git worktree add -q --detach $name ${v##*:}
