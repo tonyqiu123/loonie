@@ -2,7 +2,7 @@ name: Experiment
 on: { push: { branches: [native/experiment-reach-versions] } }
 permissions: { contents: read }
 jobs:
-  versions:
+  published:
     strategy:
       fail-fast: false
       matrix:
@@ -12,27 +12,21 @@ jobs:
     env: { CXX: clang++, GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v5
-        with: { fetch-depth: 0 }
       - run: |
           arch=x86-64; test $(uname -m) = aarch64 && arch=arm64
-          echo "RESULT machine: $(uname -m)"
-          run() {  # name, compiler
-            for p in small1 write past_end far_outside far_write before_start; do
-              vm=$($2 exp/reach/$p.loonie 2>&1 | tr '\n' ' ') || true; native=$($2 --native exp/reach/$p.loonie 2>&1 | tr '\n' ' ') || true; plain=$($2 --native --no-opt exp/reach/$p.loonie 2>&1 | tr '\n' ' ') || true
-              same=right; test "$vm" = "$native" || same=WRONG
-              $2 build exp/reach/$p.loonie -o program > /dev/null 2>&1 || true; built=$(./program 2>&1 | tr '\n' ' ') || true
-              $2 build --no-opt exp/reach/$p.loonie -o program > /dev/null 2>&1 || true; builtPlain=$(./program 2>&1 | tr '\n' ' ') || true
-              echo "RESULT $1 $p: loonie build: $built, with --no-opt: $builtPlain"
-              echo "RESULT $1 $p: $same, VM: $vm, compiled: $native, without the optimizer: $plain"
+          wrong=0
+          for v in v0.8.0 v0.8.1; do
+            mkdir $v; gh release download $v -R tonyqiu123/loonie -p "loonie-linux-$arch.tar.gz" -p sha256sums.txt -D $v
+            (cd $v && grep "loonie-linux-$arch" sha256sums.txt | sha256sum -c && tar -xzf loonie-linux-$arch.tar.gz)
+            compiler=$(realpath $(find $v -type f -name loonie -perm -u+x | head -1)); echo "RESULT $v is $($compiler --version | head -1) on $(uname -m)"
+            for p in small1 small2 small3 late later write past_end far_outside far_write before_start; do
+              $compiler exp/reach/$p.loonie > vm.txt 2>&1 || true
+              code=0; $compiler --native exp/reach/$p.loonie > native.txt 2>&1 || code=$?
+              $compiler build exp/reach/$p.loonie -o program; built=0; ./program > built.txt 2>&1 || built=$?
+              same=right; cmp -s vm.txt native.txt && cmp -s vm.txt built.txt && test $code = 0 && test $built = 0 || same=WRONG
+              test $v = v0.8.1 && test $same = WRONG && wrong=1
+              echo "RESULT $v $p: $same, VM: $(tr '\n' ' ' < vm.txt), --native: $(tr '\n' ' ' < native.txt) (exit code $code), loonie build: $(tr '\n' ' ' < built.txt) (exit code $built)"
             done
-          }
-          for v in v0.6.0 v0.7.0 v0.7.1 v0.8.0; do
-            mkdir -p $v; gh release download $v -R tonyqiu123/loonie -p "loonie-linux-$arch.tar.gz" -D $v; tar -xzf $v/loonie-linux-$arch.tar.gz -C $v
-            compiler=$(find $v -type f -name loonie -perm -u+x | head -1); echo "RESULT $v is $($compiler --version | head -1)"
-            run $v $compiler
+            grep -n "times as long\|benchmark page" $(find $v -name README.md | head -1) | sed "s/^/RESULT $v README: /" | cut -c1-200
           done
-          for v in main:d092149 repair:1f004d1; do
-            name=${v%%:*}; git worktree add -q --detach $name ${v##*:}
-            cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1
-            run $name $name/build/loonie
-          done
+          exit $wrong
