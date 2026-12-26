@@ -42,7 +42,7 @@ in [early_work.loonie](../tests/golden/programs/early_work.loonie).
 |---|---|
 | Commits | `319c3a0` to `2bd7c50`, on `main` from `01d1e21` on, 2026-12-25. Repaired by `b5750e7` |
 | Releases | None, as above |
-| Machines | Compiled programs on arm64. Never the VM |
+| Machines | Compiled programs on arm64. Between `319c3a0` and `2867303`, also on x86-64. Never the VM |
 
 Such a program stops with a memory fault (exit code 139) and not with its error message. That can only
 happen to programs that stop with a runtime error anyway. In

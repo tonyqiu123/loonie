@@ -214,6 +214,9 @@ python3 tests/fuzz/fuzz.py build/loonie --native --seconds 60
 The tests reach 96.6% of the lines and 92.0% of the branches of the compiler (measured by the
 nightly workflow on 2026-12-25).
 
+Some mistakes get past all of this. [Known mistakes](docs/KNOWN_MISTAKES.md) lists programs that a
+commit has translated into something wrong, which versions have the mistake, and why no test saw it.
+
 ## Known limits
 
 - A function can use at most 255 registers. An array literal or a long expression is fine;
