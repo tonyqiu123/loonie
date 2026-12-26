@@ -1304,7 +1304,14 @@ TEST(vectors_find_the_best_and_choose) {
   CHECK_EQ(work("for i in x { if i >= k && i < n { a += i; } else { b += 1; } }"), "");  // jumps
   CHECK_EQ(work("for i in y { if i == z { a += 1; } }"), "4 eq");
   CHECK_EQ(work("for i in 0..len(y) { y[i] = max(y[i], z); }"), "2 select, 2 lt");
-  CHECK_EQ(work("for i in 0..len(y) { if y[i] < z { y[i] = z; } }"), "");  // not every round writes
+  // The rounds that do not store write the old item. But that is only known if they have read it,
+  // and if nobody else has written to it.
+  CHECK_EQ(work("for i in 0..len(y) { if y[i] < z { y[i] = z; } }"), "2 select, 2 lt");
+  CHECK_EQ(work("for i in 0..len(x) { if x[i] < k { } else { x[i] = a; } }"), "2 select, 2 lt");
+  CHECK_EQ(work("for i in x { if i > k { x[0] = i; } }"), "");
+  CHECK_EQ(work("for i in 0..n { if x[i] > k { y[i] = z; } }"), "");
+  CHECK_EQ(work("for i in 0..n { let old = x[i]; x[i] = k; if old > k { x[i] = old; } }"), "");
+  CHECK_EQ(work("for i in 0..n { a += x[i]; if k > 3 { x[i] = 0; } }"), "");  // easy to guess
   // Without such an instruction for ints, pairs only for floats. See the next test.
   CHECK_EQ(work("for i in x { if i > a { a = i; } }", false), "");
   CHECK_EQ(work("for i in x { if i > k { a += 1; } }", false), "");
@@ -1315,16 +1322,21 @@ TEST(vectors_find_the_best_and_choose) {
 TEST(vectors_choose_between_single_ints_without_such_pairs) {
   native::BuildOptions options;
   options.passes.comparesPairsOfInts = false;
-  auto comparisons = [&](const std::string& loop) {
+  auto count = [&](const std::string& loop, const std::string& what) {
     std::string dump = dumpOf("fn f(x: [int], k: int) -> int { let a = 0; " + loop +
                               " return a; }", "f", options);
     int n = 0;
-    for (size_t at = 0; (at = dump.find("= lt %", at)) != std::string::npos; ++at) ++n;
+    for (size_t at = 0; (at = dump.find(what, at)) != std::string::npos; ++at) ++n;
     return n;
   };
+  auto comparisons = [&](const std::string& loop) { return count(loop, "= lt %"); };
   // One and the two for the counter are in the old loop, and four in the fast one. Behind that,
   // the four numbers become one.
-  CHECK_EQ(comparisons("for i in 0..len(x) { if x[i] > k { x[i] = k; } }"), 3);
+  CHECK_EQ(comparisons("for i in 0..len(x) { x[i] = max(x[i], k); }"), 3);
+  CHECK_EQ(comparisons("for i in 0..len(x) { if x[i] > k { x[i] = k; } }"), 7);
+  // Such a store keeps its condition. If that is easy to guess, a store in every round costs more.
+  CHECK_EQ(count("for i in 0..len(x) { if x[i] > k { x[i] = k; } }", "item.set"), 5);
+  CHECK_EQ(count("for i in 0..len(x) { if x[i] > k { x[i] = k; } }", "= select"), 0);
   CHECK_EQ(comparisons("for v in x { if v > k { a += 1; } }"), 7);
   CHECK_EQ(comparisons("for v in x { if v > a { a = v; } }"), 10);
 }

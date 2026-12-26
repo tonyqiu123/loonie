@@ -20,7 +20,9 @@ namespace loonie::opt {
 // addition rounds.
 //
 // A choice as in `if x > limit { n += 1; }` is not a problem: all rounds compute both ways, and a
-// comparison gives a mask that picks the right one. Only stores have to happen in every round.
+// comparison gives a mask that picks the right one. A store has to happen in every round, or the
+// round has read the item before: `if x < y[i] { y[i] = x; }` writes the old one if x is not less.
+// Where the numbers do not come in pairs, the store keeps its condition.
 void vectorizeLoops(ir::Function& function, const PassOptions& options);
 
 }  // namespace loonie::opt

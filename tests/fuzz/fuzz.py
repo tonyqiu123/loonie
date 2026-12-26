@@ -803,8 +803,14 @@ class Generator:
                 f"if !({number} {sign} {best}) {{ {best} = {number}; }}",
                 f"{best} = {'max' if '>' in sign else 'min'}({both});"])
 
+        def improve():
+            at, number = item(), value(1)
+            more = add() if r.random() < 0.2 else ""
+            return (f"if {r.choice([at, item()])} {r.choice(['<', '<=', '>', '=='])} {number} "
+                    f"{{ {at} = {r.choice([number, number, value(1)])}; {more} }}")
+
         steps = []
-        for _ in range(r.randint(1, 3)):
+        for _ in range(r.choice([1, 1, 2, 2, 3])):
             kind = r.random()
             if kind < 0.15:
                 steps.append(f"let {t}{len(steps)} = {value(2)};")
@@ -820,6 +826,8 @@ class Generator:
                 steps.append(f"{item()} = {r.choice(['max', 'min'])}({value(1)}, {value(1)});")
             elif kind < 0.85:
                 steps.append(f"if {test()} {{ {item()} = {value(1)}; }}")
+            elif kind < 0.92:
+                steps.append(improve())
             else:
                 steps.append(f"{item()} {r.choice(['=', '=', '+=', '*='])} {value(2)};")
         low, high = -min(shifts), f"{size} - {max(shifts)}" if max(shifts) else str(size)

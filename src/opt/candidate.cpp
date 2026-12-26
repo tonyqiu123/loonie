@@ -68,8 +68,11 @@ bool Candidate::fits(Facts& facts) {
   // Nobody else may look at a value before its last round.
   if (owner_.size() != carried_.size()) return false;
   if ((stores_.empty() && totals.empty()) || !findOverlaps()) return false;
+  bool hasPicks = std::ranges::any_of(stores_, [&](auto* store) { return picks_.contains(store); });
+  // Another store could be to the same item, and then the old one is not what is there.
+  if (hasPicks && stores_.size() > 1) return false;
   if (needsSingles) {
-    if (totals.empty() || !stores_.empty()) return false;
+    if (!hasPicks && (totals.empty() || !stores_.empty())) return false;
     std::erase_if(instrs_, [&](const Instr* instr) {
       return !isWork_.contains(instr) && (!carried_.contains(instr) || owner_.at(instr) == instr);
     });
@@ -198,11 +201,12 @@ bool Candidate::classify(Instr* instr) {
   if (isLoad(*instr) || isStore(*instr)) {
     if (!isSteady(instr->args[0]) || !isSteady(instr->args[1])) return false;
     if (!offsetOf(instr->args[2])) return false;
+    if (instr->op == Op::ItemSet && !isPairOrSteady(instr->args[3])) return false;
     if (skipped_.contains(instr->block)) {
       // If only some rounds get here, the index may be out of range for the others.
-      if (isStore(*instr) || instr->args[2]->op != Op::CheckIndex) return false;
+      bool isFine = isStore(*instr) ? storeAlways(instr) : instr->args[2]->op == Op::CheckIndex;
+      if (!isFine) return false;
     }
-    if (instr->op == Op::ItemSet && !isPairOrSteady(instr->args[3])) return false;
     (instr->op == Op::ItemSet ? stores_ : loads_).push_back(instr);
   } else if (isWorkForPairs(*instr) || comparisonOfPairs(*instr) || pickOf(instr) ||
              instr->op == Op::Mul) {
@@ -222,6 +226,22 @@ bool Candidate::classify(Instr* instr) {
   return true;
 }
 
+bool Candidate::storeAlways(const Instr* store) {
+  const Block* from = store->block->preds[0];
+  Instr* condition = from->terminator()->args[0];
+  // One that never changes is easy to guess, so there the store is better left out.
+  if (!isWork_.contains(condition)) return false;
+  auto old = std::ranges::find_if(loads_, [&](const Instr* load) {
+    return load->args[0] == store->args[0] && offsetOf(load->args[2]) == offsetOf(store->args[2]) &&
+           !skipped_.contains(load->block);
+  });
+  if (old == loads_.end()) return false;
+  bool isForYes = from->succs[0] == store->block;
+  Instr* item = store->args[3];
+  picks_[store] = isForYes ? Pick{condition, item, *old} : Pick{condition, *old, item};
+  return true;
+}
+
 std::vector<Instr*> Candidate::operandsOf(const Instr* instr) const {
   auto pick = pickOf(instr);
   return pick ? std::vector{pick->condition, pick->yes, pick->no} : instr->args;
@@ -229,7 +249,8 @@ std::vector<Instr*> Candidate::operandsOf(const Instr* instr) const {
 
 std::vector<Instr*> Candidate::pairsFor(const Instr* instr) const {
   if (instr->op == Op::ItemGet || instr->op == Op::IntToFloat) return {};
-  return instr->op == Op::ItemSet ? std::vector{instr->args[3]} : operandsOf(instr);
+  if (instr->op == Op::ItemSet && !pickOf(instr)) return {instr->args[3]};
+  return operandsOf(instr);
 }
 
 bool Candidate::isPairOrSteady(const Instr* instr) const {

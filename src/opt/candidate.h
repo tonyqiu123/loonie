@@ -17,7 +17,7 @@
 
 namespace loonie::opt {
 
-// A select, or a phi behind two ways that meet again.
+// A select, a phi behind two ways that meet again, or what a store writes that only some rounds do.
 struct Pick {
   ir::Instr* condition;
   ir::Instr* yes;
@@ -53,7 +53,8 @@ class Candidate {
   // Whether it is a sum that starts with this phi.
   bool belongsTo(const ir::Instr* value, const ir::Instr* phi) const;
 
-  // If it is one.
+  // If it is one. For the store of `if x < a[i] { a[i] = x; }`, that is x or the old item: a round
+  // that does not store can as well write what is there already.
   std::optional<Pick> pickOf(const ir::Instr* instr) const;
 
   // About how many pairs there are at once if the fast loop does each step for all groups of
@@ -66,7 +67,8 @@ class Candidate {
   std::vector<Total> totals;
   // Pairs cannot multiply ints, and on x86-64 not compare them either. Then the fast loop does its
   // rounds with single numbers. That is still faster if there are totals, because each round has
-  // its own one to wait for. Here, `work` includes what the loop does with them.
+  // its own one to wait for, or if only some rounds store, because the loop has indexes to check
+  // and jumps a lot. Here, `work` includes what the loop does with the totals.
   bool needsSingles = false;
   std::vector<IndexCheck> checks;              // of indexes that change
   std::set<const ir::Instr*> neverNegative;    // indexes that `early` checks
@@ -83,6 +85,9 @@ class Candidate {
   // Whether the fast version can deal with it.
   bool classify(ir::Instr* instr);
   std::vector<ir::Instr*> operandsOf(const ir::Instr* instr) const;
+  // Turns a store that only some rounds do into one for all of them, see pickOf(). That needs a
+  // round to have read the item before, because the index may be out of range otherwise.
+  bool storeAlways(const ir::Instr* store);
   // Those that are in pairs. Indexes and the addresses of items are not.
   std::vector<ir::Instr*> pairsFor(const ir::Instr* instr) const;
 

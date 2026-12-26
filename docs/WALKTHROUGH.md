@@ -872,7 +872,7 @@ In C, `x` and `y` could overlap by one item, and clang has to compare addresses.
 are the same one or have nothing in common. If all of them are read and written at the same
 index, even the same array twice is fine. Only for something like `y[i] = x[i - 1]` one
 comparison in front is needed ([`findOverlaps`
-src/opt/candidate.cpp:309](../src/opt/candidate.cpp#L309)).
+src/opt/candidate.cpp:330](../src/opt/candidate.cpp#L330)).
 A sum of floats stays as it is: adding them in another order gives another result. Ints wrap
 around, so for them every order gives the same sum. Such a loop does eight rounds at a time, with
 four totals that come together at the end, because each addition to a total has to wait for the
@@ -886,20 +886,37 @@ two floats, and the best numbers of all groups come together at the end. The har
 floats have a NaN, which is neither larger nor smaller than anything, and two zeros, which are equal
 but print differently. So `if !(v <= best)` stays as it is, as it lets a NaN in, and when the best
 number is a zero, the old loop looks for it once more ([`Instr* isUnclearZero`
-src/opt/vectors.cpp:345](../src/opt/vectors.cpp#L345)).
+src/opt/vectors.cpp:361](../src/opt/vectors.cpp#L361)).
+
+Only some rounds of `if x < best[i] { best[i] = x; }` store something. The others may not write
+anything else, but they can write what they have just read, and nobody can tell the difference. So the
+mask picks x or the old item, and every round stores ([`bool Candidate::storeAlways`
+src/opt/candidate.cpp:229](../src/opt/candidate.cpp#L229)). That needs a loop without another store,
+because the old item could be out of date otherwise.
 
 Basic x86-64 can neither compare nor multiply two ints of 64 bits at once. There such a loop does
 one number per instruction, but still eight rounds at a time with four totals that do not wait for
-each other ([`bool needsSingles` src/opt/candidate.h:70](../src/opt/candidate.h#L70)). The benchmark
+each other ([`bool needsSingles` src/opt/candidate.h:72](../src/opt/candidate.h#L72)). The benchmark
 `maximum` went from 127 to 39 ms on a Neoverse V3, where C needs 57, and from 167 to 61 ms on an EPYC
 9V74. That is 0.53 times clang -O2 there, but 0.99 times the same C without vector instructions: for
 this loop, clang's are slower than none.
+
+With single ints, a store under an `if` keeps its condition, and the loop only saves the checks and most
+of the jumps back. A store in every round was tried there, too. It is much faster if nobody can guess the
+condition. But if that is never true, it took 27 to 33% more CPU time on an EPYC 9V45 with 2,000 and with
+60,000 items, and 10% more on a Xeon 6975P-C with 2,000. The compiler cannot know which one it is.
+
+This is not in a release yet, so it is compared with v0.9.0. On six EPYC 9V74, `shortest_paths` took 1.69
+to 1.75 times as long as with clang -O2, and takes 1.23 to 1.24 times as long now. Next to C without
+vector instructions, it is 1.22 to 1.24 after 1.69 to 1.75. On four Neoverse N2, which have such pairs, it
+is 0.58 times clang -O2 after 1.43. These are wall times: the mean over four places in memory of the
+median at each.
 
 All four pairs do a step before the next step begins, with loads next to loads. That needs many
 registers, and basic x86-64 has sixteen for floats. A loop that counts the floats above a limit and adds
 something up for each had to store two of its eight totals in every round and load them again. So the
 pass counts how many values there are at once ([`int Candidate::pairsAtOnce`
-src/opt/candidate.cpp:103](../src/opt/candidate.cpp#L103)). If there are too many, each pair does all of its
+src/opt/candidate.cpp:106](../src/opt/candidate.cpp#L106)). If there are too many, each pair does all of its
 steps before the next pair begins. That loop takes 16 to 62% less time since then on five x86-64
 processors. To do it always would be wrong as well: `matrix` would take 13% longer on a Xeon 8370C.
 
