@@ -545,6 +545,7 @@ class Generator:
             f"{a}.F = {b}.F;",
             f"{a}.F = {b}.N {inner} {m};",
             f"{a}.F = {m} {outer} -{a}.F {inner} sqrt({b}.F);",
+            f"{a}.F = {m} / {b}.F {outer} {a}.N * {b}.N {inner} {m};",
             f"let {d}F = {a}.F - {b}.F; {a}.F = {d}F {outer} {m}; {b}.F = {d}F {inner} {d}F;"])
         fields = "xyzw"[r.randint(0, 2):]
         lines = [change.replace("F", f).replace("N", "yzwx"["xyzw".index(f)]) for f in fields]
