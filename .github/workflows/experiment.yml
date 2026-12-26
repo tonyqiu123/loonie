@@ -3,6 +3,11 @@ on: { push: { branches: [native/experiment-undefined] } }
 permissions: { contents: read }
 jobs:
   undefined:
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [61, 63]
+    name: undefined (${{ matrix.seed }})
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     env: { CXX: clang++, GH_TOKEN: "${{ github.token }}" }
@@ -17,8 +22,8 @@ jobs:
             git worktree add -q --detach $name ${v##*:}
             cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
           done
-          mkdir work; cd work; cp ../exp/undefined.loonie .
-          python3 -c "import sys; sys.path.insert(0, '../first/tests/fuzz'); import fuzz; open('fuzz_63000_types.loonie', 'w').write(fuzz.DECLARATIONS)"
+          mkdir work; cd work; cp ../exp/undefined_${{ matrix.seed }}.loonie undefined.loonie
+          python3 -c "import sys; sys.path.insert(0, '../first/tests/fuzz'); import fuzz; open('fuzz_${{ matrix.seed }}000_types.loonie', 'w').write(fuzz.DECLARATIONS)"
           for v in v0.8.1 main first final; do
             compiler=$(realpath ../$v/build/loonie 2> /dev/null || true); test $v != v0.8.1 || compiler=$released
             for flags in "" "--few-registers" "--few-registers --gc-stress" "--no-opt --few-registers"; do
@@ -28,13 +33,14 @@ jobs:
               done
             done
           done
-          worst=first; for v in final main; do ../$v/build/loonie --dump-asm --few-registers undefined.loonie 2>&1 > /dev/null | grep -q "before it is defined" && worst=$v; done
+          few=; test ${{ matrix.seed }} = 61 || few=--few-registers
+          worst=first; for v in final main; do ../$v/build/loonie --dump-asm $few undefined.loonie 2>&1 > /dev/null | grep -q "before it is defined" && worst=$v; done
           echo "RESULT reducing with $worst"
           compiler=$(realpath ../$worst/build/loonie)
-          python3 ../exp/reduce.py undefined.loonie "used before it is defined" $compiler --dump-asm --few-registers 2>&1 | sed 's/^/RESULT /'
+          python3 ../exp/reduce.py undefined.loonie "used before it is defined" $compiler --dump-asm $few 2>&1 | sed 's/^/RESULT /'
           sed 's/^/REDUCED /' reduced.loonie; echo
           for v in v0.8.1 main first final; do
             compiler=$(realpath ../$v/build/loonie 2> /dev/null || true); test $v != v0.8.1 || compiler=$released
-            for flags in "" "--few-registers"; do code=0; $compiler --native --verify-ir $flags reduced.loonie > out.txt 2> err.txt || code=$?; echo "RESULT $v [$flags] reduced: exit code $code: $(tail -1 err.txt | cut -c1-120)"; done
+            for flags in "" "--few-registers" "--no-opt"; do code=0; $compiler --native --verify-ir $flags reduced.loonie > out.txt 2> err.txt || code=$?; echo "RESULT $v [$flags] reduced: exit code $code: $(tail -1 err.txt | cut -c1-120)"; done
           done
           compiler=$(realpath ../$worst/build/loonie); $compiler --dump-ir reduced.loonie 2>&1 | sed 's/^/IR /'
