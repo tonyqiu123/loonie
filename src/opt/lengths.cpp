@@ -10,6 +10,7 @@
 #include "ir/loops.h"
 #include "opt/cfg.h"
 #include "opt/mem2reg.h"
+#include "opt/names.h"
 #include "opt/nulls.h"
 #include "runtime/abi.h"
 
@@ -29,13 +30,6 @@ bool looksAtArrays(const Instr& instr) {
   if (instr.op != Op::Runtime) return false;
   const runtime::FnInfo& fn = runtime::info(static_cast<runtime::Fn>(instr.imm));
   return fn.mayCollect() || fn.params.find('v') != fn.params.npos;
-}
-
-bool isNewArray(const Instr& instr) {
-  if (instr.op == Op::NewArray) return true;
-  if (instr.op != Op::Runtime) return false;
-  auto fn = static_cast<runtime::Fn>(instr.imm);
-  return fn == runtime::Fn::FilledArray || fn == runtime::Fn::SliceArray;
 }
 
 // Whether nobody can find the array through what `user` does with it.
@@ -59,6 +53,7 @@ class Keeper {
         dominators_(function),
         loops_(function, dominators_),
         nulls_(function, dominators_),
+        names_(dominators_),
         users_(function.instrCount()) {
     for (const auto& block : function.blocks) {
       for (const Instr* instr : block->instrs) {
@@ -166,16 +161,9 @@ class Keeper {
     });
   }
 
-  // Whether `array` was made here, and `other` is not a second name for it.
+  // Whether `other` is not a second name for `array`.
   bool isUnknownTo(const Instr& array, const Instr& other, const Loop& loop) const {
-    if (!isNewArray(array)) return false;
-    return isNewArray(other) || isBefore(other, array) || isSecret(array, loop);
-  }
-
-  bool isBefore(const Instr& a, const Instr& b) const {
-    if (a.block != b.block) return dominators_.dominates(a.block, b.block);
-    const std::vector<Instr*>& instrs = a.block->instrs;
-    return std::ranges::find(instrs, &a) < std::ranges::find(instrs, &b);
+    return names_.areDifferent(&array, &other) || (isNewArray(array) && isSecret(array, loop));
   }
 
   // Whether nobody has stored a new array anywhere before the loop ends.
@@ -283,6 +271,7 @@ class Keeper {
   ir::Dominators dominators_;
   ir::Loops loops_;
   Nulls nulls_;
+  Names names_;
   std::vector<std::vector<const Instr*>> users_;  // by Instr::id
   std::unordered_set<const Block*> stored_;        // blocks behind a loop that set the lengths
 };

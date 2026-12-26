@@ -165,6 +165,7 @@ listed program that starts to work fails the test too, so the list can only shri
 | `if-conversion` | Replaces a branch around a little work by a select. |
 | `vector-loops` | Does four or eight rounds of a loop over arrays of floats or ints at once and leaves the rest to the old loop. It calculates, adds up ints, counts, finds the largest or smallest number, and computes both ways of an `if`. |
 | `count-bytes` | Looks at sixteen characters at once in a loop that only counts, and leaves the rest to the old loop. |
+| `last-round` | Keeps what one round of a loop has computed or written in a register if the next round needs it again. |
 | `float-pairs` | Calculates with two floats at once where neighbouring fields are treated alike. |
 | `early-work` | Moves products that do not need the result of a division or a root in front of it. Only for arm64. |
 | `bypass-checks` | Frees the remaining checks from the order that kept them safe. Always runs, last. |

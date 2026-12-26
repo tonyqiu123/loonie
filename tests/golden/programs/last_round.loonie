@@ -1,0 +1,256 @@
+// What one round of a loop has written or computed, the next one may need again. Then it stays in
+// a register. Every case here either gains from that or has a reason why it does not.
+
+// --- Items ---
+
+// A round reads what the last one has written.
+fn sumsInPlace(xs: [int]) {
+  for i in 1..len(xs) { xs[i] = xs[i] + xs[i - 1]; }
+}
+fn backwards(xs: [int]) {
+  let i = len(xs) - 2;
+  while i >= 0 {
+    xs[i] = xs[i] * 3 - xs[i + 1];
+    i -= 1;
+  }
+}
+// From two rounds before.
+fn fibonacci(xs: [int]) {
+  for i in 2..len(xs) { xs[i] = xs[i - 1] + xs[i - 2]; }
+}
+// The last write counts, not the first.
+fn twice(xs: [int]) -> int {
+  let sum = 0;
+  for i in 0..len(xs) - 1 {
+    sum = sum * 5 + xs[i];
+    xs[i + 1] = i;
+    xs[i + 1] += sum & 7;
+  }
+  return sum;
+}
+// Not every round writes.
+fn sometimes(xs: [int]) -> int {
+  let sum = 0;
+  for i in 0..len(xs) - 1 {
+    sum = sum * 5 + xs[i];
+    if xs[i] % 2 == 0 { xs[i + 1] = i; }
+  }
+  return sum;
+}
+// `from` and `to` can be the same array.
+fn smooth(from: [int], to: [int]) {
+  for i in 1..len(from) - 1 { to[i] = from[i - 1] + from[i] * 2 + from[i + 1]; }
+}
+fn ahead(from: [int], to: [int]) -> int {
+  let sum = 0;
+  for i in 0..len(from) - 1 {
+    let next = from[i + 1];
+    to[i + 1] = i * 10;
+    sum = sum * 3 + from[i] + next;
+  }
+  return sum;
+}
+// The two rows are never the same, although they change places.
+fn distance(a: string, b: string) -> int {
+  let last = [0; len(b) + 1];
+  let row = [0; len(b) + 1];
+  for j in 0..len(b) + 1 { last[j] = j; }
+  for i in 0..len(a) {
+    row[0] = i + 1;
+    for j in 0..len(b) {
+      let best = last[j];
+      if a[i] != b[j] { best += 1; }
+      if last[j + 1] + 1 < best { best = last[j + 1] + 1; }
+      if row[j] + 1 < best { best = row[j] + 1; }
+      row[j + 1] = best;
+    }
+    let t = last;
+    last = row;
+    row = t;
+  }
+  return last[len(b)];
+}
+// These become the same one after the first round.
+fn mixed(a: [int], b: [int]) -> int {
+  let last = a;
+  let row = b;
+  let sum = 0;
+  for round in 0..3 {
+    for j in 0..len(a) - 1 {
+      let old = last[j + 1];
+      row[j + 1] = sum & 63;
+      sum += last[j] + old + row[j];
+    }
+    last = row;
+  }
+  return sum;
+}
+// Three neighbours in three rows of one array.
+fn neighbours(cells: [int], width: int) -> [int] {
+  let out = [0; len(cells)];
+  for y in 1..len(cells) / width - 1 {
+    for x in 1..width - 1 {
+      let i = y * width + x;
+      out[i] = cells[i - width - 1]
+        + cells[i - width] * 2
+        + cells[i - width + 1]
+        + cells[i - 1] * 3
+        + cells[i + 1] * 4
+        + cells[i + width - 1] * 5
+        + cells[i + width] * 6
+        + cells[i + width + 1] * 7;
+    }
+  }
+  return out;
+}
+fn steps(xs: [int], step: int) -> int {
+  let sum = 0;
+  let i = 0;
+  while i + 2 * step < len(xs) {
+    sum = sum * 3 + xs[i] - xs[i + step] + xs[i + 2 * step] * xs[i + 1];
+    i += step;
+  }
+  return sum;
+}
+// References stay alive.
+fn joined(words: [string]) -> string {
+  let out = "";
+  for i in 1..len(words) {
+    words[i] = words[i] + str(len(words[i - 1]));
+    out = out + words[i - 1] + ",";
+  }
+  return out;
+}
+
+// --- Fields, variables and characters ---
+
+struct Counter { value: int, step: int, next: Counter? }
+fn count(c: Counter, rounds: int) {
+  for i in 0..rounds { c.value = c.value * 3 + c.step; }
+}
+// They can be the same.
+fn countBoth(a: Counter, b: Counter, rounds: int) {
+  for i in 0..rounds {
+    a.value += b.value;
+    b.value = b.value * 2 + i;
+  }
+}
+let total = 0;
+fn addAll(xs: [int]) {
+  for x in xs { total = total * 2 + x; }
+}
+fn look() -> int {
+  total += 1;
+  return total;
+}
+fn addWithCall(xs: [int]) {
+  for x in xs { total = total * 2 + x + look(); }
+}
+fn counterOf(xs: [int]) -> int {
+  let n = 0;
+  let add = fn(x: int) { n = n * 2 + x; };
+  for x in xs { add(x); }
+  return n;
+}
+fn runs(text: string) -> int {
+  let n = 1;
+  for i in 1..len(text) {
+    if text[i] != text[i - 1] { n += 1; }
+  }
+  return n;
+}
+
+// --- Results ---
+
+fn escape(cr: float, ci: float) -> int {
+  let zr = 0.0;
+  let zi = 0.0;
+  let i = 0;
+  while i < 50 && zr * zr + zi * zi <= 4.0 {
+    let t = zr * zr - zi * zi + cr;
+    zi = 2.0 * zr * zi + ci;
+    zr = t;
+    i += 1;
+  }
+  return i;
+}
+fn squares(n: int) -> int {
+  let i = 1;
+  let sum = 0;
+  while i * i * i < n {
+    sum += i * i * i;
+    i += 1;
+  }
+  return sum;
+}
+
+// --- All of it ---
+
+let xs = [3, 1, 4, 1, 5, 9, 2, 6];
+sumsInPlace(xs);
+print(xs);
+backwards(xs);
+print(xs);
+let f = [1; 20];
+fibonacci(f);
+print(f);
+print(twice(xs), xs);
+let some = [2, 4, 6, 1, 3, 8, 9, 10];
+print(sometimes(some), some);
+let to = [0; 8];
+smooth(xs, to);
+print(to);
+smooth(to, to);
+print(to);
+print(ahead(xs, to), ahead(to, to), to);
+print(
+  distance("kitten", "sitting"),
+  distance("", "abc"),
+  distance("abc", ""),
+  distance("aa", "aa"),
+);
+print(mixed([1, 2, 3, 4], [5, 6, 7, 8]), mixed(xs, xs));
+// Nobody can tell in advance whether it is one array or two.
+let both = [xs, some];
+for i in 0..4 {
+  let from = both[i & 1];
+  let into = both[i >> 1];
+  smooth(from, into);
+  print(ahead(from, into) & 0xffff, mixed(from, into) & 0xffff, from, into);
+}
+let cells = [0; 30];
+for i in 0..30 { cells[i] = i * i % 7; }
+print(neighbours(cells, 6));
+print(steps(cells, 1), steps(cells, 2), steps(cells, 5));
+print(joined(["one", "three", "fifteen", ""]));
+// No round, one round, two rounds.
+for n in 0..4 {
+  let few = [7; n];
+  sumsInPlace(few);
+  backwards(few);
+  fibonacci(few);
+  print(few, runs("aab"[..n]));
+}
+
+let c = Counter(1, 2, None);
+count(c, 5);
+print(c.value);
+countBoth(c, c, 4);
+print(c.value);
+let d = Counter(3, 1, None);
+countBoth(c, d, 4);
+print(c.value, d.value);
+let counters = [c, d];
+for i in 0..4 {
+  countBoth(counters[i & 1], counters[i >> 1], 3);
+  print(c.value, d.value);
+}
+addAll([1, 2, 3]);
+print(total);
+addWithCall([1, 2, 3]);
+print(total);
+print(counterOf([1, 0, 1, 1]));
+print(runs("aabbbcaa"));
+
+print(escape(0.0, 0.0), escape(1.0, 1.0), escape(-0.75, 0.1), escape(0.3, 0.5));
+print(squares(1000), squares(1), squares(2));

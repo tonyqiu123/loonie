@@ -916,7 +916,7 @@ writes the next one, and through memory that makes every round wait for the one 
 runs out of room again and again: each time it moves to a place of twice the size.
 
 So the length stays in a register while the loop runs
-([`void keepLengths` src/opt/lengths.cpp:292](../src/opt/lengths.cpp#L292)). It goes back into the array
+([`void keepLengths` src/opt/lengths.cpp:281](../src/opt/lengths.cpp#L281)). It goes back into the array
 wherever somebody could look at it: behind the loop, in front of a call, and before the array grows.
 That is only right if the loop has no second name for the same array. An array that was made in this
 function, and that nobody else has seen yet, has none.
@@ -933,6 +933,19 @@ Together with what question 22 says about memory, a program that makes 150,000 r
 38% less, on an AMD EPYC 7763, 9V45 and 9V74 and a Neoverse N2. Both parts were needed: at first, the
 rows became 2.5 times slower on one of them, although their code was better, because the system had to
 hand out the memory again and again.
+
+The same goes for items. In an edit distance, `row[j + 1] = best` writes what the next round reads as
+`row[j]`, so every round waits for a trip through memory. For each read in a loop, the compiler asks
+what the round before has written to this place, and keeps that in a register
+([`Instr* findContent` src/opt/last_round.cpp:266](../src/opt/last_round.cpp#L266)). No other write may
+reach the place in between, not even through a second name of the same array. And the first round has
+no round before it, so its value is read in front of the loop. An edit distance takes 40 to 56% less
+time with that on three Intel Xeons, a Neoverse N2 and a V3. On AMD it depends on the processor: 4 to
+8% less on an EPYC 9V45 and a 9V74, but 5 to 8% more on a 7763. The loop has fewer instructions than
+before there as well, so that is not explained yet.
+
+What a round has only read is read again. To keep that too would save a load, but it costs a register
+and a move in every round, and the game of life took 8% longer with it on two kinds of Xeon.
 
 **51. How can one instruction look at sixteen characters?**
 A register for floats has room for sixteen bytes, too. A comparison of two such registers gives a
