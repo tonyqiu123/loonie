@@ -1,7 +1,48 @@
 # Known mistakes
 
-Programs that a version of the compiler, or a commit on `main`, has translated into something wrong.
+Programs that a version of the compiler, or a commit on `main`, has translated into something wrong, or
+has refused although nothing is wrong with them.
 Mistakes of releases are also in the [notes of these releases](https://github.com/tonyqiu123/loonie/releases).
+
+## A correct program is refused
+
+| | |
+|---|---|
+| Releases | v0.5.0 to v0.8.1, and `main`. Not repaired yet. v0.4.0 and older ones do not have it |
+| Machines | Compiled programs on arm64, with Linux and macOS. Not seen on x86-64. The VM runs them |
+| Way around it | `--no-opt`, for `loonie --native` and `loonie build`, or the VM (`loonie FILE`) |
+
+Nothing is wrong with this program:
+
+```
+struct Point { x: float, y: float }
+let points = [Point(0.5, 0.25), Point(1.0, 2.0)];
+for p in points {
+  for i in 0..3 {
+    p.x = (p.x + 3.0) * 3.0;
+    p.y = (p.y + 3.0) * 3.0;
+  }
+  print(p.x, p.y);
+}
+```
+
+But on arm64, the compiler stops with exit code 71 and this message:
+
+```
+error: loonie_fn_0_script: a value is used before it is defined
+```
+
+It makes no program then, so there is no wrong result. With `--no-opt`, all of these versions compile it,
+and it prints the right numbers.
+
+It takes a loop, two neighbouring fields that are treated alike, and a number that is a factor and
+something else as well. Compiled programs calculate `x` and `y` at once. The sum needs 3.0 twice, in a
+register for two floats. The product can take a single 3.0 for both halves, but only on arm64. The
+compiler loads such constants in front of the loop, and here it saw only the sum. So nothing loaded the
+single 3.0 that the product relies on. Before the compiler hands out the registers, it checks that every
+value is written before it is read, and there it stops.
+
+The fuzzer found it in the tests of a new pass that is not on `main`: twice in about 17,000 programs.
 
 ## The wrong item of an array
 
