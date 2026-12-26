@@ -2,6 +2,7 @@
 <h1>How fast it is, and where it loses</h1>
 <p>Eight small programs, each written the same way in every language, on the same input. All versions have to print the same digits. Loonie native is what <code>loonie build</code> makes. Loonie VM is the bytecode machine, the one that also runs in the playground.</p>
 <p>{{verdict}}</p>
+<p>Three of the C programs are not compiled with clang's defaults: <code>nbody</code>, <code>matrix</code> and <code>spectral_norm</code> turn off joined operations (<code>FP_CONTRACT OFF</code>). On arm64, clang would otherwise compute a product and a sum in one step and round only once. Loonie and Python round after both, and the programs should all print the same digits. So on arm64, the numbers of these three are not next to a plain <code>clang -O2</code>. Numbers with its default follow.</p>
 <p>The charts are from two of these machines, the first ones of the models that the charts of v0.7.0 had. The times of every single run on every machine are in <a href="https://github.com/tonyqiu123/loonie/tree/main/bench/results">bench/results</a>, and the logs are of <a href="https://github.com/tonyqiu123/loonie/actions/runs/51828013015">16 machines</a> and of <a href="https://github.com/tonyqiu123/loonie/actions/runs/51831272876">12 more</a>.</p>
 
 {{charts}}
@@ -52,7 +53,7 @@
   <li>The time is for the whole process, with its start. Compiling counts for LuaJIT, Node.js, CPython and the Loonie VM. Native Loonie, C and Go are compiled before the clock starts.</li>
   <li>The charts show the time that passes. Go and Node.js use more threads to collect garbage; where that makes a difference, the table also has the CPU time of all threads.</li>
   <li>The tables also have C without vectors. That is the same C program, but clang may not use vector instructions in it (<code>-fno-vectorize -fno-slp-vectorize</code>). Usually that is slower, and sometimes faster, so it tells what a win against C is worth.</li>
-  <li>Every language uses its usual means: Go a <code>strings.Builder</code>, JavaScript typed arrays for numbers, Lua plain tables. C, Go and Loonie round after every operation, so that all of them print the same digits.</li>
+  <li>Every language uses its usual means: Go a <code>strings.Builder</code>, JavaScript typed arrays for numbers, Lua plain tables. C, Go and Loonie round after every operation, so that all of them print the same digits. For C, <code>nbody</code>, <code>matrix</code> and <code>spectral_norm</code> say so with <code>#pragma STDC FP_CONTRACT OFF</code>.</li>
   <li>The machines are virtual ones at GitHub that share their hardware with others. Compare the languages with each other, and not the two machines.</li>
 </ul>
 <p>To repeat it: <code>python3 bench/run.py</code>. A language that is not installed loses its column. The programs are in <a href="https://github.com/tonyqiu123/loonie/tree/main/bench">bench/</a>.</p>
