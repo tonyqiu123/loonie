@@ -1374,8 +1374,8 @@ TEST(early_work_leaves_what_has_to_wait) {
   // a and b can be the same object.
   CHECK_EQ(orderAfterEarlyWork("a.y = m / a.x; return b.y * m;"), "ldslm");
   // A pair is stored that has this field as its second one, or loaded.
-  CHECK_EQ(orderAfterEarlyWork("let q = m / a.x; a.x = q * 2.0; a.y = q * 3.0;"
-                               "return q + b.y * m;", true), "ldmslm");
+  CHECK_EQ(orderAfterEarlyWork("let q = m / a.x; a.x = b.x * q; a.y = b.y * q;"
+                               "return q + b.y * m;", true), "ldlmslm");
   CHECK_EQ(orderAfterEarlyWork("let q = m / a.x; a.y = q; b.x = b.x * m; b.y = b.y * m;"
                                "return q;", true), "ldslms");
   // No value should have to survive a call for this.

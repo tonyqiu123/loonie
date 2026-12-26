@@ -19,8 +19,8 @@ fn otherField(a: Point, b: Point, m: float) -> float {
 // Two neighbours are stored at once, and b.y can be the second one.
 fn storedPair(a: Point, b: Point, m: float) -> float {
   let part = m / a.z;
-  a.x = part * 2.0;
-  a.y = part * 3.0;
+  a.x = b.x * part;
+  a.y = b.y * part;
   return b.y * m + part;
 }
 
@@ -77,12 +77,15 @@ let two = Point(0.5, 0.25, 8.0);
 print(sameField(one, two, 3.0), sameField(one, one, 3.0));
 print(otherField(one, two, 3.0), otherField(one, one, 3.0));
 show(one);
-let point = Point(1.0, 2.0, 4.0);
-print(storedPair(point, two, 3.0), storedPair(point, point, 3.0));
-show(point);
-print(loadedPair(point, point, 5.0));
-show(point);
-print(loadedPair(point, Point(1.0, 2.0, 3.0), 5.0));
+// Nobody can tell in advance which of them are the same.
+let mixed = [Point(1.0, 2.0, 4.0), Point(3.0, 5.0, 8.0)];
+for i in 0..4 {
+  let a = mixed[i & 1];
+  let b = mixed[i >> 1];
+  print(storedPair(a, b, 3.0), loadedPair(a, b, 5.0));
+  show(a);
+  show(b);
+}
 let numbers = [1.0, 4.0, 9.0];
 let others = [0.5, 0.25, 0.125];
 for i in 0..3 { print(sameArray(numbers, others, i, 3.0), sameArray(numbers, numbers, i, 3.0)); }

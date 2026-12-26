@@ -549,11 +549,12 @@ class Generator:
             f"let {d}F = {a}.F - {b}.F; {a}.F = {d}F {outer} {m}; {b}.F = {d}F {inner} {d}F;"])
         if r.random() < 0.2:
             # A division, two neighbours that are stored at once, and work that did not need it.
-            at, read = r.randint(0, 2), r.choice("xyzw")
-            stores = " ".join(f"{a}.{f} = {d} {outer} {r.randint(2, 9)}.0;"
-                              for f in "xyzw"[at:at + 2])
-            return (f"{{ let {m} = {factor}; let {d} = {m} / {b}.{r.choice('xyzw')}; {stores} "
-                    f"print({d} + {b}.{read} * {m}, {a}.x, {a}.y, {a}.z, {a}.w); }}")
+            # Nobody can tell in advance whether it is one point or two.
+            c, at = self.fresh("p"), r.randint(0, 2)
+            stores = " ".join(f"{a}.{f} = {c}.{f} {inner} {d};" for f in "xyzw"[at:at + 2])
+            return (f"{{ let {c} = [{a}, {b}][{self.expr('int', 1)} & 1]; let {m} = {factor}; "
+                    f"let {d} = {m} / {b}.{r.choice('xyzw')}; {stores} "
+                    f"print({d} + {c}.{r.choice('xyzw')} * {m}, {a}.x, {a}.y, {a}.z, {a}.w); }}")
         fields = "xyzw"[r.randint(0, 2):]
         lines = [change.replace("F", f).replace("N", "yzwx"["xyzw".index(f)]) for f in fields]
         if r.random() < 0.3:
