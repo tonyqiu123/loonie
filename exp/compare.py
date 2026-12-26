@@ -105,7 +105,7 @@ for name, (source, arguments) in programs.items():
     if in_c.exists():
         for number, flags in enumerate((["-O2"], ["-O2", "-ffp-contract=off", "-DFLAT"], ["-O2", "-fno-vectorize", "-fno-slp-vectorize"])):
             file = f"{name}-c{number}"
-            subprocess.run(["clang", *flags, in_c, "-o", file], check=True)
+            subprocess.run(["clang", *flags, in_c, "-o", file, "-lm"], check=True)
             commands[f"C {' '.join(flags)}", 0] = ["./" + file]
     repeat = max(1, round(60 / run(commands[versions[0], 0])[0]))
     times, outputs = {key: [] for key in commands}, set()

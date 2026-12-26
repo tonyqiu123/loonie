@@ -27,6 +27,7 @@ jobs:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
+          set -o pipefail
           git worktree add -q --detach new 20fdcac
           for v in base:v0.8.1 again:v0.8.1 now:20fdcac; do
             name=${v%%:*}
