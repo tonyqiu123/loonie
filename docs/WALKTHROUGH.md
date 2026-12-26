@@ -940,9 +940,10 @@ what the round before has written to this place, and keeps that in a register
 ([`Instr* findContent` src/opt/last_round.cpp:266](../src/opt/last_round.cpp#L266)). No other write may
 reach the place in between, not even through a second name of the same array. And the first round has
 no round before it, so its value is read in front of the loop. An edit distance takes 40 to 56% less
-time with that on three Intel Xeons, a Neoverse N2 and a V3. On AMD it depends on the processor: 4 to
-8% less on an EPYC 9V45 and a 9V74, but 5 to 8% more on a 7763. The loop has fewer instructions than
-before there as well, so that is not explained yet.
+time with that on four Intel Xeons, a Neoverse N2 and a V3. On AMD it depends on the processor: 1 to
+10% less on an EPYC 9V45 and a 9V74, but 5 to 8% more on five machines with a 7763, and between 5%
+less and 1% more on five others. The loop has fewer instructions than before there as well, so that is not
+explained yet.
 
 What a round has only read is read again. To keep that too would save a load, but it costs a register
 and a move in every round, and the game of life took 8% longer with it on two kinds of Xeon.
@@ -964,10 +965,10 @@ the time of the same loops in C on both of those processors.
 **52. Why is native code slower than C in some benchmarks?**
 The largest reason on arm64 is a promise. If a product and a sum stand in one expression, clang computes
 them in one step there, which rounds once. Loonie always rounds after both, so that a program prints the
-same digits on every processor and in the VM. On a Neoverse V3, v0.8.0 takes 1.34 to 1.35 times as long
-as `clang -O2` for `matrix`, but 1.02 times as long as the same C with `-ffp-contract=off`. For `nbody`
-these numbers are 1.20 to 1.21 and 1.06, and on an N2 1.32 to 1.33 and 1.10. This loss stays. The rest of
-this answer is about the others, so on arm64 it compares with C that rounds after both, too.
+same digits on every processor and in the VM. On a Neoverse V3, v0.9.0 takes 1.33 times as long as
+`clang -O2` for `matrix`, but 1.01 times as long as the same C with `-ffp-contract=off`. For `nbody` these
+numbers are 1.12 and 0.99, and on an N2 1.22 to 1.23 and 1.02. This loss stays. The rest of this answer is
+about the others, so on arm64 it compares with C that rounds after both, too.
 
 One of them is gone: clang computes the x and the y of a body in `nbody` with one instruction,
 and Loonie does the same now ([`class Pairing` src/opt/pairs.cpp:48](../src/opt/pairs.cpp#L48)).
@@ -989,10 +990,10 @@ was done. Which register a root gets was luck until then. Now the register is cl
 ([`void forgetOldValue` src/native/x64.cpp:256](../src/native/x64.cpp#L256)), and the order does not
 matter there, so it stays as it was.
 
-The largest gap on x86-64 is in `matrix`. In v0.8.0 it takes 1.01 to 1.19 times as long as in C on
-eight processors: AMD EPYC 7763, 9V45 and 9V74, Intel Xeon 8370C, 6973P-C and 6975P-C, Neoverse N2 and
-V3. A ninth one differs from machine to machine: three Intel Xeon 8573C gave 1.08, 1.22 and 1.28 now, and
-with v0.7.0 one gave 1.09 and another one 1.29.
+The largest gap on x86-64 is in `matrix`. In v0.9.0 it takes 1.00 to 1.12 times as long as in C on
+seven processors: AMD EPYC 7763, 9V45 and 9V74, Intel Xeon 6973P-C and 6975P-C, Neoverse N2 and V3. An
+eighth one differs from machine to machine: three Intel Xeon 8573C give 1.17, 1.19 and 1.24 now, three
+gave 1.08, 1.22 and 1.28 with v0.8.0, and with v0.7.0 one gave 1.09 and another one 1.29.
 
 Both compilers do four rounds of the inner loop at once, on x86-64 even with the same 13 instructions.
 To see what the loop itself costs, let the program compute more products and count only the time outside
@@ -1019,7 +1020,8 @@ program runs on a second thread, whose memory glibc extended in tiny steps, with
 src/runtime/runtime.cpp:70](../src/runtime/runtime.cpp#L70)), and there are 7. `matrix` takes 4 to 6%
 less time, and a program that prints one number 36 to 46% less. The price is a file of 450 KB instead
 of 230. On the EPYC 7763, `matrix` took 7 to 8% longer than in v0.7.1 all the same, because `loonie build` put
-the loop at one of the bad places. On average over eight places, v0.8.0 was faster there, too.
+the loop at one of the bad places. On average over eight places, v0.8.0 was faster there, too. v0.9.0
+puts it at a good one and takes 14% less time than v0.8.0 did.
 
 On arm64, Loonie stored the four floats with two instructions. One that stores both halves made
 `matrix` 18% faster on a Neoverse V3, but only 2% on an N2 ([`bool emitJoined`

@@ -8,9 +8,9 @@ Mistakes of releases are also in the [notes of these releases](https://github.co
 
 | | |
 |---|---|
-| Releases | v0.5.0 to v0.8.1. Repaired on `main`, not released yet. v0.4.0 and older ones do not have it |
+| Releases | v0.5.0 to v0.8.1. Repaired in v0.9.0. v0.4.0 and older ones do not have it |
 | Machines | Compiled programs on arm64, with Linux and macOS. Not seen on x86-64. The VM runs them |
-| Way around it | `--no-opt`, for `loonie --native` and `loonie build`, or the VM (`loonie FILE`) |
+| Way around it | v0.9.0. In the older ones, `--no-opt`, for `loonie --native` and `loonie build`, or the VM (`loonie FILE`) |
 
 Nothing is wrong with this program:
 
@@ -26,7 +26,7 @@ for p in points {
 }
 ```
 
-But on arm64, the compiler stops with exit code 71 and this message:
+But on arm64, these versions stop with exit code 71 and this message:
 
 ```
 error: loonie_fn_0_script: a value is used before it is defined
@@ -42,7 +42,7 @@ compiler loads such constants in front of the loop, and here it saw only the sum
 single 3.0 that the product relies on. Before the compiler hands out the registers, it checks that every
 value is written before it is read, and there it stops.
 
-The fuzzer found it in the tests of a new pass that is not on `main`: twice in about 17,000 programs.
+The fuzzer found it in the tests of a new pass, before that was on `main`: twice in about 17,000 programs.
 Now it writes such loops on purpose. They are also in
 [shared_factor.loonie](../tests/golden/programs/shared_factor.loonie).
 

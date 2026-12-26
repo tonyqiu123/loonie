@@ -22,22 +22,19 @@ tokens, its bytecode, its SSA form after each optimization and its machine code.
 </picture>
 
 <!-- numbers, written by bench/report.mjs -->
-The measure for native code is C, compiled with clang -O2. On an x86-64 machine (AMD EPYC 9V74), Loonie takes 0.42 to 1.12 times as long, stays below 1.5 times on all 8 programs, and loses most on matrix and spectral_norm. On an arm64 machine (Neoverse V3), Loonie takes 0.47 to 1.34 times as long, stays below 1.5 times on all 8 programs, and loses most on matrix and nbody.
+The measure for native code is C, compiled with clang -O2. On an x86-64 machine (AMD EPYC 9V74), Loonie takes 0.44 to 1.11 times as long, stays below 1.5 times on all 8 programs, and loses most on matrix and spectral_norm. On an arm64 machine (Neoverse V3), Loonie takes 0.43 to 1.33 times as long, stays below 1.5 times on all 8 programs, and loses most on matrix and spectral_norm.
 
-On 24 machines with 7 models of processors (2026-12-26), the worst value is 1.35 times clang -O2, for matrix on Neoverse V3, and the smallest gain over CPython 3.12 is 21.6 times, for sieve on Intel Xeon 6975P-C. Two machines of the same model can differ. On arm64, clang computes a product and a sum in one step and rounds once, if they stand in one expression. Loonie always rounds after both. Next to C that does so, too (-ffp-contract=off), the worst value on arm64 is 1.10, for nbody on Neoverse N2.
+On 29 machines with 8 models of processors (2026-12-26), the worst value is 1.33 times clang -O2, for matrix on Neoverse V3, and the smallest gain over CPython 3.12 is 19.2 times, for sieve on Intel Xeon 6975P-C. Two machines of the same model can differ. On arm64, clang computes a product and a sum in one step and rounds once, if they stand in one expression. Loonie always rounds after both. Next to C that does so, too (-ffp-contract=off), the worst value on arm64 is 1.06, for matrix on Neoverse N2.
 
-For 18 programs of other kinds, the times next to C are up to 2.68 for edit_distance (Intel Xeon 6975P-C), up to 1.76 for shortest_paths (AMD EPYC 9V74), and below 1.5 for the other 16 (16 machines with 6 models, 2026-12-26, commit 080547e).
+For 18 programs of other kinds, the times next to C are up to 1.98 for shortest_paths (Intel Xeon Platinum 8573C), up to 1.56 for edit_distance (AMD EPYC 7763), and below 1.5 for the other 16 (29 machines with 8 models, 2026-12-26, commit 20fdcac).
 <!-- end -->
 
 On `binary_trees` it is faster than C, but uses about five times the memory. On `maximum`, clang's
 vector instructions make C slower on this x86-64 machine: next to C without them, Loonie takes 0.98
-times as long. In an [earlier measurement](https://github.com/tonyqiu123/loonie/actions/runs/51828013015)
-of v0.8.0, the smallest gain over CPython was 19.7 times, for `sieve` on another Xeon 6975P-C.
+times as long.
 
-v0.8.1 makes [the same machine code](https://github.com/tonyqiu123/loonie/actions/runs/51926749189)
-for the 8 programs, so their numbers stay. On 2026-12-26, both versions ran on
-[six machines](bench/results/v0.8.1), and their times differ by up to 4.2%. So a number from one run on
-a shared machine can be off by about 4%, even for the same program.
+A number from one run on a shared machine can be off by about 4%: v0.8.0 and v0.8.1 make the same machine
+code for the 8 programs, and on [six machines](bench/results/v0.8.1) their times differ by up to 4.2%.
 
 The [benchmark page](https://tonyqiu123.github.io/loonie/benchmarks.html) explains the differences. It
 has the method, the numbers for arm64, a table of the 18 other programs, what each optimization is
@@ -221,7 +218,8 @@ nightly workflow on 2026-12-25).
 
 Some mistakes get past all of this. v0.7.0, v0.7.1 and v0.8.0 have one that v0.8.1 repairs: in a rare
 case, a compiled program on x86-64 reads or writes the wrong item of an array, or memory outside of it.
-[Known mistakes](docs/KNOWN_MISTAKES.md) shows this one and others, with the versions that have them
+v0.5.0 to v0.8.1 refuse some correct programs on arm64, and v0.9.0 compiles them.
+[Known mistakes](docs/KNOWN_MISTAKES.md) shows these and others, with the versions that have them
 and why no test saw them.
 
 ## Known limits
