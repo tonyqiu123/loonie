@@ -38,6 +38,7 @@ Target makeArm64(Target::System system) {
   target.scratch = {16, 17, 15};
   target.floatScratch = {kFirstFloat + 30, kFirstFloat + 29, kFloatHelper};
   target.comparesPairsOfInts = true;
+  target.gainsFromEarlyWork = true;
   return target;
 }
 

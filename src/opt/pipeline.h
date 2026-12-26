@@ -14,8 +14,9 @@ struct PassOptions {
   bool optimize = true;            // false: only what the back end cannot do without
   std::set<std::string> disabled;  // names of single passes to leave out
   bool keepVariables = false;      // for debuggers, and only without `optimize`
-  // What the processor can do with one instruction, see native::Target.
-  bool comparesPairsOfInts = true;
+  // About the processor, see native::Target.
+  bool comparesPairsOfInts = true;  // with one instruction
+  bool gainsFromEarlyWork = true;
   int pairRegisters = 32;  // for pairs of numbers
   // Called once with the freshly built module and once after every pass. The dumps
   // and the stage explorer use it.

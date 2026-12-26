@@ -82,7 +82,7 @@ const std::vector<Pass> kPipeline = {
     {"float-pairs", pairFloats},
     {"dce", removeDeadInstructions},
     // Only the order changes from here on.
-    {"early-work", workBeforeDivisions},
+    {.name = "early-work", .runWithOptions = workBeforeDivisions},
 };
 
 }  // namespace

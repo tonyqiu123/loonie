@@ -71,7 +71,8 @@ std::vector<Instr*> findWork(const Block& block, size_t slow, const MemoryKinds&
 
 }  // namespace
 
-void workBeforeDivisions(ir::Function& function) {
+void workBeforeDivisions(ir::Function& function, const PassOptions& options) {
+  if (!options.gainsFromEarlyWork) return;
   MemoryKinds memory(function);
   for (const auto& block : function.blocks) {
     std::vector<Instr*>& instrs = block->instrs;

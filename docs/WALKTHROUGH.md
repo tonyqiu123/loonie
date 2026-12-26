@@ -949,6 +949,22 @@ One reason is gone: clang computes the x and the y of a body in `nbody` with one
 and Loonie does the same now ([`class Pairing` src/opt/pairs.cpp:48](../src/opt/pairs.cpp#L48)).
 On a Neoverse N2, that took it from 1.54 to 1.12 times the time of C.
 
+The rest was only the order of the instructions. A processor starts one as soon as its operands are
+there, so the order should not matter much. But with the same instructions in nine orders, the inner
+loop took 1.02 to 1.12 times as long as in C on five N2 machines. The best one does the products that
+do not need the square root before it, and now the compiler moves them there
+([`void workBeforeDivisions` src/opt/early_work.cpp:74](../src/opt/early_work.cpp#L74)). `nbody` takes
+1.02 to 1.03 times as long as in C on an N2 now, and 0.99 on a Neoverse V3. Why the processor does not
+find that order itself is not known. Before that, two other ideas were wrong: that the objects cost the
+time, and that pairs of floats lie in two cache lines.
+
+On x86-64 the new order made `nbody` take 2.7 times as long on a Xeon 6975P-C, and that showed an older
+mistake. `sqrtsd` writes only half of its register, so it waits for the instruction that wrote the
+other half. That was the end of the last round, and no round could start before the one in front of it
+was done. Which register a root gets was luck until then. Now the register is cleared first
+([`void forgetOldValue` src/native/x64.cpp:256](../src/native/x64.cpp#L256)), and the order does not
+matter there, so it stays as it was.
+
 The largest gap that is left is in `matrix`. In v0.8.0 it takes 1.01 to 1.18 times as long as in C on
 eight processors: AMD EPYC 7763, 9V45 and 9V74, Intel Xeon 8370C, 6973P-C and 6975P-C, Neoverse N2 and
 V3. A ninth one differs from machine to machine: an Intel Xeon 8573C gave 1.22 now, and with v0.7.0 one
@@ -983,7 +999,7 @@ the loop at one of the bad places. On average over eight places, v0.8.0 was fast
 
 On arm64, Loonie stored the four floats with two instructions. One that stores both halves made
 `matrix` 18% faster on a Neoverse V3, but only 2% on an N2 ([`bool emitJoined`
-src/native/arm64.cpp:315](../src/native/arm64.cpp#L315)). The same for loads made short loops slower
+src/native/arm64.cpp:316](../src/native/arm64.cpp#L316)). The same for loads made short loops slower
 and nothing faster, so they stay apart.
 
 Another one is what the language promises. A string never changes, so adding a character makes

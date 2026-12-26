@@ -2,6 +2,7 @@
 #pragma once
 
 #include "ir/ir.h"
+#include "opt/pipeline.h"
 
 namespace loonie::opt {
 
@@ -13,7 +14,9 @@ namespace loonie::opt {
 //
 // A processor starts instructions as soon as their operands are there, so the order should not
 // matter. It does: with the products in front of the root, the same instructions take 8% less time
-// in `nbody` on a Neoverse N2. So this pass moves them there, with the loads that they need.
-void workBeforeDivisions(ir::Function& function);
+// in `nbody` on a Neoverse N2 and 7% on a V3. So this pass moves them there, with the loads that
+// they need. Five other programs with roots and divisions changed by -2.4 to +1.6%. On x86-64
+// `nbody` did not get faster, so nothing moves there.
+void workBeforeDivisions(ir::Function& function, const PassOptions& options);
 
 }  // namespace loonie::opt

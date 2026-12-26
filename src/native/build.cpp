@@ -39,6 +39,7 @@ Listing compileToAssembly(Session& session, const Source& source, const BuildOpt
   const Target used = options.fewRegisters ? target.withFewRegisters() : target;
   BuildOptions forTarget = options;
   forTarget.passes.comparesPairsOfInts = used.comparesPairsOfInts;
+  forTarget.passes.gainsFromEarlyWork = used.gainsFromEarlyWork;
   forTarget.passes.pairRegisters = static_cast<int>(
       std::ranges::count_if(used.allocatable, [](Reg reg) { return reg >= kFirstFloat; }));
   std::unique_ptr<ir::Module> module = compileToIr(session, source, forTarget);

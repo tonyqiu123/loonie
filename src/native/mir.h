@@ -206,6 +206,7 @@ struct Target {
   bool resultIsFirstOperand = false;
   // One instruction can compare two ints with two others.
   bool comparesPairsOfInts = false;
+  bool gainsFromEarlyWork = false;  // see opt/early_work.h
 
   // Can `imm` be the second operand of this instruction?
   bool fitsImmediate(MOp op, int64_t imm) const;
