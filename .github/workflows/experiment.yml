@@ -1,5 +1,5 @@
 name: Experiment
-on: { push: { branches: [native/experiment-focus] } }
+on: { push: { branches: [native/experiment-focus-2] } }
 permissions: { contents: read }
 jobs:
   focus:
@@ -7,7 +7,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
-        part: [1, 2, 3, plants]
+        part: [plants]
     name: focus (${{ matrix.os }}, ${{ matrix.part }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -37,19 +37,17 @@ jobs:
             if grep -q "FOUND\|Error" out-*.txt || [ "$(cat out-*.txt | grep -c CLEAN)" != 4 ]; then exit 1; fi
             exit 0
           fi
-          missed=0
-          for plant in swapped two-stores other-index other-array wrong-way; do
-            (cd new && python3 ../exp/plant.py $plant && cmake --build build -j4 --target loonie loonie_runtime | tail -1 && git diff | grep '^[-+] ' | sed "s/^/RESULT $plant: /")
-            for s in 1 2 3 4; do
-              python3 exp/focus.py old/build/loonie new/build/loonie p$s 400 420 > out-$s.txt 2>&1 &
-            done
-            wait
-            cat out-*.txt | sed "s/^/RESULT $plant: /"
-            grep -q FOUND out-*.txt || { echo "RESULT $plant: NOT FOUND"; missed=$((missed + 1)); }
-            for f in failure-*; do if [ -f "$f" ]; then mv "$f" "failures/$plant-$f"; fi; done
-          done
-          (cd new && python3 ../exp/plant.py none)
-          echo "RESULT $missed planted mistakes were missed"
+          cp -r new planted
+          (cd planted && python3 ../exp/plant.py other-index && cmake -S . -B build -DCMAKE_BUILD_TYPE=Release > /dev/null && cmake --build build -j4 --target loonie loonie_runtime | tail -1 && git diff | grep '^[-+] ' | sed "s/^/RESULT other-index: /")
+          cmp -s new/build/loonie planted/build/loonie && echo "RESULT the planted compiler is the same file, so this tests nothing" || echo "RESULT the planted compiler is another file"
+          for s in p1 p2 p3 p4; do python3 exp/same.py new/build/loonie planted/build/loonie $s 2500 > out-$s.txt 2>&1 & done
+          wait
+          cat out-p*.txt | sed "s/^/RESULT other-index: /"
+          (cd planted && python3 ../exp/plant.py other-index no-overlaps && cmake --build build -j4 --target loonie loonie_runtime | tail -1 && git diff | grep '^[-+] ' | sed "s/^/RESULT both: /")
+          for s in 1 2 3 4; do python3 exp/focus.py old/build/loonie planted/build/loonie p$s 400 420 > out-$s.txt 2>&1 & done
+          wait
+          cat out-[1-4].txt | sed "s/^/RESULT both: /"
+          for f in failure-*; do if [ -f "$f" ]; then mv "$f" "failures/both-$f"; fi; done
       - uses: actions/upload-artifact@v5
         if: always()
         with: { name: "focus-${{ matrix.os }}-${{ matrix.part }}", path: failures }
