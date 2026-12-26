@@ -2,10 +2,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-// Loonie rounds after every operation. By default clang joins a multiplication and an addition
-// into one step on arm64.
-#pragma STDC FP_CONTRACT OFF
-
 int main() {
   long n = 20000, each = 16, seed = 17;
   long *columns = calloc(n * each, 8), *starts = calloc(n + 1, 8);

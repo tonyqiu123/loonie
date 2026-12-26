@@ -40,9 +40,8 @@ export function medians(times, places) {
     median(times.filter((_, run) => run % places === place)));
 }
 
-// The columns of the chart. C without vector instructions tells how good clang's are, and is not
-// one more language, so it is only in the table.
-export const charted = (report) => report.columns.filter(({ id }) => id !== "scalar");
+// The columns of the chart. C with other flags is not one more language, so it is only in the table.
+export const charted = (report) => report.columns.filter(({ id }) => !["rounded", "scalar"].includes(id));
 
 export const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
 

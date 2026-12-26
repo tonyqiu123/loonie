@@ -1,10 +1,6 @@
 // The Mandelbrot set: float arithmetic without memory.
 #include <stdio.h>
 
-// Loonie rounds after every operation. By default clang joins a multiplication and an addition
-// into one step on arm64.
-#pragma STDC FP_CONTRACT OFF
-
 int main() {
   long size = 700, inside = 0, steps = 0;
   for (long row = 0; row < size; row++)

@@ -76,16 +76,17 @@ test("the pictures of the benchmarks fit the results", () => {
   assert.equal(status, 0, stderr);
 });
 
-test("C without vector instructions is in the table and not in the chart", () => {
+test("C with other flags is in the table and not in the chart", () => {
   const report = loadReports()[0];
-  const others = report.columns.filter(({ id }) => id !== "scalar");
-  const both = {
+  const others = report.columns.filter(({ id }) => id !== "rounded" && id !== "scalar");
+  const asC = (times) => ({ ...times, rounded: times.c, scalar: times.c });
+  const all = {
     ...report,
-    columns: [...others, { id: "scalar", name: "C without vectors" }],
-    benchmarks: report.benchmarks.map((b) => ({ ...b, wall: { ...b.wall, scalar: b.wall.c }, cpu: { ...b.cpu, scalar: b.cpu.c } })),
+    columns: [...others, { id: "rounded", name: "C, rounding every step" }, { id: "scalar", name: "C without vectors" }],
+    benchmarks: report.benchmarks.map((b) => ({ ...b, wall: asC(b.wall), cpu: asC(b.cpu) })),
   };
-  assert.equal(renderPicture(both, "dark"), renderPicture({ ...report, columns: others }, "dark"));
-  assert.match(renderTable(both), /C without vectors/);
+  assert.equal(renderPicture(all, "dark"), renderPicture({ ...report, columns: others }, "dark"));
+  assert.match(renderTable(all), /C, rounding every step.*C without vectors/s);
 });
 
 test("the worst value is that of the worst machine", () => {
