@@ -558,6 +558,48 @@ class Generator:
         shown = ", ".join(f"{p}.{f}" for p in (a, b) for f in "xyzw")
         return f"{{ let {m} = {factor}; {' '.join(lines)} print({sums}, {shown}); }}"
 
+    def late_index(self):
+        """Indexes that turn out to be constants so late that only the last passes see it, in accesses
+        without a check of their own: another access or a condition has done it already."""
+        r = self.rng
+        name, box, k, n, i, total = (self.fresh(kind) for kind in "fvmait")
+        kind = r.choice(["int", "int", "float", "bool", "char"])
+        count = r.randint(3, 6)
+        items = f"{box}.first"
+        value = f'"{"loonie"[:count]}"' if kind == "char" else (
+            f"[{', '.join(self.literal(kind) for _ in range(count))}]")
+        base = r.choice([0, 1, 1, 2, -1, count, 1000, -1000, 10**6, -10**6])
+        # The way that is never taken. It keeps the index from being a constant from the start.
+        other = base + r.choice([0, 1, 1, -1])
+
+        def index(place):
+            by = place - base
+            return f"{k} {'+' if by >= 0 else '-'} {abs(by)}" if by or r.random() < 0.2 else k
+
+        def use(place):
+            at = f"{items}[{index(place)}]"
+            if kind != "char" and r.random() < 0.4:
+                return f"{at} = {self.expr(kind, 1)};"
+            return r.choice([f"print({at});", f"{total} += f\"{{{at}}} \";"])
+
+        places = [r.randrange(count) for _ in range(r.randint(1, 4))]
+        if r.random() < 0.5:  # the largest one first, so that the others need no check
+            places.sort(reverse=True)
+        # A loop around all this is none for the function.
+        can_break, self.can_break = self.can_break, False
+        uses = " ".join(use(place) for place in places)
+        self.can_break = can_break
+        low, high = base - min(places), base - max(places)
+        test = r.choice(["", "", f"{k} >= {low} && {k} < len({items}) + {high}",
+                         f"{index(min(places))} >= 0 && {index(max(places))} < len({items})"])
+        if test:
+            uses = f"if {test} {{ {uses} }}"
+        between = r.choice(["", f"for {i} in 0..{n} {{ print({i}); }}"])
+        return (f"fn {name}({n}: int) {{ let {box} = Two({value}, 0); let {total} = \"\"; "
+                f"for {i} in 0..{n} {{ if {i} == 1 {{ {items} = {items}; }} }} let {k} = {other}; "
+                f"if len({items}) == {count} {{ {k} = {base}; print({n}); }} else {{ print({k}); }} "
+                f"{between} {uses} print({total}, {items}); }} {name}({r.randint(0, 4)});")
+
     def walk_items(self):
         """Loops whose index is nearly always inside of the array. Compiled code has no check where
         that can be proved, so a wrong proof reads something else instead of reporting an error."""
@@ -1045,7 +1087,7 @@ class Generator:
                          "const", "push", "item", "field", "block", "local", "leave", "match", "match",
                          "if let", "while let", "let else", "early", "assert",
                          "take apart", "at once", "change", "change", "build", "points", "walk",
-                         "numbers", "bytes", "missing", "tested", "grow", "grow", "kept", "peaks"])
+                         "numbers", "bytes", "missing", "tested", "grow", "grow", "kept", "peaks", "late"])
         depth = r.randint(1, 3)
         if kind in ("for", "while", "each", "while let") and self.loops >= 2:
             kind = "print"
@@ -1168,6 +1210,8 @@ class Generator:
             return self.build_text()
         if kind == "points":
             return self.change_points()
+        if kind == "late":
+            return self.late_index()
         if kind == "walk":
             return self.walk_items()
         if kind == "numbers":
