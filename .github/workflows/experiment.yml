@@ -2,52 +2,31 @@ name: Experiment
 on: { push: { branches: [native/experiment-undefined] } }
 permissions: { contents: read }
 jobs:
-  shared:
+  published:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04-arm, ubuntu-24.04]
-    name: shared (${{ matrix.os }})
+        include:
+          - { os: ubuntu-24.04-arm, file: linux-arm64 }
+          - { os: ubuntu-24.04, file: linux-x86-64 }
+          - { os: macos-15, file: macos-arm64 }
+    name: published (${{ matrix.file }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
-    env: { CXX: clang++, GH_TOKEN: "${{ github.token }}" }
+    timeout-minutes: 30
+    env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v5
-        with: { fetch-depth: 0 }
       - run: |
-          arch=x86-64; test $(uname -m) = aarch64 && arch=arm64
-          for v in v0.4.0 v0.5.0 v0.6.0 v0.7.0 v0.7.1 v0.8.0 v0.8.1; do
-            mkdir -p released/$v; gh release download $v -R tonyqiu123/loonie -p "loonie-linux-$arch.tar.gz" -D released/$v || { echo "RESULT $v has no file for $arch"; continue; }
-            tar -xzf released/$v/loonie-linux-$arch.tar.gz -C released/$v; ln -s $(realpath $(find released/$v -type f -name loonie -perm -u+x | head -1)) released/$v.loonie
-          done
-          for v in main:d54ab2d fix:5658828; do
-            name=${v%%:*}
-            git worktree add -q --detach $name ${v##*:}
-            cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie; ln -s $(realpath $name/build/loonie) released/$name.loonie
-          done
-          mkdir work; cd work
-          for seed in 61 63; do cp ../exp/undefined_$seed.loonie .; python3 -c "import sys; sys.path.insert(0, '../main/tests/fuzz'); import fuzz; open('fuzz_${seed}000_types.loonie', 'w').write(fuzz.DECLARATIONS)"; done
-          cp ../exp/shared/*.loonie .
-          for v in v0.4.0 v0.5.0 v0.6.0 v0.7.0 v0.7.1 v0.8.0 v0.8.1 main fix; do
-            compiler=../released/$v.loonie; test -e $compiler || continue
-            line="RESULT $v:"
-            for p in before_let fields_add fields_divide items_add items_subtract items_rounds no_loop golden undefined_61 undefined_63; do
-              vm=0; $compiler $p.loonie > vm.txt 2> vm-err.txt || vm=$?
-              for flags in "" "--no-opt" "--few-registers"; do
-                code=0; $compiler --native $flags $p.loonie > native.txt 2> err.txt || code=$?
-                if grep -q "before it is defined" err.txt; then result=refused; elif test $code = $vm && cmp -s vm.txt native.txt; then result=right; else result="DIFFERENT($vm,$code)"; fi
-                line="$line $p$flags $result,"
-              done
+          cp exp/shared/entry.loonie .
+          for v in v0.2.0 v0.3.0 v0.4.0 v0.5.0 v0.6.0 v0.7.0 v0.7.1 v0.8.0 v0.8.1; do
+            mkdir -p released/$v; gh release download $v -R tonyqiu123/loonie -p "loonie-${{ matrix.file }}.tar.gz" -D released/$v 2> /dev/null || { echo "RESULT $v has no file loonie-${{ matrix.file }}.tar.gz"; continue; }
+            tar -xzf released/$v/loonie-*.tar.gz -C released/$v; compiler=$(find $PWD/released/$v -type f -name loonie | head -1)
+            vm=0; $compiler entry.loonie > vm.txt 2> err.txt || vm=$?
+            echo "RESULT $v is $($compiler --version | head -1); VM: exit code $vm, $(tr '\n' ' ' < vm.txt)"
+            for flags in "" "--no-opt"; do
+              code=0; $compiler --native $flags entry.loonie > out.txt 2> err.txt || code=$?
+              echo "RESULT $v --native $flags: exit code $code, $(cmp -s vm.txt out.txt && echo the same as the VM || echo not the same) [$(tr '\n' ' ' < out.txt)] [$(tr '\n' ' ' < err.txt | cut -c1-150)]"
+              rm -f program; code=0; $compiler build $flags entry.loonie -o program > out.txt 2> err.txt || code=$?
+              echo "RESULT $v build $flags: exit code $code [$(tr '\n' ' ' < err.txt | cut -c1-150)], program: $(test -x program && ./program | tr '\n' ' ' || echo none)"
             done
-            echo "$line"
           done
-          # The code of everything else must stay as it was.
-          same=0; other=""
-          for p in $(cd ../main && ls bench/*.loonie bench/kinds/*.loonie examples/*.loonie tests/golden/programs/*.loonie selfhost/main.loonie); do
-            (cd ../main && build/loonie --dump-asm $p > /tmp/main.s 2> /dev/null; ../fix/build/loonie --dump-asm $p > /tmp/fix.s 2> /dev/null) || true
-            if cmp -s /tmp/main.s /tmp/fix.s; then same=$((same + 1)); else other="$other $p"; fi
-          done
-          echo "RESULT the same code: $same programs, other code:$other"
-          test $arch = arm64 || exit 0
-          mkdir failures; cd failures
-          for seed in 71 72 73 74; do python3 ../../fix/tests/fuzz/fuzz.py ../../released/v0.8.1.loonie --native --seconds 500 --seed ${seed}000 2>&1 | cut -c1-200 | sed 's/^/RESULT v0.8.1 with the new fuzzer: /' || true; done
