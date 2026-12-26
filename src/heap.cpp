@@ -461,21 +461,22 @@ void Heap::push(ArrayObject* array, Value value) {
 
 // As many as fit into the next multiple of 16 bytes, together with the header.
 static size_t bytesForItems(size_t bytes) { return (bytes + 7) / 16 * 16 + 8; }
+// Whether an ItemsObject with so many bytes of items fits into a cell.
+static bool isSmall(size_t bytes) { return sizeof(ItemsObject) + bytes <= kLargestCell; }
 
 void Heap::grow(ArrayObject* array, int64_t expected) {
   // Whoever expects them can be wrong, so that is worth only so much memory.
   constexpr int64_t kMostBytesAhead = 4096;
   size_t itemSize = array->itemSize();
   int64_t ahead = std::clamp<int64_t>(expected, 1, kMostBytesAhead / array->itemSize());
-  size_t needed = array->size + ahead;
-  size_t capacity = std::max<size_t>(4, array->capacity * 2);
-  if (capacity < needed) {
+  size_t doubled = std::max<size_t>(4, array->capacity * 2);
+  size_t capacity = std::max<size_t>(doubled, array->size + ahead);
+  if (capacity > doubled && isSmall(capacity * itemSize)) {
     // Every size of cell in use takes a block. If arrays had all sizes, that would be much memory
-    // for few objects, and a collection comes sooner. So small ones only have those of doubling.
-    size_t step = capacity;
-    while (step < needed) step = bytesForItems(step * itemSize) / itemSize * 2;
-    bool isSmall = sizeof(ItemsObject) + bytesForItems(step * itemSize) <= kLargestCell;
-    capacity = isSmall ? step : needed;
+    // for few objects, and collections come sooner. So small ones only have those of doubling.
+    size_t bytes = bytesForItems(doubled * itemSize);
+    while (bytes < capacity * itemSize) bytes = bytesForItems(bytes * 2);
+    if (isSmall(bytes)) capacity = bytes / itemSize;
   }
   prepare(capacity * itemSize);  // the old items may stay until the next collection
   setCapacity(array, capacity);
