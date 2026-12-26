@@ -3,10 +3,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-// Loonie and Python round after every operation. By default clang joins a multiplication
-// and an addition into one step on arm64, which changes the last digits.
-#pragma STDC FP_CONTRACT OFF
-
 #define SOLAR_MASS 39.47841760435743
 #define YEAR 365.24
 

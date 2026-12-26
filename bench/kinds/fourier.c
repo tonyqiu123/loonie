@@ -3,10 +3,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-// Loonie rounds after every operation. By default clang joins a multiplication and an addition
-// into one step on arm64.
-#pragma STDC FP_CONTRACT OFF
-
 void transform(double* re, double* im, long n) {
   long j = 0;
   for (long i = 1; i < n; i++) {

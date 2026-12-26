@@ -4,7 +4,7 @@
   bench/run.py [--rounds 3] [--only fib,sieve] [--json FILE] [--before PATH]
                [--kinds] [--column NAME=COMMAND ...]
 
-By default it compares eight ways to run the same algorithm on the same input:
+By default it compares these ways to run the same algorithm on the same input:
 
   native   bench/*.loonie, compiled with `loonie build`
   C        bench/*.c, compiled with `clang -O2`
@@ -16,11 +16,16 @@ By default it compares eight ways to run the same algorithm on the same input:
   VM       bench/*.loonie, run by the bytecode VM
   CPython  bench/*.py, run by the python3 on the PATH
 
+  rounded  only on arm64: C with `-ffp-contract=off`. By default clang computes a product and a sum
+           there in one step, and rounds once. Loonie and the others round after both, so this is C
+           under the same rule. x86-64 has no such step without -march
+
 A tool that is not installed loses its column. All versions of a program must print
-exactly the same, digit for digit, or the run stops.
+exactly the same, digit for digit, or the run stops. Only C with joined steps may differ, and
+only in the last digits.
 
 --kinds times the programs in bench/kinds instead. They do many more kinds of work, and exist
-only in Loonie and C, so the columns are native, C and scalar.
+only in Loonie and C, so the other languages have no column.
 
 --before adds native code from another compiler, such as one that was built from an older
 commit. Two runs on two machines would not tell what a change has done.
@@ -41,6 +46,7 @@ import argparse
 import dataclasses
 import datetime
 import json
+import math
 import os
 import pathlib
 import platform
@@ -71,6 +77,7 @@ class Column:
     assembly: list[str] = None  # or this prints assembly, and `link` builds it at each place
     link: list[str] = None
     version: list[str] = None
+    joins: bool = False       # may round once after a product and a sum
 
     def tool(self):
         return (self.build or self.assembly or self.run)[0]
@@ -82,17 +89,19 @@ def native(id, name, loonie, **more):
                   link=places.link_loonie(loonie), **more)
 
 
-# Behind Loonie's native code.
-OTHERS = [
-    Column("c", "C", "clang -O2", "{}.c", ["{output}"],
-           assembly=["clang", "-O2", "-S", "{source}", "-o", "-"],
-           link=["clang", "{assembly}", "-o", "{output}", "-lm"],
-           version=["clang", "--version"]),
-    Column("scalar", "C without vectors", "clang -O2 -fno-vectorize -fno-slp-vectorize", "{}.c",
-           ["{output}"],
-           assembly=["clang", "-O2", "-fno-vectorize", "-fno-slp-vectorize", "-S", "{source}",
-                     "-o", "-"],
-           link=["clang", "{assembly}", "-o", "{output}", "-lm"]),
+def clang(id, name, *flags, **more):
+    return Column(id, name, " ".join(["clang -O2", *flags]), "{}.c", ["{output}"],
+                  assembly=["clang", "-O2", *flags, "-S", "{source}", "-o", "-"],
+                  link=["clang", "{assembly}", "-o", "{output}", "-lm"], **more)
+
+
+IS_ARM = platform.machine() in ("aarch64", "arm64")
+C_COLUMNS = [
+    clang("c", "C", joins=IS_ARM, version=["clang", "--version"]),
+    *([clang("rounded", "C, rounding every step", "-ffp-contract=off")] if IS_ARM else []),
+    clang("scalar", "C without vectors", "-fno-vectorize", "-fno-slp-vectorize", joins=IS_ARM),
+]
+OTHER_LANGUAGES = [
     Column("go", "Go", "go build", "go/{}.go", ["{output}"],
            build=["go", "build", "-o", "{output}", "{source}"], version=["go", "version"]),
     Column("luajit", "LuaJIT", "luajit", "lua/{}.lua", ["luajit", "{source}"],
@@ -108,6 +117,13 @@ OTHERS = [
 def column_from(text):
     name, command = text.split("=", 1)
     return Column(name, name, command, "{}.loonie", [*command.split(), "{source}"])
+
+
+def agree(output, other):
+    """Whether two outputs are the same but for the last digits of their numbers."""
+    output, other = output.split(), other.split()
+    return len(output) == len(other) and all(
+        a == b or math.isclose(float(a), float(b), rel_tol=1e-9) for a, b in zip(output, other))
 
 
 def text_of(command):
@@ -188,7 +204,7 @@ def main():
     runs = args.rounds * len(places.PLACES)
     sources = HERE / "kinds" if args.kinds else HERE
     programs = args.only.split(",") if args.only else KINDS if args.kinds else PROGRAMS
-    others = [c for c in OTHERS if c.id in ("c", "scalar")] if args.kinds else OTHERS
+    others = C_COLUMNS if args.kinds else [*C_COLUMNS, *OTHER_LANGUAGES]
 
     loonie = pathlib.Path(args.loonie).resolve()
     columns = ([column_from(text) for text in args.column]
@@ -223,16 +239,18 @@ def main():
         for program in programs:
             commands = {c.id: build(c, program) for c in columns}
             times = {"cpu": {c.id: [] for c in columns}, "wall": {c.id: [] for c in columns}}
-            outputs = {}  # each different one, with the first column that printed it
+            expected = None  # what the first column printed in its first run
             for run in range(runs):
-                for id, at_places in commands.items():
+                for column in columns:
+                    at_places = commands[column.id]
                     cpu, wall, output = measure(at_places[run % len(at_places)])
-                    times["cpu"][id].append(cpu)
-                    times["wall"][id].append(wall)
-                    outputs.setdefault(output, id)
-            if len(outputs) != 1:
-                shown = "".join(f"\n--- {id}\n{out.decode()}" for out, id in outputs.items())
-                sys.exit(f"{program}: the columns disagree about the answer{shown}")
+                    times["cpu"][column.id].append(cpu)
+                    times["wall"][column.id].append(wall)
+                    expected = output if expected is None else expected
+                    if output != expected and not (column.joins and agree(output, expected)):
+                        sys.exit(f"{program}: the columns disagree about the answer\n"
+                                 f"--- {columns[0].id}\n{expected.decode()}\n"
+                                 f"--- {column.id}\n{output.decode()}")
             benchmarks.append({"name": program, **times})
             print(f"{program} done", file=sys.stderr)
 

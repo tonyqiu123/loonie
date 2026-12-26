@@ -3,10 +3,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-// Loonie rounds after every operation. By default clang joins a multiplication and an addition
-// into one step on arm64.
-#pragma STDC FP_CONTRACT OFF
-
 double trade(const double* prices, long n, long s, long l) {
   double a = 0, b = 0, money = 0;
   for (long i = 0; i < l; i++) {
