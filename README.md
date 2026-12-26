@@ -26,7 +26,7 @@ The measure for native code is C, compiled with clang -O2. On an x86-64 machine 
 
 On 29 machines with 8 models of processors (2026-12-26), the worst value is 1.33 times clang -O2, for matrix on Neoverse V3, and the smallest gain over CPython 3.12 is 19.2 times, for sieve on Intel Xeon 6975P-C. Two machines of the same model can differ. On arm64, clang computes a product and a sum in one step and rounds once, if they stand in one expression. Loonie always rounds after both. Next to C that does so, too (-ffp-contract=off), the worst value on arm64 is 1.06, for matrix on Neoverse N2.
 
-For 18 programs of other kinds, the times next to C are up to 1.98 for shortest_paths (Intel Xeon Platinum 8573C), up to 1.56 for edit_distance (AMD EPYC 7763), and below 1.5 for the other 16 (29 machines with 8 models, 2026-12-26, commit 20fdcac).
+For 18 programs of other kinds, the times next to C are up to 1.98 for shortest_paths (Intel Xeon Platinum 8573C), up to 1.56 for edit_distance (AMD EPYC 7763), and below 1.5 for the other 16 (29 machines with 8 models, 2026-12-26, commit 20fdcac). knapsack is at 1.46 on Intel Xeon Platinum 8573C only because the C program is slow at one of the 4 places in memory. At the other 3, Loonie takes 1.51 to 1.68 times as long.
 <!-- end -->
 
 On `binary_trees` it is faster than C, but uses about five times the memory. On `maximum`, clang's

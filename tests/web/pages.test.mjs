@@ -133,6 +133,17 @@ test("the sentence about the other kinds names every large loss, on its worst ma
   assert.match(kindsVerdict([machine("A", { life: 2, maze: 1 })]), /are up to 1\.00 for life \(A\), and less for the other 1 /);
 });
 
+test("a slow place of the C program does not hide a large loss", () => {
+  const machine = (c) => ({
+    machine: "A, Linux 7.0", date: "2026-12-26", commit: "1234567", places: 4,
+    columns: [{ id: "native", name: "" }, { id: "c", name: "" }],
+    benchmarks: [{ name: "life", wall: { native: [32, 32, 32, 34], c }, cpu: { native: [32, 32, 32, 34], c } }],
+  });
+  assert.ok(kindsVerdict([machine([20, 40, 20, 20])]).endsWith("commit 1234567). life is at 1.30 on A only because the C " +
+    "program is slow at one of the 4 places in memory. At the other 3, Loonie takes 1.60 to 1.70 times as long."));
+  assert.ok(kindsVerdict([machine([25, 25, 25, 25])]).endsWith("commit 1234567)."));
+});
+
 test("the table of passes counts like bench/passes.py", () => {
   // On average slower, but the best place without the pass is as fast as the worst one with it.
   assert.equal(change([10, 11, 12, 13], [13, 14, 15, 16], 4), null);

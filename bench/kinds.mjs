@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { processorOf, rowsOf } from "./results.mjs";
+import { medians, processorOf, rowsOf } from "./results.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -48,6 +48,29 @@ export function renderKindsTable(machines) {
     `<tbody>${rows.join("")}</tbody></table>`;
 }
 
+// How many times as long as C Loonie takes at each place in memory but the one where C is slowest.
+function besideFastC(report, { wall }) {
+  const c = medians(wall.c, report.places);
+  const slowest = c.indexOf(Math.max(...c));
+  return medians(wall.native, report.places).map((time, place) => time / c[place])
+    .filter((_, place) => place !== slowest);
+}
+
+// One bad place for the C program can make a large loss look small, because the number is a mean over
+// all places. So this names the programs that have such a loss everywhere else.
+function hiddenLosses(machines, programs) {
+  return programs.flatMap(({ name, onProcessor }) => [...onProcessor].flatMap(([on, ratio]) => {
+    const others = machines.filter((report) => processorOf(report) === on).map((report) =>
+      besideFastC(report, report.benchmarks.find((benchmark) => benchmark.name === name)));
+    const hidden = others.filter((ratios) => ratios.length && Math.min(...ratios) >= kLarge).flat();
+    if (ratio >= kLarge || !hidden.length) return [];
+    const { places } = machines[0];
+    return `${name} is at ${ratio.toFixed(2)} on ${on} only because the C program is slow at one of the ${places} ` +
+      `places in memory. At the other ${places - 1}, Loonie takes ${Math.min(...hidden).toFixed(2)} to ` +
+      `${Math.max(...hidden).toFixed(2)} times as long.`;
+  }));
+}
+
 export function kindsVerdict(machines) {
   const programs = compareKinds(machines);
   const large = programs.filter(({ worst }) => worst.ratio >= kLarge);
@@ -55,6 +78,7 @@ export function kindsVerdict(machines) {
   const losses = named.map(({ name, worst }) => `up to ${worst.ratio.toFixed(2)} for ${name} (${worst.on})`);
   const others = `${large.length ? `below ${kLarge}` : "less"} for the other ${programs.length - named.length}`;
   const models = new Set(machines.map(processorOf)).size;
-  return `For ${programs.length} programs of other kinds, the times next to C are ${losses.join(", ")}, and ${others} ` +
-    `(${machines.length} machines with ${models} models, ${machines[0].date}, commit ${machines[0].commit}).`;
+  return [`For ${programs.length} programs of other kinds, the times next to C are ${losses.join(", ")}, and ${others} ` +
+    `(${machines.length} machines with ${models} models, ${machines[0].date}, commit ${machines[0].commit}).`,
+    ...hiddenLosses(machines, programs)].join(" ");
 }
