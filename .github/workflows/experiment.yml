@@ -1,22 +1,51 @@
 name: Experiment
-on: { push: { branches: [native/experiment-last-round] } }
+on: { push: { branches: [native/experiment-v0.9.0] } }
 permissions: { contents: read }
 jobs:
-  code:
-    name: code of the loops (${{ matrix.os }})
-    strategy: { matrix: { os: [ubuntu-24.04, ubuntu-24.04-arm] } }
+  wide:
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include:
+          - { copy: 1, os: ubuntu-24.04 }
+          - { copy: 2, os: ubuntu-24.04-arm }
+          - { copy: 3, os: ubuntu-24.04 }
+          - { copy: 4, os: ubuntu-24.04 }
+          - { copy: 5, os: ubuntu-24.04-arm }
+          - { copy: 6, os: ubuntu-24.04 }
+          - { copy: 7, os: ubuntu-24.04 }
+          - { copy: 8, os: ubuntu-24.04 }
+          - { copy: 9, os: ubuntu-24.04-arm }
+          - { copy: 10, os: ubuntu-24.04 }
+          - { copy: 11, os: ubuntu-24.04 }
+    name: loops (${{ matrix.os }}, ${{ matrix.copy }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 120
     env: { CXX: clang++ }
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
       - run: |
-          name=now; git worktree add -q --detach now 20fdcac
-          cmake -S now -B now/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build now/build -j4 --target loonie loonie_runtime | tail -1; test -x now/build/loonie
-          for p in shortest_paths knapsack averages elimination sparse divisors; do
-            echo "=== asm $p"; now/build/loonie --dump-asm now/bench/kinds/$p.loonie
-            echo "=== ir $p"; now/build/loonie --dump-ir now/bench/kinds/$p.loonie
-            echo "=== c $p"; clang -O2 -S $(test $(uname -m) = x86_64 && echo -masm=intel) -o - now/bench/kinds/$p.c
-            echo "=== end $p"
+          git worktree add -q --detach new 20fdcac
+          for v in base:v0.8.1 again:v0.8.1 now:20fdcac; do
+            name=${v%%:*}
+            git worktree add -q --detach $name ${v##*:}
+            cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
+            test -d $name/bench/kinds || cp -r new/bench/kinds $name/bench/kinds
           done
+          for v in base now; do
+            echo 'print(7);' > one.loonie; $v/build/loonie build one.loonie -o one-$v 2>&1 | tail -1; ls -l one-$v | awk -v v=$v '{print "RESULT size of a small program, " v ": " $5}'
+            strip -o stripped one-$v; ls -l stripped | awk -v v=$v '{print "RESULT the same, stripped, " v ": " $5}'
+          done
+          python3 - <<'PY'
+          import subprocess, time, statistics
+          def once(command):
+              start = time.perf_counter(); subprocess.run(command, check=True, stdout=subprocess.DEVNULL); return (time.perf_counter() - start) * 1000
+          for what, make in (("run a small program", lambda v: [f"./one-{v}"]), ("build a small program", lambda v: [f"{v}/build/loonie", "build", "one.loonie", "-o", "again-one"]), ("build the compiler", lambda v: [f"{v}/build/loonie", "build", "base/selfhost/main.loonie", "-o", "again-one"])):
+              times = {v: [] for v in ("base", "again", "now")}
+              for _ in range(15 if "build" in what else 200):
+                  for v in times: times[v].append(once(make(v if v != "again" or "run" not in what else "base")))
+              print("RESULT", what + ":", " ".join(f"{v} {statistics.median(t):.2f} ms" for v, t in times.items()))
+          PY
+          python3 exp/compare.py base again now 2>&1 | sed -u 's/^/RESULT /'
