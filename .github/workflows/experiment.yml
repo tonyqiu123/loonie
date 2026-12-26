@@ -37,7 +37,7 @@ jobs:
             if grep -q "FOUND\|Error" out-*.txt || [ "$(cat out-*.txt | grep -c CLEAN)" != 4 ]; then exit 1; fi
             exit 0
           fi
-          cp -r new planted
+          git worktree add -q --detach planted d4bbb75
           (cd planted && python3 ../exp/plant.py other-index && cmake -S . -B build -DCMAKE_BUILD_TYPE=Release > /dev/null && cmake --build build -j4 --target loonie loonie_runtime | tail -1 && git diff | grep '^[-+] ' | sed "s/^/RESULT other-index: /")
           cmp -s new/build/loonie planted/build/loonie && echo "RESULT the planted compiler is the same file, so this tests nothing" || echo "RESULT the planted compiler is another file"
           for s in p1 p2 p3 p4; do python3 exp/same.py new/build/loonie planted/build/loonie $s 2500 > out-$s.txt 2>&1 & done
