@@ -2,31 +2,44 @@ name: Experiment
 on: { push: { branches: [native/experiment-undefined] } }
 permissions: { contents: read }
 jobs:
-  published:
+  fuzz:
     strategy:
       fail-fast: false
+      max-parallel: 7
       matrix:
         include:
-          - { os: ubuntu-24.04-arm, file: linux-arm64 }
-          - { os: ubuntu-24.04, file: linux-x86-64 }
-          - { os: macos-15, file: macos-arm64 }
-    name: published (${{ matrix.file }})
+          - { name: "again", os: ubuntu-24.04-arm, seeds: "61 63", fuzzer: first }
+          - { name: "arm64 1", os: ubuntu-24.04-arm, seeds: "81 82 83", fuzzer: now }
+          - { name: "arm64 2", os: ubuntu-24.04-arm, seeds: "84 85 86", fuzzer: now }
+          - { name: "arm64 3", os: ubuntu-24.04-arm, seeds: "87 88 89", fuzzer: now }
+          - { name: "x86-64 1", os: ubuntu-24.04, seeds: "81 82 83", fuzzer: now }
+          - { name: "x86-64 2", os: ubuntu-24.04, seeds: "84 85 86", fuzzer: now }
+          - { name: "x86-64 3", os: ubuntu-24.04, seeds: "87 88 89", fuzzer: now }
+    name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    env: { GH_TOKEN: "${{ github.token }}" }
+    timeout-minutes: 100
+    env: { CXX: clang++, GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
       - run: |
-          cp exp/shared/entry.loonie .
-          for v in v0.2.0 v0.3.0 v0.4.0 v0.5.0 v0.6.0 v0.7.0 v0.7.1 v0.8.0 v0.8.1; do
-            mkdir -p released/$v; gh release download $v -R tonyqiu123/loonie -p "loonie-${{ matrix.file }}.tar.gz" -D released/$v 2> /dev/null || { echo "RESULT $v has no file loonie-${{ matrix.file }}.tar.gz"; continue; }
-            tar -xzf released/$v/loonie-*.tar.gz -C released/$v; compiler=$(find $PWD/released/$v -type f -name loonie | head -1)
-            vm=0; $compiler entry.loonie > vm.txt 2> err.txt || vm=$?
-            echo "RESULT $v is $($compiler --version | head -1); VM: exit code $vm, $(tr '\n' ' ' < vm.txt)"
-            for flags in "" "--no-opt"; do
-              code=0; $compiler --native $flags entry.loonie > out.txt 2> err.txt || code=$?
-              echo "RESULT $v --native $flags: exit code $code, $(cmp -s vm.txt out.txt && echo the same as the VM || echo not the same) [$(tr '\n' ' ' < out.txt)] [$(tr '\n' ' ' < err.txt | cut -c1-150)]"
-              rm -f program; code=0; $compiler build $flags entry.loonie -o program > out.txt 2> err.txt || code=$?
-              echo "RESULT $v build $flags: exit code $code [$(tr '\n' ' ' < err.txt | cut -c1-150)], program: $(test -x program && ./program | tr '\n' ' ' || echo none)"
-            done
+          git fetch -q origin refs/keep/last-round-first; git worktree add -q --detach first 4ea4eab
+          git worktree add -q --detach now 669de86
+          cmake -S now -B now/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build now/build -j4 --target loonie loonie_runtime | tail -1; test -x now/build/loonie
+          echo "RESULT $(now/build/loonie --version | head -1) at $(git -C now rev-parse --short HEAD) on $(uname -m), $(lscpu | grep 'Model name' | tr -s ' '), the fuzzer of ${{ matrix.fuzzer }}"
+          failed=0
+          if test "${{ matrix.name }}" = again; then  # and how soon the new fuzzer finds it in v0.8.1
+            gh release download v0.8.1 -R tonyqiu123/loonie -p loonie-linux-arm64.tar.gz; mkdir old old-work; tar -xzf loonie-linux-arm64.tar.gz -C old; old=$(realpath $(find old -type f -name loonie -perm -u+x | head -1))
+            (cd old-work; for seed in 91 92 93 94; do python3 ../now/tests/fuzz/fuzz.py $old --native --seconds 400 --seed ${seed}000 2>&1 | grep -v slow | cut -c1-150 | sed 's/^/RESULT v0.8.1: /'; done) || true
+          fi
+          for seed in ${{ matrix.seeds }}; do
+            mkdir work-$seed
+            (cd work-$seed; python3 ../${{ matrix.fuzzer }}/tests/fuzz/fuzz.py ../now/build/loonie --native --seconds 3300 --seed ${seed}000 > ../fuzz-$seed.txt 2>&1; echo "exit code $?" >> ../fuzz-$seed.txt) &
           done
+          wait
+          for seed in ${{ matrix.seeds }}; do
+            cut -c1-3000 fuzz-$seed.txt | sed 's/^/RESULT fuzz: /'
+            grep -q "^exit code 0" fuzz-$seed.txt || failed=1
+            for f in work-$seed/fuzz-failure-*.loonie; do test -e $f && { echo "=== $f"; cat $f; }; done || true
+          done
+          exit $failed
