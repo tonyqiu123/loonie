@@ -44,18 +44,19 @@ bool isOperand(const Instr* instr) {
 std::vector<Instr*> findWork(const Block& block, size_t slow, const MemoryKinds& memory) {
   std::unordered_set<const Instr*> waiting = {block.instrs[slow]};
   std::vector<Instr*> ready;
-  std::vector<bool> isWritten(memory.count());
+  std::vector<const Instr*> writes;
   for (Instr* instr : block.instrs | std::views::drop(slow + 1)) {
     if (instr->has(ir::kCall | ir::kAlloc)) break;  // the values would have to survive it
-    int kind = memory.of(*instr);
     bool isReady = std::ranges::none_of(instr->args, [&](Instr* a) { return waiting.contains(a); });
-    bool wasWritten = instr->has(ir::kRead) && (kind < 0 || isWritten[kind]);
+    bool wasWritten = instr->has(ir::kRead) && std::ranges::any_of(writes, [&](const Instr* w) {
+      return memory.mayChange(*w, *instr);
+    });
     if ((isWork(instr) || isOperand(instr)) && isReady && !wasWritten) {
       ready.push_back(instr);
     } else {
       waiting.insert(instr);
     }
-    if (instr->has(ir::kWrite) && kind >= 0) isWritten[kind] = true;
+    if (instr->has(ir::kWrite)) writes.push_back(instr);
   }
   std::vector<Instr*> found;
   std::unordered_set<const Instr*> needed;

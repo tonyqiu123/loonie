@@ -34,25 +34,37 @@ MemoryKinds::MemoryKinds(const ir::Function& function) {
   }
 }
 
-int MemoryKinds::of(const ir::Instr& instr) const {
-  Key key;
-  if (!keyOf(instr, key)) return -1;
+int MemoryKinds::find(const Key& key) const {
   auto found = kinds_.find(key);
   return found == kinds_.end() ? -1 : found->second;
+}
+
+int MemoryKinds::of(const ir::Instr& instr) const {
+  Key key;
+  return keyOf(instr, key) ? find(key) : -1;
+}
+
+int MemoryKinds::ofSecond(const ir::Instr& instr) const {
+  bool isPairOfFields = (instr.op == Op::FieldGet && ir::isPair(instr.ty)) ||
+                        (instr.op == Op::FieldSet && ir::isPair(instr.args[1]->ty));
+  return isPairOfFields ? find({Op::FieldGet, instr.type, instr.imm + 1}) : -1;
 }
 
 bool MemoryKinds::mayWrite(const ir::Instr& instr, int kind) const {
   if (instr.op == Op::Runtime) {
     // Only this one changes anything that compiled code can see.
     if (static_cast<runtime::Fn>(instr.imm) != runtime::Fn::GrowArray) return false;
-    for (Op op : {Op::ArrayCapacity, Op::ArrayData}) {
-      auto found = kinds_.find({op, nullptr, 0});
-      if (found != kinds_.end() && found->second == kind) return true;
-    }
-    return false;
+    return kind == find({Op::ArrayCapacity, nullptr, 0}) ||
+           kind == find({Op::ArrayData, nullptr, 0});
   }
   if (instr.has(ir::kCall)) return true;
-  return instr.has(ir::kWrite) && of(instr) == kind;
+  return instr.has(ir::kWrite) && (of(instr) == kind || ofSecond(instr) == kind);
+}
+
+bool MemoryKinds::mayChange(const ir::Instr& write, const ir::Instr& read) const {
+  int first = of(read), second = ofSecond(read);
+  if (first < 0) return true;  // several locations, or one that has no kind
+  return mayWrite(write, first) || (second >= 0 && mayWrite(write, second));
 }
 
 }  // namespace loonie::opt
