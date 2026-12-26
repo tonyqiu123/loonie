@@ -2,10 +2,15 @@ name: Experiment
 on: { push: { branches: [native/experiment-last-round] } }
 permissions: { contents: read }
 jobs:
-  code:
-    name: code of the loops
+  loops:
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    name: loops (x86-64, ${{ matrix.copy }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     env: { CXX: clang++ }
     steps:
       - uses: actions/checkout@v5
@@ -16,8 +21,5 @@ jobs:
             git cat-file -e ${v##*:} || git fetch -q origin $(cat exp/hashes.txt | grep ${v##*:})
             git worktree add -q --detach $name ${v##*:}
             cmake -S $name -B $name/build -DCMAKE_BUILD_TYPE=Release > /dev/null; cmake --build $name/build -j4 --target loonie loonie_runtime | tail -1; test -x $name/build/loonie
-            echo "=== $name edit_distance"; $name/build/loonie --dump-asm $name/bench/kinds/edit_distance.loonie
-            echo "=== $name ir"; $name/build/loonie --dump-ir $name/bench/kinds/edit_distance.loonie
-            echo "=== $name end"
           done
-          clang -O2 -S -masm=intel -o - base/bench/kinds/edit_distance.c
+          python3 exp/compare.py base without now without@late now@late now@reload now@r9 --only=k_edit_distance 2>&1 | sed -u 's/^/RESULT /'

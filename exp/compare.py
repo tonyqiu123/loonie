@@ -26,6 +26,21 @@ def align_vector_loops(text, bytes):
     for i in reversed(starts): lines.insert(i, f"  .p2align {bytes.bit_length() - 1}")
     print(f"aligned {len(starts)} loops to {bytes}", file=sys.stderr)
     return "\n".join(lines)
+# The end of the inner loop of an edit distance: a jump out, reloads, and a jump back.
+BOTTOM = re.compile(r"  jge (\.Lblock_\w+)\n(\.Lblock_\w+):\n((?:  mov \w+, qword ptr \[rsp \+ \d+\]\n)+)  jmp (\.Lblock_\w+)\n(?=\1:)")
+def change_bottom(text, change):
+    def edit(m):
+        leave, _, reloads, again = m.groups()
+        if change == "late": return f"{reloads}  jl {again}\n"
+        if change == "r9": return f"  jl {again}\n"
+        return m[0].replace("  jmp", "  mov r9, qword ptr [rsp + 40]\n  jmp")
+    text, count = BOTTOM.subn(edit, text)
+    assert count == 1, count
+    if change == "r9":  # the second name of rdi gets a register of its own
+        start = text.index("  lea rdi, [rcx + 1]\n  cmp r8, r13\n"); end = text.index("  cmovge rax, rdi\n", start) + 19
+        text = text[:start] + text[start:end].replace("rdi", "r9") + text[end:]
+    return text
+BOTTOMS = ("late", "r9", "reload")
 CHANGES = {"nop": "  nop\n", "read": "  mov r11, qword ptr [rcx + r8*8 - 8]\n"}
 def add_to_loop(text, line):
     """Puts one more instruction into the inner loop of back_one, in front of its comparison."""
@@ -36,6 +51,7 @@ def assembly(version, source):
     """The code of NAME, or for NAME@memory the same code with the long constants in memory."""
     compiler, _, change = version.partition("@")
     text = subprocess.run([f"{compiler}/build/loonie", "--dump-asm", source], capture_output=True, text=True, check=True).stdout
+    if change in BOTTOMS: return change_bottom(text, change)
     if change in CHANGES: return add_to_loop(text, CHANGES[change])
     if change.startswith("loops"): return align_vector_loops(text, int(change[5:]))
     if change == "memory":
@@ -78,7 +94,7 @@ for name, (source, arguments) in programs.items():
         for place in PLACES:
             file = f"{name}-{version}-{place}"
             code = FUNCTION.sub(f"  .p2align 6\n  .space {place}\n" if place else "  .p2align 6\n", text)
-            if "@" in version and version.partition("@")[2] not in CHANGES: code = placed.place(code, version.partition("@")[2])
+            if "@" in version and version.partition("@")[2] not in (*CHANGES, *BOTTOMS): code = placed.place(code, version.partition("@")[2])
             open(file + ".s", "w").write(code)
             link(version, file)
             commands[version, place] = ["./" + file, *arguments]
