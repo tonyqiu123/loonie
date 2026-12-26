@@ -459,12 +459,25 @@ void Heap::push(ArrayObject* array, Value value) {
   array->set(array->size++, value);
 }
 
+// As many as fit into the next multiple of 16 bytes, together with the header.
+static size_t bytesForItems(size_t bytes) { return (bytes + 7) / 16 * 16 + 8; }
+
 void Heap::grow(ArrayObject* array, int64_t expected) {
   // Whoever expects them can be wrong, so that is worth only so much memory.
   constexpr int64_t kMostBytesAhead = 4096;
+  size_t itemSize = array->itemSize();
   int64_t ahead = std::clamp<int64_t>(expected, 1, kMostBytesAhead / array->itemSize());
-  size_t capacity = std::max({int64_t{4}, array->capacity * 2, array->size + ahead});
-  prepare(capacity * array->itemSize());  // the old items may stay until the next collection
+  size_t needed = array->size + ahead;
+  size_t capacity = std::max<size_t>(4, array->capacity * 2);
+  if (capacity < needed) {
+    // Every size of cell in use takes a block. If arrays had all sizes, that would be much memory
+    // for few objects, and a collection comes sooner. So small ones only have those of doubling.
+    size_t step = capacity;
+    while (step < needed) step = bytesForItems(step * itemSize) / itemSize * 2;
+    bool isSmall = sizeof(ItemsObject) + bytesForItems(step * itemSize) <= kLargestCell;
+    capacity = isSmall ? step : needed;
+  }
+  prepare(capacity * itemSize);  // the old items may stay until the next collection
   setCapacity(array, capacity);
 }
 
@@ -480,8 +493,7 @@ void Heap::fill(ArrayObject* array, Value value, uint64_t count) {
 
 // The caller has called prepare().
 void Heap::setCapacity(ArrayObject* array, size_t capacity) {
-  // As many as fit into the next multiple of 16 bytes, together with the header.
-  size_t extra = (capacity * array->itemSize() + 7) / 16 * 16 + 8;
+  size_t extra = bytesForItems(capacity * array->itemSize());
   bool hasObject = array->items && !array->holdsItems();
   if (hasObject && ItemsObject::of(array->items)->place == Object::Place::Large) {
     array->items = growLarge(ItemsObject::of(array->items), sizeof(ItemsObject) + extra)->items();
