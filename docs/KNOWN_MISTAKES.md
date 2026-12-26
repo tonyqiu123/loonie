@@ -8,7 +8,7 @@ Mistakes of releases are also in the [notes of these releases](https://github.co
 
 | | |
 |---|---|
-| Releases | v0.5.0 to v0.8.1, and `main`. Not repaired yet. v0.4.0 and older ones do not have it |
+| Releases | v0.5.0 to v0.8.1. Repaired on `main`, not released yet. v0.4.0 and older ones do not have it |
 | Machines | Compiled programs on arm64, with Linux and macOS. Not seen on x86-64. The VM runs them |
 | Way around it | `--no-opt`, for `loonie --native` and `loonie build`, or the VM (`loonie FILE`) |
 
@@ -43,6 +43,8 @@ single 3.0 that the product relies on. Before the compiler hands out the registe
 value is written before it is read, and there it stops.
 
 The fuzzer found it in the tests of a new pass that is not on `main`: twice in about 17,000 programs.
+Now it writes such loops on purpose. They are also in
+[shared_factor.loonie](../tests/golden/programs/shared_factor.loonie).
 
 ## The wrong item of an array
 

@@ -93,13 +93,14 @@ class Selector {
   }
 
   // The code of a folded comparison is at the branches that it decides, and those can be
-  // in a loop that the comparison itself is not in. It is the same with a folded pair.
+  // in a loop that the comparison itself is not in. It is the same with a folded pair. And if a sum
+  // needs the pair, so that it is not folded, a product still takes the constant itself.
   void shareConstant(const Instr* constant, const Instr* user) {
-    if ((isComparison(user) || user->op == Op::Pair) && isFolded(user)) {
-      for (const Instr* next : users_[user->id]) shareConstant(constant, next);
-    } else if (isSharedConstant(constant, user->block)) {
-      shared_.insert(constant);
+    bool isElsewhere = (isComparison(user) || user->op == Op::Pair) && isFolded(user);
+    for (const Instr* next : users_[user->id]) {
+      if (isElsewhere || singleFactor(*next) == user) shareConstant(constant, next);
     }
+    if (!isElsewhere && isSharedConstant(constant, user->block)) shared_.insert(constant);
   }
 
   // Constants are loaded where they are used, which keeps registers free. One that takes
@@ -107,6 +108,12 @@ class Selector {
   bool isSharedConstant(const Instr* instr, const ir::Block* use) const {
     return instr->isConst() && !target_.isCheap(instr->imm, instr->ty == Ty::F64) &&
            loops_.depth(use) > loops_.depth(instr->block);
+  }
+
+  // Whether this use can take the register. A constant that nobody has found worth one is loaded
+  // where it is used.
+  bool hasRegister(const Instr* constant, const ir::Block* use) const {
+    return shared_.contains(constant) && isSharedConstant(constant, use);
   }
 
   bool isUnused(const Instr& instr) const {
@@ -196,7 +203,7 @@ class Selector {
       const Instr& phi = *block.instrs[i];
       for (size_t p = 0; p < phi.args.size(); ++p) {
         const Instr* arg = phi.args[p];
-        if (!arg->isConst() || isSharedConstant(arg, block.preds[p])) {
+        if (!arg->isConst() || hasRegister(arg, block.preds[p])) {
           to.phis[i].args[p] = define(arg);
           continue;
         }
@@ -244,7 +251,7 @@ class Selector {
   }
 
   Reg reg(const Instr* instr) {
-    if (!instr->isConst() || isSharedConstant(instr, current_)) return define(instr);
+    if (!instr->isConst() || hasRegister(instr, current_)) return define(instr);
     Reg temporary = newRegister(instr->ty);
     emit({.op = MOp::MoveImm, .def = temporary, .imm = instr->imm});
     return temporary;

@@ -874,6 +874,29 @@ TEST(constants_stay_in_front_of_a_loop) {
   CHECK(elsewhere > 0u);
 }
 
+// A product on arm64 takes one float for both of its halves. If a sum needs the same number twice in
+// a register, the product must not rely on the register that only the sum has.
+TEST(constants_of_pairs_and_products) {
+  const std::string bodies[] = {
+      "a.x = (a.x + 3.0) * 3.0; a.y = (a.y + 3.0) * 3.0;",
+      "a.x = 3.0 / a.x - a.x * 3.0; a.y = 3.0 / a.y - a.y * 3.0;",
+      "a.x = a.x * 3.0; a.y = a.y * 3.0;",
+      "a.x = a.x - 3.0; a.y = a.y - 3.0;",
+  };
+  for (const native::Target* target : {&native::arm64(native::Target::System::Linux),
+                                       &native::x64(native::Target::System::Linux)}) {
+    for (const std::string& body : bodies) {
+      native::MFunction f = selected("struct P { x: float, y: float } fn f(a: P, n: int) {"
+                                     " for i in 0..n { " + body + " } }"
+                                     " let p = P(1.0, 2.0); f(p, 1); f(p, 2); print(p.x);", *target);
+      native::allocateRegisters(f, *target);  // finds a register that nothing has written
+      for (const auto& block : f.blocks) {
+        if (block.loopDepth > 0) CHECK_EQ(countOf(block, native::MOp::MoveImm), 0u);
+      }
+    }
+  }
+}
+
 // If both come from the stack, the second one is in the register that the comparison works in. The
 // smaller one of a value and itself says nothing about the other.
 TEST(x64_compares_bytes_from_two_slots) {

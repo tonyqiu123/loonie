@@ -555,6 +555,18 @@ class Generator:
             return (f"{{ let {c} = [{a}, {b}][{self.expr('int', 1)} & 1]; let {m} = {factor}; "
                     f"let {d} = {m} / {b}.{r.choice('xyzw')}; {stores} "
                     f"print({d} + {c}.{r.choice('xyzw')} * {m}, {a}.x, {a}.y, {a}.z, {a}.w); }}")
+        if r.random() < 0.2:
+            # In a loop, the same number as a factor and as something else. Compiled code can keep
+            # it once in a register, or twice in one for two floats.
+            c, number, first = self.fresh("p"), r.choice(["3.0", "0.1", "-2.5"]), r.choice("+-/")
+            change = r.choice([f"({c}.F {first} {number}) * {number}",
+                               f"{number} {first} {c}.F {r.choice('+-')} {c}.F * {number}",
+                               f"{number} {first} {b}.F {r.choice('+-')} {c}.N * {b}.N * {number}"])
+            lines = [f"{c}.{f} = {change.replace('F', f).replace('N', 'yzwx'['xyzw'.index(f)])};"
+                     for f in "xyzw"[r.choice([0, 0, 1, 2]):]]
+            return (f"{{ let {c} = [{a}, {b}][{self.expr('int', 1)} & 1]; "
+                    f"for {self.fresh('i')} in 0..{r.randint(1, 3)} {{ {' '.join(lines)} }} "
+                    f"print({c}.x, {c}.y, {c}.z, {c}.w); }}")
         fields = "xyzw"[r.randint(0, 2):]
         lines = [change.replace("F", f).replace("N", "yzwx"["xyzw".index(f)]) for f in fields]
         if r.random() < 0.3:
